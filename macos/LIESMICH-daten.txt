@@ -1,0 +1,18 @@
+INSTALLIEREN UND ERSTER START
+  „Remotes! Commander“ aus dem Abbild auf „Programme“ ziehen. Die App ist nicht
+  bei Apple beglaubigt, nur ad hoc signiert. Beim ersten Öffnen meldet macOS
+  deshalb, dass es sie nicht überprüfen kann: dann Systemeinstellungen ›
+  Datenschutz & Sicherheit öffnen und bei „Remotes! Commander“ auf „Dennoch
+  öffnen“ klicken (auf älteren macOS-Fassungen genügt Rechtsklick auf die App ›
+  Öffnen). Nach einem Update fragt macOS nach Schlüsselbund und lokalem Netzwerk
+  noch einmal.
+
+DATEN
+  Ihre Hosts liegen verschlüsselt unter
+  ~/Library/Application Support/Remotes Commander. Den Schlüssel dazu verwahrt
+  der Schlüsselbund von macOS. Über den Sync-Server gleichen sich alle Geräte
+  (Windows, Mac, Linux, iPhone/iPad) ab.
+
+ENTFERNEN
+  Die App aus „Programme“ in den Papierkorb legen. Ihre Daten unter
+  ~/Library/Application Support/Remotes Commander bleiben dabei erhalten.

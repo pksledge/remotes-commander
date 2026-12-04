@@ -1,0 +1,10 @@
+{
+  "format": "ssh-commander-export",
+  "version": 1,
+  "kdf": "pbkdf2-sha256",
+  "rounds": 600000,
+  "salt": "AAECAwQFBgcICQoLDA0ODw==",
+  "cipher": "aes-256-gcm",
+  "nonce": "oKGio6Slpqeoqaqr",
+  "data": "USeSiMGj9UwAbRCAWnInETvIjbNTzvk1QbE+o/a6fEKaYwSYCgpWEwIgHOr7QVE0xRRPIFLuQ6jVIBqB3e2WRz+++hDHu0YiQ0W3948BYsEhV/Vx/SQmeAm25l77vbbNynN6mq9Pw88BA1tpfzp1V/FQoyXchIZOOcZxhT4/afW/UDGd3dVrZRjOf1A650NXEAir0lbH7SlRvR3FmpBl5gMXCUp5FouPJ9NsYsrzwWqz90tqDc+2X2+eceTCdAGZsDLIgONgEM71HVARliuki1x+1M3548ABuXNfy6y+VyVo6V6m7zzbm0SxJGzbcWx2nNUoghSUkk8Miae+QxMhG3OuZr9BRpnkAnPBtLJasAjnF5oTCZhDhBmtHTZ7X3tOIkTEJlV2tFe3AimKgEyTswTtAqcKisVmmqDjOz2NkfArascojBWQrABSJbmPsQImyUXWwNn6DfVo3GLQGbyMQUpeKXdkGA/A1kduWjS8LX9cbgvoYlgYpMCuAjGvbo93tbhvQY+bDAgGsziVrhsry3hixCyNJUv/KVsQKAedUIPeYVHhH54wbOz0IbYQI/CIOf1okQNrGj4BsMlmirtqL27vmMy6TcTNoh/tDdFaiZzbDPtZ3rtpA2fcANWE1KHQZaXez79Fhe3MVJoL9MbG2/6nXzs2PNnuWabybzzknP7hO+sCsXGR76G8oQy5tuaZr58y9H7PC74L3MvxNaxR1ttLOuLIhuwOxc90+n29F+N7Bz/HiYwgUuRyPrulMYsbl5FZq1Vqzjk3p9NnyBohlqeel5fqB9dbM2Sun8LOI5dCyeaMBsM+Flcj7mTuKUXov2NdP1iY/6w4T4jPxZ0h5i+P7wCqo2Keqto9TvgW6WPE71V+/uYHSIRBjYCm+nGGPE88X81Gxg5IH1/1FbtDdcDa4v2SJJM5a4zyHU0+B1UbagofCNw20HUiLYlnr5rlm0bCnNSN8KVZlW4p/rL69oDe0wAft7s63YUq1+U2IBtsqEj/aurEd1FZNYRCqyXbYyTU5VT6bTcqIHZPFxKmwwYy5dUCYwVHP1B/oFbM4QgHmQ/7JTnmNh/koPtNzJdpOqLsU2w3mVx/k5nRf2aWwu66ESnADvhS/9fVPFXayn8mRmTWcKFbyOqAB3sMzMAKhiT0C6u6KoHr"
+}

@@ -1,0 +1,416 @@
+import Foundation
+import SwiftUI
+import UIKit
+
+/// Everything the app knows, saved in the app's own folder (keys in the keychain).
+@MainActor
+final class AppState: ObservableObject {
+    @Published var vault = Vault()
+    @Published var keys: [StoredKey] = []
+    @Published var sessions: [TerminalSession] = []
+    /// Contents of the app's own ssh config and known_hosts (from backups, or learned).
+    @Published var sshConfig = ""
+    @Published var knownHosts = ""
+
+    /// The app is in front. Behind it nothing can connect, so sessions wait.
+    @Published private(set) var isActive = true
+    private var activeSince = Date.distantPast
+    /// Seconds since the app last came to the front.
+    var secondsSinceActive: TimeInterval { Date().timeIntervalSince(activeSince) }
+    /// The lock screen is up: the terminals take no keys.
+    @Published var inputLocked = false
+    /// Hosts whose sessions run in tmux on the server (kept per device).
+    @Published private(set) var tmuxHosts: Set<UInt64> = []
+    /// "Verbindungen im Hintergrund offen halten" (see BackgroundKeeper).
+    @Published var keepInBackground = false {
+        didSet {
+            UserDefaults.standard.set(keepInBackground, forKey: "rc.keepInBackground")
+            if keepInBackground { keeper.request() }
+            sessionsChanged()
+        }
+    }
+    let keeper = BackgroundKeeper()
+    private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
+
+    private let folder: URL
+
+    init() {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        folder = base.appendingPathComponent("SSH Commander", isDirectory: true)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        load()
+        #if targetEnvironment(simulator)
+        if ProcessInfo.processInfo.arguments.contains(AppState.workspacePreviewFlag) { loadWorkspacePreview() }
+        let args = ProcessInfo.processInfo.arguments
+        // "--vorschau-mac <host-id> <mac>": a MAC for one host, in memory only (not saved).
+        if let j = args.firstIndex(of: "--vorschau-mac"), args.indices.contains(j + 2), let id = UInt64(args[j + 1]),
+           let k = vault.hosts.firstIndex(where: { $0.id == id }) {
+            vault.hosts[k].mac = args[j + 2]
+        }
+        #endif
+        tmuxHosts = Set((UserDefaults.standard.stringArray(forKey: "rc.tmuxHosts") ?? []).compactMap { UInt64($0) })
+        keepInBackground = UserDefaults.standard.bool(forKey: "rc.keepInBackground")
+    }
+
+    // MARK: Staying connected
+
+    /// Seconds between keep-alive signals; the Windows app's default of 60.
+    var keepaliveSeconds: Int { vault.keepaliveSecs > 0 ? vault.keepaliveSecs : 60 }
+
+    func usesTmux(_ host: Host) -> Bool {
+        tmuxHosts.contains(host.id)
+    }
+
+    func setTmux(_ on: Bool, for host: Host) {
+        if on { tmuxHosts.insert(host.id) } else { tmuxHosts.remove(host.id) }
+        UserDefaults.standard.set(tmuxHosts.map(String.init), forKey: "rc.tmuxHosts")
+    }
+
+    /// Hosts that go by another id since a sync merged them (SyncMerge.hostMoves):
+    /// what this device keeps about them outside the synced lists follows – the tmux
+    /// switch, the hosts last ticked for a snippet, the Weckhost.
+    func followHostMoves(_ moves: [UInt64: UInt64]) {
+        guard !moves.isEmpty else { return }
+        let moved = Set(tmuxHosts.map { moves[$0] ?? $0 })
+        if moved != tmuxHosts {
+            tmuxHosts = moved
+            UserDefaults.standard.set(tmuxHosts.map(String.init), forKey: "rc.tmuxHosts")
+        }
+        for (command, ids) in vault.snippetTargets {
+            var seen = Set<UInt64>()
+            vault.snippetTargets[command] = ids.map { moves[$0] ?? $0 }.filter { seen.insert($0).inserted }
+        }
+        if let relay = WakeRelay.relayId, let to = moves[relay] {
+            WakeRelay.relayId = to
+        }
+    }
+
+    /// A session opened, connected or ended: the background keeper follows.
+    func sessionsChanged() {
+        keeper.update(wanted: keepInBackground && sessions.contains { $0.isLive })
+    }
+
+    /// The app left the screen or came back.
+    func phaseChanged(_ phase: ScenePhase) {
+        switch phase {
+        case .background:
+            isActive = false
+            beginBackgroundTime()
+        case .active:
+            endBackgroundTime()
+            guard !isActive else { return }
+            isActive = true
+            activeSince = Date()
+            sessionsChanged()
+            for s in sessions { s.appBecameActive() }
+        default:
+            break // the Face ID prompt and the app switcher: nothing changes
+        }
+    }
+
+    /// Asks iOS for the time it grants an app to finish up (about 30 seconds):
+    /// a short look into another app doesn't cost the connections.
+    private func beginBackgroundTime() {
+        guard backgroundTask == .invalid, sessions.contains(where: { $0.isLive }) else { return }
+        backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "SSH-Sitzungen offen halten") { [weak self] in
+            // Time is up: give the task back, or iOS ends the whole app.
+            MainActor.assumeIsolated { self?.endBackgroundTime() }
+        }
+    }
+
+    private func endBackgroundTime() {
+        guard backgroundTask != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(backgroundTask)
+        backgroundTask = .invalid
+    }
+
+    // MARK: Files
+
+    private var vaultURL: URL { folder.appendingPathComponent("vault.json") }
+    private var configURL: URL { folder.appendingPathComponent("ssh_config") }
+    private var knownURL: URL { folder.appendingPathComponent("known_hosts") }
+
+    func load() {
+        if let data = try? Data(contentsOf: vaultURL), var v = try? JSONDecoder.snake.decode(Vault.self, from: data) {
+            // Saved by a version before schema 9: the web pages get their numbers, and
+            // the workspaces that name exactly one page are tied to it.
+            let numbered = v.numberWebPages()
+            vault = v
+            if numbered, let data = try? JSONEncoder.snake.encode(v) {
+                try? data.write(to: vaultURL, options: [.atomic, .completeFileProtection])
+            }
+        } else {
+            vault = Vault()
+            for (name, cmd) in [("Speicherplatz", "df -h"), ("Arbeitsspeicher", "free -h"), ("Laufende Container", "docker ps")] {
+                vault.snippets.append(Snippet(id: vault.newId(), name: name, command: cmd))
+            }
+        }
+        sshConfig = (try? String(contentsOf: configURL, encoding: .utf8)) ?? ""
+        knownHosts = (try? String(contentsOf: knownURL, encoding: .utf8)) ?? ""
+        keys = Keychain.loadAll()
+    }
+
+    /// Called after every local change; the sync uses it to share changes.
+    var onLocalChange: (() -> Void)?
+
+    func save() {
+        saveQuietly()
+        onLocalChange?()
+    }
+
+    /// Saves without telling the sync (used when the sync itself brings changes).
+    func saveQuietly() {
+        // A page added just now gets its number; a page renamed or moved to another
+        // address takes the workspaces that show it along.
+        var numbered = vault
+        if numbered.numberWebPages() { vault = numbered }
+        if let data = try? JSONEncoder.snake.encode(vault) {
+            try? data.write(to: vaultURL, options: [.atomic, .completeFileProtection])
+        }
+        try? sshConfig.write(to: configURL, atomically: true, encoding: .utf8)
+        try? knownHosts.write(to: knownURL, atomically: true, encoding: .utf8)
+    }
+
+    // MARK: Hosts
+
+    func upsert(_ host: Host) {
+        var h = host
+        if h.id == 0 { h.id = vault.newId() }
+        if let i = vault.hosts.firstIndex(where: { $0.id == h.id }) {
+            vault.hosts[i] = h
+        } else {
+            vault.hosts.append(h)
+        }
+        save()
+    }
+
+    func deleteHost(_ id: UInt64) {
+        vault.hosts.removeAll { $0.id == id }
+        save()
+    }
+
+    // MARK: Snippets
+
+    func upsert(_ snippet: Snippet) {
+        var s = snippet
+        if s.id == 0 { s.id = vault.newId() }
+        if s.name.trimmingCharacters(in: .whitespaces).isEmpty {
+            s.name = String(s.command.split(separator: "\n").first?.prefix(30) ?? "")
+        }
+        if let i = vault.snippets.firstIndex(where: { $0.id == s.id }) {
+            vault.snippets[i] = s
+        } else {
+            vault.snippets.append(s)
+        }
+        save()
+    }
+
+    func deleteSnippet(_ id: UInt64) {
+        vault.snippets.removeAll { $0.id == id }
+        save()
+    }
+
+    // MARK: Keys
+
+    func addKey(_ key: StoredKey) {
+        Keychain.save(key)
+        keys = Keychain.loadAll()
+    }
+
+    func deleteKey(_ name: String) {
+        Keychain.delete(name)
+        keys = Keychain.loadAll()
+    }
+
+    /// Does what the marks say on this device: keys that are retired or belong to
+    /// another device leave the keychain. Returns their names.
+    @discardableResult
+    func followKeyMarks(device: String) -> [String] {
+        let marks = vault.keyMarks
+        guard !marks.isEmpty else { return [] }
+        let gone = keys.filter { KeyMarks.removesHere(marks, fingerprint: $0.fingerprint, device: device) }
+        for k in gone { Keychain.delete(k.name) }
+        KeyShare.prune(marks, device: device)
+        if !gone.isEmpty { keys = Keychain.loadAll() }
+        return gone.map(\.name)
+    }
+
+    /// "Mit meinen Geräten teilen" / "Nicht mehr teilen". Not sharing any more makes
+    /// this device the key's home: it stays here, the other devices remove their copy.
+    func shareKey(_ k: StoredKey, on: Bool, device: String, deviceName: String) {
+        let fp = k.fingerprint
+        guard KeyMarks.valid(fp) else { return }
+        KeyShare.set(fp, on: on)
+        // Sharing a key that was never marked needs no mark; taking a mark back does.
+        // Without the sync set up this device has no id to be the key's home with: then
+        // only its own list changes.
+        if (!on && !device.isEmpty) || (on && vault.keyMarks.contains(where: { $0.fingerprint == fp })) {
+            KeyMarks.set(&vault.keyMarks, KeyMark(fingerprint: fp, name: k.name, state: on ? KeyMarks.shared : KeyMarks.local,
+                                                  home: on ? "" : device, at: now(), by: deviceName))
+        }
+        objectWillChange.send()
+        save()
+    }
+
+    /// Marks a key as retired and removes it here at once. For good: no device takes it
+    /// in again.
+    func retireKey(_ k: StoredKey, device: String, deviceName: String) {
+        let fp = k.fingerprint
+        guard KeyMarks.valid(fp) else { return }
+        KeyMarks.set(&vault.keyMarks, KeyMark(fingerprint: fp, name: k.name, state: KeyMarks.retired, at: now(), by: deviceName))
+        followKeyMarks(device: device)
+        save()
+    }
+
+    func key(named name: String) -> StoredKey? {
+        keys.first { $0.name.lowercased() == name.lowercased() }
+    }
+
+    // MARK: Sessions
+
+    func openSession(for host: Host) -> TerminalSession {
+        let s = TerminalSession(host: host, app: self)
+        sessions.append(s)
+        if let i = vault.hosts.firstIndex(where: { $0.id == host.id }) {
+            vault.hosts[i].lastConnected = now()
+        }
+        vault.log(host.displayName, host.subtitle, "SSH")
+        save()
+        sessionsChanged()
+        return s
+    }
+
+    /// A session to the host really stood (signed in): "Letzte Sitzung", as distinct
+    /// from the last attempt.
+    func noteStood(_ host: Host) {
+        guard let i = vault.hosts.firstIndex(where: { $0.id == host.id }) else { return }
+        vault.hosts[i].lastOk = now()
+        save()
+    }
+
+    /// Notes a connection that isn't an SSH session (a web page, another app).
+    func noteConnection(_ host: Host, target: String, kind: String) {
+        if let i = vault.hosts.firstIndex(where: { $0.id == host.id }) {
+            vault.hosts[i].lastConnected = now()
+        }
+        vault.log(host.displayName, target, kind)
+        save()
+    }
+
+    func session(_ id: UUID) -> TerminalSession? {
+        sessions.first { $0.id == id }
+    }
+
+    func closeSession(_ id: UUID) {
+        session(id)?.disconnect()
+        sessions.removeAll { $0.id == id }
+        sessionsChanged()
+    }
+
+    func learnHostKey(_ line: String) {
+        if !knownHosts.isEmpty && !knownHosts.hasSuffix("\n") { knownHosts += "\n" }
+        knownHosts += line + "\n"
+        save()
+    }
+
+    // MARK: Backup
+
+    func backupContents(withKeys: Bool, withConfig: Bool) -> BackupContents {
+        var c = BackupContents()
+        c.vault = vault
+        if withKeys {
+            c.keys = keys.map { KeyFile(name: $0.name, privateKey: $0.privateKey, publicKey: $0.publicKey) }
+        }
+        if withConfig {
+            c.sshConfig = sshConfig.isEmpty ? nil : sshConfig
+            c.knownHosts = knownHosts.isEmpty ? nil : knownHosts
+        }
+        return c
+    }
+
+    /// Brings in a backup; returns a short German summary.
+    func apply(_ c: BackupContents, replace: Bool) -> String {
+        let keysAdded = importKeys(c.keys ?? [])
+        return applyRest(c, replace: replace, keysAdded: keysAdded)
+    }
+
+    /// Adds key pairs to the keychain; an existing key is never overwritten
+    /// (a different one with the same name is saved as name_import).
+    @discardableResult
+    func importKeys(_ incoming: [KeyFile]) -> Int {
+        var keysAdded = 0
+        // A retired key is not taken in again, wherever it comes from (the sync, a backup).
+        for k in incoming where KeyMarks.verdict(vault.keyMarks, fingerprint: KeyMarks.fingerprint(k.publicKey), device: "") != .retired {
+            let base = k.name.filter { $0.isLetter || $0.isNumber || "-_.".contains($0) }
+            guard !base.isEmpty else { continue }
+            var name = base
+            var n = 1
+            while let existing = key(named: name), existing.privateKey.trimmingCharacters(in: .whitespacesAndNewlines)
+                    != k.privateKey.trimmingCharacters(in: .whitespacesAndNewlines) {
+                name = n == 1 ? "\(base)_import" : "\(base)_import\(n)"
+                n += 1
+            }
+            if key(named: name) == nil {
+                Keychain.save(StoredKey(name: name, privateKey: k.privateKey, publicKey: k.publicKey))
+                keysAdded += 1
+            }
+        }
+        keys = Keychain.loadAll()
+        return keysAdded
+    }
+
+    private func applyRest(_ c: BackupContents, replace: Bool, keysAdded: Int) -> String {
+        var configAdded = 0
+        if let cfg = c.sshConfig, !cfg.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            if sshConfig.isEmpty {
+                sshConfig = cfg
+                configAdded = SSHConfig.blocks(cfg).filter { !$0.names.isEmpty }.count
+            } else {
+                (sshConfig, configAdded) = SSHConfig.merge(existing: sshConfig, incoming: cfg)
+            }
+        }
+        var knownAdded = 0
+        if let kh = c.knownHosts {
+            (knownHosts, knownAdded) = KnownHosts.mergeLines(existing: knownHosts, incoming: kh)
+        }
+
+        let summary: String
+        if replace {
+            var v = c.vault
+            let maxId = (v.hosts.map(\.id) + v.snippets.map(\.id) + v.forwards.map(\.id)).max() ?? 0
+            v.nextId = max(v.nextId, maxId)
+            summary = "Ersetzt: \(v.hosts.count) Hosts, \(v.snippets.count) Snippets"
+            vault = v
+        } else {
+            var ids: [UInt64: UInt64] = [:]
+            var hosts = 0, snippets = 0, rules = 0
+            for var h in c.vault.hosts {
+                if let same = vault.hosts.first(where: {
+                    $0.address.lowercased() == h.address.lowercased() && $0.username == h.username && $0.port == h.port
+                }) {
+                    ids[h.id] = same.id
+                } else {
+                    let id = vault.newId()
+                    ids[h.id] = id
+                    h.id = id
+                    vault.hosts.append(h)
+                    hosts += 1
+                }
+            }
+            for var s in c.vault.snippets where !vault.snippets.contains(where: { $0.name == s.name && $0.command == s.command }) {
+                s.id = vault.newId()
+                vault.snippets.append(s)
+                snippets += 1
+            }
+            for var f in c.vault.forwards where !vault.forwards.contains(where: { $0.label == f.label && $0.bindPort == f.bindPort }) {
+                f.id = vault.newId()
+                f.hostId = ids[f.hostId] ?? 0
+                vault.forwards.append(f)
+                rules += 1
+            }
+            summary = "Neu: \(hosts) Hosts, \(snippets) Snippets, \(rules) Regeln"
+        }
+        save()
+        return summary + ", \(keysAdded) Schlüssel, \(configAdded) Einträge in der SSH-Konfiguration, \(knownAdded) bekannte Server."
+    }
+}

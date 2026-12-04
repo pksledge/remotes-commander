@@ -1,0 +1,17 @@
+# Bauumgebung für die Windows-Fassung von Remotes! Commander ohne Windows-Rechner
+# (make-windows-quer.sh): Rust mit dem Ziel x86_64-pc-windows-gnu und MinGW-w64.
+# Der RustDesk-Bilddecoder libvpx wird hier mit MinGW gebaut – eine mit vcpkg gebaute
+# vpx.lib (MSVC, siehe vendor/rd_core/MECHANICS.md) ist für Microsofts Linker und passt nicht.
+FROM rust:1-bookworm
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y --no-install-recommends mingw-w64 nasm git ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+RUN rustup target add x86_64-pc-windows-gnu
+ARG VPX_TAG=v1.15.2
+RUN git clone -q --depth 1 --branch "$VPX_TAG" https://chromium.googlesource.com/webm/libvpx /tmp/libvpx \
+    && cd /tmp/libvpx \
+    && CROSS=x86_64-w64-mingw32- ./configure --target=x86_64-win64-gcc --prefix=/opt/vpx-mingw \
+         --enable-static --disable-shared --disable-examples --disable-tools --disable-docs \
+         --disable-unit-tests --enable-vp8 --enable-vp9 --enable-pic > /dev/null \
+    && make -j"$(nproc)" > /dev/null && make install > /dev/null \
+    && rm -rf /tmp/libvpx && ls -la /opt/vpx-mingw/lib/libvpx.a

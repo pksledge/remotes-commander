@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Angabe gegenüber Apple wie bei allen bisherigen Builds (18.11.2026):
+	     keine genehmigungspflichtige Verschlüsselung. Damit fragt TestFlight nicht je Build. -->
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
+	<!-- Deutsch als Sprache der App: Ohne diese Angabe beschriftet iOS die eigenen
+	     Bedienelemente (etwa den Reiter „Mehr“) englisch. -->
+	<key>CFBundleDevelopmentRegion</key>
+	<string>de</string>
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>de</string>
+	</array>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>location</string>
+	</array>
+</dict>
+</plist>

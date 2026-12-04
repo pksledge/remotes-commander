@@ -1,0 +1,852 @@
+//! The connections that aren't a terminal: Remote Desktop, RustDesk, TeamViewer and VNC.
+//! Each opens in a tab of the program by default (the host's pictogram, a double click);
+//! the second way (right click on the pictogram) is full screen or the program's own
+//! window. Stored passwords are handed over the way each program takes them.
+
+use crate::app::{App, windows_shell_path};
+use crate::model::{self, Host, Protocol, TeamViewerWay};
+use crate::term::Session;
+use eframe::egui;
+use std::process::Command;
+
+/// What ssh's askpass gets: our own program answers password prompts with the stored
+/// password (`answer_askpass` in main). Empty when nothing is stored, so ssh asks as usual.
+pub fn askpass_env(password: &str) -> Vec<(String, String)> {
+    if password.is_empty() {
+        return Vec::new();
+    }
+    let Ok(me) = std::env::current_exe() else { return Vec::new() };
+    vec![
+        ("SSH_ASKPASS".into(), me.to_string_lossy().into_owned()),
+        ("SSH_ASKPASS_REQUIRE".into(), "force".into()),
+        ("RC_ASKPASS".into(), "1".into()),
+        (model::POWERSHELL_SECRET_ENV.into(), password.to_string()),
+    ]
+}
+
+/// Run as ssh's askpass: a password or passphrase prompt gets the stored password, the
+/// first-contact question about a new host key gets "yes" (what accepting it in the
+/// terminal does); anything else, like a changed host key, gets no answer.
+pub fn answer_askpass(prompt: &str) -> Option<String> {
+    let p = prompt.to_lowercase();
+    if p.contains("changed") || p.contains("warning") {
+        return None;
+    }
+    if p.contains("(yes/no") || p.contains("authenticity of host") {
+        return Some("yes".into());
+    }
+    if p.contains("password") || p.contains("passphrase") || p.contains("kennwort") {
+        return std::env::var(model::POWERSHELL_SECRET_ENV).ok();
+    }
+    None
+}
+
+/// Checks a RustDesk host (on rd_core): are the ID and relay servers from the installed RustDesk's settings
+/// up, and can the peer be reached through them? Stops at the peer's password question, so
+/// nothing is logged in. The answer comes back as one line of text.
+/// How long a password handed over through the clipboard stays there.
+const SECRET_SECONDS: u64 = 45;
+
+/// Puts a password on the clipboard for a short while: kept out of Windows' clipboard
+/// history and cloud clipboard, and taken off again after `seconds` unless something
+/// else was copied meanwhile.
+pub fn copy_secret(secret: &str, seconds: u64) {
+    let secret = secret.to_string();
+    let put = |c: &mut arboard::Clipboard, text: &str| {
+        #[cfg(windows)]
+        {
+            use arboard::SetExtWindows;
+            c.set().exclude_from_history().exclude_from_cloud().text(text.to_string())
+        }
+        #[cfg(not(windows))]
+        {
+            c.set_text(text.to_string())
+        }
+    };
+    let Ok(mut c) = arboard::Clipboard::new() else { return };
+    if put(&mut c, &secret).is_err() {
+        return;
+    }
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(seconds));
+        if let Ok(mut c) = arboard::Clipboard::new() {
+            if c.get_text().is_ok_and(|t| t == secret) {
+                let _ = c.clear();
+            }
+        }
+    });
+}
+
+#[cfg(test)]
+mod secret_tests {
+    /// On the clipboard, and gone again after the time – unless something else was copied.
+    /// Uses the real clipboard, so only with RC_CLIPBOARD_TEST=1.
+    #[test]
+    fn a_secret_leaves_the_clipboard_again() {
+        if std::env::var_os("RC_CLIPBOARD_TEST").is_none() {
+            return;
+        }
+        let mut c = arboard::Clipboard::new().unwrap();
+        let before = c.get_text().ok();
+        super::copy_secret("nur-ein-testwert-4711", 1);
+        assert_eq!(c.get_text().unwrap(), "nur-ein-testwert-4711");
+        std::thread::sleep(std::time::Duration::from_millis(1800));
+        assert!(c.get_text().map(|t| t != "nur-ein-testwert-4711").unwrap_or(true));
+        // Something copied meanwhile stays.
+        super::copy_secret("nur-ein-testwert-4712", 1);
+        c.set_text("etwas anderes").unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(1800));
+        assert_eq!(c.get_text().unwrap(), "etwas anderes");
+        if let Some(b) = before {
+            let _ = c.set_text(b);
+        }
+    }
+}
+
+pub fn check_rustdesk(peer: String) -> std::sync::mpsc::Receiver<String> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let cfg = rd_core::Config::from_rustdesk().unwrap_or_default();
+        let probes = rd_core::probe_servers(&cfg);
+        if let Some(bad) = probes.iter().find(|r| !r.ok) {
+            let _ = tx.send(format!("RustDesk-Server nicht erreichbar – {}: {}", bad.role, bad.detail));
+            return;
+        }
+        if probes.is_empty() {
+            let _ = tx.send("In RustDesk ist kein Server eingestellt.".into());
+            return;
+        }
+        let mut log = |_l: String| {};
+        let result = rd_core::reach_peer(&cfg, &peer, rd_core::messages::ConnType::Default, rd_core::rendezvous::PEER_HELLO_WAIT, &mut log);
+        let _ = tx.send(match result {
+            Ok((link, h)) => format!(
+                "RustDesk {peer}: erreichbar{}{}{}{}",
+                if link.direct { " (direkt)" } else { " (über das Relay)" },
+                if h.verified { ", Identität geprüft" } else { "" },
+                if h.encrypted { ", verschlüsselt" } else { "" },
+                if h.login_challenge.is_some() { ", wartet auf das Kennwort" } else { "" }
+            ),
+            Err(f) => format!("RustDesk {peer}: {}", f.text()),
+        });
+    });
+    rx
+}
+
+/// Where RustDesk, TeamViewer and RealVNC are installed.
+/// RustDesk's own settings file on this computer.
+fn rustdesk_local_config() -> Option<std::path::PathBuf> {
+    if cfg!(windows) {
+        dirs::config_dir().map(|d| d.join("RustDesk").join("config").join("RustDesk_local.toml"))
+    } else if cfg!(target_os = "macos") {
+        dirs::home_dir().map(|d| d.join("Library/Preferences/com.carriez.RustDesk/RustDesk_local.toml"))
+    } else {
+        dirs::config_dir().map(|d| d.join("rustdesk").join("RustDesk_local.toml"))
+    }
+}
+
+/// RustDesk's setting "Neue Verbindungen in Tabs öffnen" (`enable-open-new-connections-in-tabs`,
+/// flutter/lib/consts.dart `kOptionOpenNewConnInTabs`) puts every connection as a tab into
+/// one RustDesk window; a tab of ours can only hold a whole window. This switches it off in
+/// the text of RustDesk's settings file. Returns the new text when something changed.
+pub fn rustdesk_separate_windows(text: &str) -> Option<String> {
+    const KEY: &str = "enable-open-new-connections-in-tabs";
+    let off = format!("{KEY} = 'N'");
+    let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
+    let mut in_options = false;
+    let mut options_at = None;
+    for (i, line) in lines.iter_mut().enumerate() {
+        let t = line.trim();
+        if t.starts_with('[') {
+            in_options = t == "[options]";
+            if in_options {
+                options_at = Some(i);
+            }
+            continue;
+        }
+        if in_options && t.split('=').next().map(str::trim) == Some(KEY) {
+            let value = t.split_once('=').map(|x| x.1.trim().trim_matches(['\'', '"'])).unwrap_or("");
+            if value == "N" {
+                return None;
+            }
+            *line = off;
+            return Some(lines.join("
+") + "
+");
+        }
+    }
+    match options_at {
+        Some(i) => lines.insert(i + 1, off),
+        None => {
+            if lines.last().is_some_and(|l| !l.trim().is_empty()) {
+                lines.push(String::new());
+            }
+            lines.push("[options]".into());
+            lines.push(off);
+        }
+    }
+    Some(lines.join("
+") + "
+")
+}
+
+/// Applies `rustdesk_separate_windows` to RustDesk's file. True when it was changed.
+fn ensure_rustdesk_separate_windows() -> bool {
+    let Some(path) = rustdesk_local_config() else { return false };
+    let Ok(text) = std::fs::read_to_string(&path) else { return false };
+    match rustdesk_separate_windows(&text) {
+        Some(new) => std::fs::write(&path, new).is_ok(),
+        None => false,
+    }
+}
+
+pub fn teamviewer_program() -> String {
+    if cfg!(windows) {
+        let base = std::env::var("ProgramFiles").unwrap_or_else(|_| "C:\\Program Files".into());
+        format!("{base}\\TeamViewer\\TeamViewer.exe")
+    } else {
+        "/Applications/TeamViewer.app/Contents/MacOS/TeamViewer".into()
+    }
+}
+
+impl App {
+    /// Opens `proto` to the host: in a tab (`alt` false) or the other way (`alt` true:
+    /// full screen for Remote Desktop, the program's own window otherwise, RealVNC
+    /// Connect for VNC).
+    pub(crate) fn open_protocol(&mut self, ctx: &egui::Context, host_id: u64, proto: Protocol, alt: bool) {
+        match proto {
+            Protocol::Ssh if alt => {
+                if let Some(mut h) = self.vault.host(host_id).cloned() {
+                    self.take_route(ctx, &mut h, Protocol::Ssh);
+                    self.pop_out(ctx, &model::ssh_program("ssh"), &h.ssh_args());
+                }
+            }
+            Protocol::Ssh => self.connect(ctx, host_id),
+            Protocol::PowerShell if alt => {
+                if let Some(h) = self.vault.host(host_id).cloned() {
+                    self.pop_out(ctx, &crate::app::powershell_program(), &h.powershell_args());
+                }
+            }
+            Protocol::PowerShell => self.connect_powershell(ctx, host_id),
+            Protocol::Rdp => self.connect_rdp(ctx, host_id, alt),
+            Protocol::RustDesk => self.connect_rustdesk(ctx, host_id, alt, false),
+            Protocol::TeamViewer => self.connect_teamviewer(ctx, host_id, alt, false),
+            Protocol::Vnc => self.connect_vnc(ctx, host_id, alt),
+            Protocol::Web => self.connect_web(ctx, host_id, 0, alt),
+            Protocol::Smb => self.open_share(ctx, host_id),
+        }
+    }
+
+    /// Opens the host's file share in the system's file manager (Explorer, Finder).
+    /// The sign-in is the system's own: it uses what it has saved, or asks.
+    pub(crate) fn open_share(&mut self, ctx: &egui::Context, host_id: u64) {
+        let Some(mut host) = self.vault.host(host_id).cloned() else { return };
+        if self.not_in_preview(ctx) {
+            return;
+        }
+        self.take_route(ctx, &mut host, Protocol::Smb);
+        let address = crate::reach::real_address(&host.address);
+        if address.is_empty() {
+            self.toast(ctx, "Für die Freigabe fehlt die Adresse des Hosts");
+            return;
+        }
+        #[cfg(windows)]
+        let (shown, started) = {
+            let unc = host.smb_unc(&address);
+            (unc.clone(), Command::new(windows_shell_path("explorer.exe")).arg(&unc).spawn())
+        };
+        #[cfg(not(windows))]
+        let (shown, started) = {
+            let url = host.smb_url(&address);
+            (url.clone(), Command::new(if cfg!(target_os = "macos") { "open" } else { "xdg-open" }).arg(&url).spawn())
+        };
+        match started {
+            Ok(_) => {
+                if let Some(h) = self.vault.hosts.iter_mut().find(|h| h.id == host_id) {
+                    h.last_connected = model::now();
+                }
+                self.vault.log(host.display_name(), &shown, "Freigabe");
+                self.dirty = true;
+                self.toast(ctx, format!("{shown} wird geöffnet"));
+            }
+            Err(e) => self.toast(ctx, format!("Die Freigabe konnte nicht geöffnet werden: {e}")),
+        }
+    }
+
+    /// Wake-on-LAN: sends the magic packet for the host's MAC address.
+    pub(crate) fn wake_host(&mut self, ctx: &egui::Context, host_id: u64) {
+        let Some(host) = self.vault.host(host_id).cloned() else { return };
+        if self.not_in_preview(ctx) {
+            return;
+        }
+        match crate::wol::wake(&host.mac, &host.address) {
+            Ok(text) => {
+                self.vault.log(host.display_name(), host.mac.trim(), "Aufwecken");
+                self.dirty = true;
+                self.toast(ctx, format!("{text}. Bis der Rechner antwortet, kann es eine Minute dauern."));
+            }
+            Err(e) => self.toast(ctx, e),
+        }
+    }
+
+    /// Starts the RustDesk check for a host; the answer shows as a message when it comes.
+    pub(crate) fn start_rustdesk_check(&mut self, ctx: &egui::Context, host_id: u64) {
+        let Some(host) = self.vault.host(host_id).cloned() else { return };
+        if self.not_in_preview(ctx) {
+            return;
+        }
+        let peer = host.rustdesk_target();
+        self.toast(ctx, format!("RustDesk {peer} wird geprüft …"));
+        self.rustdesk_checks.push(check_rustdesk(peer));
+    }
+
+    /// Shows the answers of RustDesk checks that have come in.
+    pub(crate) fn poll_rustdesk_checks(&mut self, ctx: &egui::Context) {
+        let mut done = Vec::new();
+        for (i, rx) in self.rustdesk_checks.iter().enumerate() {
+            match rx.try_recv() {
+                Ok(text) => done.push((i, Some(text))),
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => done.push((i, None)),
+                Err(std::sync::mpsc::TryRecvError::Empty) => {}
+            }
+        }
+        for (i, text) in done.into_iter().rev() {
+            self.rustdesk_checks.remove(i);
+            if let Some(t) = text {
+                self.toast = Some((t, ctx.input(|i| i.time) + 10.0));
+            }
+        }
+        if !self.rustdesk_checks.is_empty() {
+            ctx.request_repaint_after(std::time::Duration::from_millis(300));
+        }
+    }
+
+    /// Size of the tab's area in pixels, for programs that start at a given size.
+    fn tab_pixels(ctx: &egui::Context) -> (i32, i32) {
+        let ppp = ctx.pixels_per_point();
+        let screen = ctx.content_rect();
+        let w = (((screen.width() - crate::kit::RAIL_W) * ppp) as i32).max(640);
+        let h = (((screen.height() - crate::kit::TABS_H - 34.0) * ppp) as i32).max(480);
+        (w, h)
+    }
+
+    pub(crate) fn not_in_preview(&mut self, ctx: &egui::Context) -> bool {
+        if self.demo {
+            self.toast(ctx, "In der Vorschau nicht verfügbar");
+        }
+        self.demo
+    }
+
+    /// Remote Desktop through a connection file (Host::rdp_file: clipboard, drives,
+    /// smart cards/YubiKey and USB devices come along). A stored password goes into
+    /// Windows' credential store as TERMSRV/<address>, where mstsc looks for it.
+    /// On a Mac the Windows App opens the same file.
+    pub(crate) fn connect_rdp(&mut self, ctx: &egui::Context, host_id: u64, fullscreen: bool) {
+        self.connect_rdp_with(ctx, host_id, fullscreen, true);
+    }
+
+    /// `control`: use Windows' RDP control in the tab; false sets mstsc itself into the tab
+    /// (the way out when the control can't connect).
+    pub(crate) fn connect_rdp_with(&mut self, ctx: &egui::Context, host_id: u64, fullscreen: bool, control: bool) {
+        let Some(mut host) = self.vault.host(host_id).cloned() else { return };
+        self.take_route(ctx, &mut host, Protocol::Rdp);
+        // An SSH alias as the address: Remote Desktop needs the machine it points to.
+        host.address = crate::reach::real_address(&host.address);
+        if self.not_in_preview(ctx) {
+            return;
+        }
+        let (w, h) = Self::tab_pixels(ctx);
+        let embed = cfg!(windows) && !fullscreen;
+        let file = std::env::temp_dir().join(format!("remotes-commander-{}.rdp", host.id));
+        if let Err(e) = std::fs::write(&file, host.rdp_file(!embed, w, h)) {
+            self.toast(ctx, format!("Verbindungsdatei konnte nicht geschrieben werden: {e}"));
+            return;
+        }
+        if !host.windows_password.is_empty() {
+            if let Err(e) = store_rdp_password(&host) {
+                self.toast(ctx, format!("Kennwort konnte nicht hinterlegt werden: {e}"));
+            }
+        }
+        let file_arg = file.to_string_lossy().into_owned();
+        let how = if fullscreen { "RDP (Vollbild)" } else { "RDP" };
+        self.vault.log(host.display_name(), host.address.trim(), how);
+        self.dirty = true;
+        // On the own core (the Mac; Windows with RC_RDP=eigen): no .rdp file, no other
+        // program – in the tab, or for full screen in a window of its own over the whole
+        // screen (the tab stays and takes the session back when full screen ends).
+        if control && crate::rdp_native::wanted() {
+            let _ = std::fs::remove_file(&file);
+            let title = format!("{} · Remotedesktop", host.display_name());
+            let mut tab = crate::rdp_tab::RdpTab::new_native(&host);
+            if fullscreen {
+                tab.full_window = Some(egui::ViewportId::from_hash_of(("rdp-vollbild", host.id, crate::model::now())));
+            }
+            self.open_session(Session::rdp(title, Some(host.id), tab));
+            return;
+        }
+        // In the program: Windows' Remote Desktop control in the tab; the
+        // stored password goes to the control itself.
+        #[cfg(windows)]
+        if embed && control {
+            let title = format!("{} · Remotedesktop", host.display_name());
+            self.open_session(Session::rdp(title, Some(host.id), crate::rdp_tab::RdpTab::new(&host)));
+            return;
+        }
+        if embed {
+            match crate::embed::Embedded::launch(&windows_shell_path("mstsc.exe"), &[file_arg], "TscShellContainerClass") {
+                Ok(e) => {
+                    let title = format!("{} · Remotedesktop", host.display_name());
+                    self.open_session(Session::window(title, Some(host.id), e));
+                }
+                Err(e) => self.toast(ctx, format!("Remotedesktop konnte nicht gestartet werden: {e}")),
+            }
+            return;
+        }
+        #[cfg(windows)]
+        let started = Command::new(windows_shell_path("mstsc.exe")).arg(&file_arg).spawn();
+        #[cfg(not(windows))]
+        let started = Command::new("open").arg(&file_arg).spawn();
+        match started {
+            Ok(_) => self.toast(ctx, "Remotedesktop wird geöffnet"),
+            Err(e) => self.toast(ctx, format!("Remotedesktop konnte nicht gestartet werden: {e}")),
+        }
+    }
+
+    /// RustDesk: `--connect` (or `--file-transfer`) with the ID and a stored password.
+    /// RustDesk hands the request to an instance already running, so the tab finds the
+    /// window by the ID in its title ("<ID> - RustDesk").
+    pub(crate) fn connect_rustdesk(&mut self, ctx: &egui::Context, host_id: u64, own_window: bool, files: bool) {
+        let Some(host) = self.vault.host(host_id).cloned() else { return };
+        if self.not_in_preview(ctx) {
+            return;
+        }
+        let program = crate::app::rustdesk_program();
+        let target = host.rustdesk_target();
+        if !host.rustdesk_id.trim().is_empty() && !model::valid_rustdesk_id(&host.rustdesk_id) {
+            self.toast(ctx, "Ungültige RustDesk-ID: 6–16 Zeichen (a–z, 0–9, - oder _), mit einem Buchstaben vorn – oder nur Ziffern");
+            return;
+        }
+        // Built in: a tab of our own, no RustDesk needed. The installed RustDesk is only
+        // used for its own window (right click), the file transfer, or a host reached by
+        // its address instead of an ID.
+        let installed = std::path::Path::new(&program).exists();
+        let has_id = !host.rustdesk_id.trim().is_empty();
+        if has_id {
+            self.connect_rustdesk_builtin(ctx, &host, own_window, files);
+            return;
+        }
+        if !installed {
+            let why = if files {
+                "Die RustDesk-Dateiübertragung braucht noch das installierte RustDesk"
+            } else {
+                "Ohne RustDesk-ID geht es nur mit dem installierten RustDesk (Host bearbeiten: RustDesk-ID eintragen)"
+            };
+            self.toast(ctx, why);
+            return;
+        }
+        let args = host.rustdesk_args(files);
+        let what = if files { "RustDesk-Dateien" } else { "RustDesk" };
+        // One RustDesk window per connection, so each lands in a tab of its own.
+        if !own_window && ensure_rustdesk_separate_windows() {
+            self.toast(ctx, "RustDesk ist jetzt auf ein Fenster je Verbindung gestellt. Das gilt, sobald RustDesk einmal ganz beendet und neu gestartet wurde.");
+        }
+        self.vault.log(host.display_name(), &target, what);
+        self.dirty = true;
+        // RustDesk's session windows are of the class "RustdeskMultiWindow" (1.3/1.4);
+        // older versions used Flutter's plain window class.
+        self.launch_program(ctx, &host, &program, &args, own_window, "RustdeskMultiWindow|FLUTTER_RUNNER_WIN32_WINDOW", &target, what);
+    }
+
+    /// The built-in RustDesk client in a tab of its own.
+    fn connect_rustdesk_builtin(&mut self, ctx: &egui::Context, host: &Host, own_window: bool, files: bool) {
+        let (cfg, from_installed) = crate::rustdesk_tab::server_config(&self.vault.rustdesk_server);
+        if from_installed {
+            // Kept in the vault, so the other devices reach the same server without RustDesk.
+            self.vault.rustdesk_server = crate::rustdesk_tab::to_stored(&cfg);
+        }
+        let target = host.rustdesk_target();
+        self.vault.log(host.display_name(), &target, "RustDesk");
+        self.dirty = true;
+        let tab = crate::rustdesk_tab::RdTab::start(ctx, cfg, target, host.rustdesk_password.clone(), files);
+        let title = format!("{} · {}", host.display_name(), if files { "RustDesk-Dateien" } else { "RustDesk" });
+        if own_window {
+            // A window of its own, maximised; F11 switches to full screen.
+            let id = egui::ViewportId::from_hash_of(("rd-window", host.id, crate::model::now(), self.rd_windows.len()));
+            self.rd_windows.push((id, title, tab));
+            return;
+        }
+        self.open_session(Session::rustdesk(title, Some(host.id), tab));
+    }
+
+    /// The RustDesk sessions in windows of their own. Closing a window ends its session.
+    pub(crate) fn rustdesk_windows(&mut self, ctx: &egui::Context, locked: bool) {
+        let mut closed = Vec::new();
+        for (i, (id, title, tab)) in self.rd_windows.iter_mut().enumerate() {
+            let builder = egui::ViewportBuilder::default().with_title(title.as_str()).with_inner_size([1280.0, 800.0]).with_maximized(true);
+            let close = ctx.show_viewport_immediate(*id, builder, |ui, _| {
+                if locked {
+                    ui.centered_and_justified(|ui| ui.label("Remotes! Commander ist gesperrt"));
+                } else {
+                    let _ = tab.ui(ui);
+                }
+                let (f11, full) = ui.input(|i| (i.key_pressed(egui::Key::F11), i.viewport().fullscreen.unwrap_or(false)));
+                if f11 {
+                    ui.ctx().send_viewport_cmd(egui::ViewportCommand::Fullscreen(!full));
+                }
+                ui.input(|i| i.viewport().close_requested())
+            });
+            if close {
+                closed.push(i);
+            }
+        }
+        for i in closed.into_iter().rev() {
+            self.rd_windows.remove(i);
+        }
+    }
+
+    /// For `--rd-test`: the built-in client even in the preview.
+    pub(crate) fn connect_rustdesk_builtin_for_test(&mut self, ctx: &egui::Context, host_id: u64) {
+        if let Some(host) = self.vault.host(host_id).cloned() {
+            self.connect_rustdesk_builtin(ctx, &host, false, std::env::var_os("RC_TEST_FILES").is_some());
+        }
+    }
+
+    /// The built-in RustDesk tab.
+    pub(crate) fn rustdesk_view(&mut self, ui: &mut egui::Ui, i: usize) {
+        let ctx = ui.ctx().clone();
+        let host_id = self.sessions[i].host_id;
+        let reconnect = self.sessions[i].rustdesk.as_mut().is_some_and(|t| t.ui(ui));
+        if reconnect {
+            self.close_session(i);
+            if let Some(id) = host_id {
+                self.connect_rustdesk(&ctx, id, false, false);
+            }
+        }
+    }
+
+    /// TeamViewer: `--id` with the ID (the stored password goes to the clipboard), and
+    /// `--mode fileTransfer` for files. Its window is found by the ID in its title.
+    pub(crate) fn connect_teamviewer(&mut self, ctx: &egui::Context, host_id: u64, own_window: bool, files: bool) {
+        let Some(host) = self.vault.host(host_id).cloned() else { return };
+        if self.not_in_preview(ctx) {
+            return;
+        }
+        let program = teamviewer_program();
+        let installed = std::path::Path::new(&program).exists();
+        // A stored session link is the way when there is no partner ID, and without
+        // TeamViewer installed. Files go through the installed TeamViewer and the ID only.
+        if !files {
+            match host.teamviewer_way(installed) {
+                TeamViewerWay::App | TeamViewerWay::Web => {}
+                TeamViewerWay::LinkToApp | TeamViewerWay::LinkInTab => return self.connect_teamviewer_link(ctx, host_id),
+                TeamViewerWay::Nothing => {
+                    self.toast(ctx, "Für TeamViewer fehlt eine gültige Partner-ID oder ein Sitzungslink (Host bearbeiten › TeamViewer)");
+                    return;
+                }
+            }
+        }
+        let Some(id) = model::parse_partner_id(&host.teamviewer_id) else {
+            self.toast(ctx, "Ungültige Partner-ID (Host bearbeiten: TeamViewer-ID)");
+            return;
+        };
+        let id = id.to_string();
+        // TeamViewer's protocol is closed: without TeamViewer installed the only way is
+        // its own web client (sign in with the TeamViewer account the device belongs to).
+        if !installed {
+            self.toast(ctx, "TeamViewer ist nicht installiert: Web-Client geöffnet, die Partner-ID liegt in der Zwischenablage");
+            self.connect_teamviewer_web(ctx, host_id);
+            return;
+        }
+        let what = if files { "TeamViewer-Dateien" } else { "TeamViewer" };
+        self.vault.log(host.display_name(), &id, what);
+        self.dirty = true;
+        // The password goes to the clipboard, not into TeamViewer's arguments.
+        if !host.teamviewer_password.is_empty() {
+            copy_secret(&host.teamviewer_password, SECRET_SECONDS);
+            self.toast = Some((
+                format!("{what} startet – das Kennwort liegt {SECRET_SECONDS} Sekunden in der Zwischenablage (im Kennwortfeld einfügen)"),
+                ctx.input(|i| i.time) + 10.0,
+            ));
+        }
+        // TeamViewer names its session window after the other computer, not after the ID:
+        // the window is told by its class, and by being new.
+        self.launch_program(ctx, &host, &program, &host.teamviewer_args(files), own_window, "TV_CClientWindowClass|sciter-frame", &id, what);
+    }
+
+    /// The stored session link. With TeamViewer installed it goes to the system: the
+    /// browser hands it to TeamViewer, which is how TeamViewer means its links to be
+    /// used. Without TeamViewer (or if no browser starts) it opens in a tab, where
+    /// TeamViewer's pages offer the web client. The link stays out of the history: it
+    /// can carry the session's token.
+    pub(crate) fn connect_teamviewer_link(&mut self, ctx: &egui::Context, host_id: u64) {
+        let Some(host) = self.vault.host(host_id).cloned() else { return };
+        if self.not_in_preview(ctx) {
+            return;
+        }
+        let Some(link) = model::teamviewer_link(&host.teamviewer_link) else {
+            self.toast(ctx, "Kein gültiger Sitzungslink (Host bearbeiten › TeamViewer: nur https-Links von teamviewer.com)");
+            return;
+        };
+        self.vault.log(host.display_name(), "Sitzungslink", "TeamViewer");
+        self.dirty = true;
+        let installed = std::path::Path::new(&teamviewer_program()).exists();
+        if installed && crate::web::open_in_browser(&link).is_ok() {
+            self.toast(ctx, "Sitzungslink im Browser geöffnet – von dort übernimmt das installierte TeamViewer");
+            return;
+        }
+        let why = if installed { "Der Browser ließ sich nicht starten" } else { "TeamViewer ist nicht installiert" };
+        self.toast(ctx, format!("{why}: Sitzungslink in einem Tab geöffnet (TeamViewer Web, Anmeldung mit dem TeamViewer-Konto)"));
+        let login = model::WebLogin { label: "TeamViewer-Sitzung".into(), url: link, ..Default::default() };
+        let title = format!("{} · TeamViewer-Sitzung", host.display_name());
+        self.open_session(Session::web(title, Some(host.id), crate::web::WebTab::new(&login)));
+    }
+
+    /// TeamViewer's own web client in a tab: the way without TeamViewer installed, and
+    /// the fallback when the installed one's window won't go into a tab. The partner ID
+    /// goes to the clipboard, to paste there after signing in.
+    pub(crate) fn connect_teamviewer_web(&mut self, ctx: &egui::Context, host_id: u64) {
+        let Some(host) = self.vault.host(host_id).cloned() else { return };
+        if self.not_in_preview(ctx) {
+            return;
+        }
+        let id = model::parse_partner_id(&host.teamviewer_id).map(|i| i.to_string()).unwrap_or_default();
+        let login = model::WebLogin { label: "TeamViewer Web".into(), url: "https://web.teamviewer.com".into(), ..Default::default() };
+        self.vault.log(host.display_name(), &id, "TeamViewer Web");
+        self.dirty = true;
+        if !id.is_empty() {
+            ctx.copy_text(id);
+        }
+        let title = format!("{} · TeamViewer Web", host.display_name());
+        self.open_session(Session::web(title, Some(host.id), crate::web::WebTab::new(&login)));
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn launch_program(
+        &mut self,
+        ctx: &egui::Context,
+        host: &Host,
+        program: &str,
+        args: &[String],
+        own_window: bool,
+        class: &'static str,
+        title_part: &str,
+        what: &str,
+    ) {
+        if cfg!(windows) && !own_window {
+            match crate::embed::Embedded::launch_titled(program, args, class, title_part) {
+                Ok(e) => {
+                    let title = format!("{} · {what}", host.display_name());
+                    self.open_session(Session::window(title, Some(host.id), e));
+                }
+                Err(e) => self.toast(ctx, format!("{what} konnte nicht gestartet werden ({program}): {e}")),
+            }
+            return;
+        }
+        match Command::new(program).args(args).spawn() {
+            Ok(_) => self.toast(ctx, format!("{what} wird geöffnet")),
+            Err(e) => self.toast(ctx, format!("{what} konnte nicht gestartet werden ({program}): {e}")),
+        }
+    }
+
+    /// VNC in the built-in viewer (a Mac signs in with its user name and password,
+    /// Apple's type 30; other servers with the VNC password). The other way is RealVNC
+    /// Connect when it's installed.
+    pub(crate) fn connect_vnc(&mut self, ctx: &egui::Context, host_id: u64, realvnc: bool) {
+        let Some(mut host) = self.vault.host(host_id).cloned() else { return };
+        self.take_route(ctx, &mut host, Protocol::Vnc);
+        host.address = crate::reach::real_address(&host.address);
+        if self.not_in_preview(ctx) {
+            return;
+        }
+        let settings = host.vnc_settings();
+        self.vault.log(host.display_name(), host.address.trim(), "VNC");
+        self.dirty = true;
+        // On a Mac the other way is the Mac's own Screen Sharing (vnc:// link), which also
+        // signs in to another Mac with its user name.
+        #[cfg(target_os = "macos")]
+        if realvnc {
+            let port = if host.vnc_port == 0 { 5900 } else { host.vnc_port };
+            let user = host.vnc_user.trim();
+            let url = if user.is_empty() {
+                format!("vnc://{}:{port}", host.address.trim())
+            } else {
+                format!("vnc://{user}@{}:{port}", host.address.trim())
+            };
+            match Command::new("open").arg(url).spawn() {
+                Ok(_) => self.toast(ctx, "Bildschirmfreigabe wird geöffnet"),
+                Err(e) => self.toast(ctx, format!("Bildschirmfreigabe konnte nicht geöffnet werden: {e}")),
+            }
+            return;
+        }
+        if realvnc {
+            match crate::vnc::ultravnc::launch(host.address.trim(), &settings) {
+                Ok(_) => {
+                    self.toast(ctx, "UltraVNC Viewer wird geöffnet");
+                    return;
+                }
+                Err(e) => self.toast(ctx, format!("{e} – der eingebaute Betrachter öffnet stattdessen")),
+            }
+        }
+        let shared = crate::vnc::rfb::spawn(host.address.trim().to_string(), settings);
+        let scaling = host.vnc_settings().scaling;
+        let viewer = crate::vnc::viewer::Viewer::new(shared, scaling);
+        let title = format!("{} · VNC", host.display_name());
+        self.open_session(Session::vnc(title, Some(host.id), viewer));
+    }
+}
+
+impl App {
+    /// A VNC tab: a slim bar (state, keys the local system would catch, RealVNC) and the
+    /// remote screen. The clipboard goes both ways while the tab is shown.
+    pub(crate) fn vnc_view(&mut self, ui: &mut egui::Ui, i: usize) {
+        use crate::vnc::rfb::{Input, Status};
+        use eframe::egui::{Align, Layout, Margin, RichText};
+        let ctx = ui.ctx().clone();
+        let Some(viewer) = self.sessions[i].vnc.as_ref() else { return };
+        let shared = viewer.shared.clone();
+        let status = viewer.status();
+        let host_id = self.sessions[i].host_id;
+        let mut reconnect = false;
+        let mut send_cad = false;
+        egui::Panel::top("vnc_bar")
+            .exact_size(34.0)
+            .frame(egui::Frame::new().fill(crate::theme::TERM_PANEL()).inner_margin(Margin::symmetric(12, 6)))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    let (txt, col) = match &status {
+                        Status::Connected => ("Verbunden".to_string(), crate::theme::ACCENT()),
+                        Status::Connecting => ("Verbindet …".to_string(), crate::theme::TERM_DIM()),
+                        Status::Authenticating => ("Anmeldung …".to_string(), crate::theme::TERM_DIM()),
+                        Status::Closed(m) => (format!("Beendet: {m}"), crate::theme::TERM_DIM()),
+                        Status::Error(m) => (format!("Fehler: {m}"), crate::theme::DANGER()),
+                    };
+                    ui.label(RichText::new("●").color(col));
+                    ui.label(RichText::new(txt).color(crate::theme::TERM_FG()));
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if matches!(status, Status::Closed(_) | Status::Error(_)) {
+                            if ui.button("Neu verbinden").clicked() {
+                                reconnect = true;
+                            }
+                        } else if ui
+                            .button("Strg+Alt+Entf")
+                            .on_hover_text("An den entfernten Rechner senden (Windows fängt die Tasten sonst selbst ab)")
+                            .clicked()
+                        {
+                            send_cad = true;
+                        }
+                    });
+                });
+            });
+        egui::CentralPanel::default().frame(egui::Frame::new().fill(egui::Color32::BLACK)).show(ui, |ui| {
+            if let Some(v) = self.sessions[i].vnc.as_mut() {
+                v.ui(ui);
+            }
+        });
+        // Clipboard: the remote side's text lands here, and ours goes over when it changes.
+        if let Some(text) = shared.clipboard.lock().unwrap().take() {
+            self.vnc_clip = text.clone();
+            ctx.copy_text(text);
+        }
+        if matches!(status, Status::Connected) && ctx.input(|i| i.time) - self.vnc_clip_checked > 1.0 {
+            self.vnc_clip_checked = ctx.input(|i| i.time);
+            if let Ok(text) = arboard::Clipboard::new().and_then(|mut c| c.get_text()) {
+                if text != self.vnc_clip {
+                    self.vnc_clip = text.clone();
+                    shared.send(Input::Cut(text));
+                }
+            }
+        }
+        if send_cad {
+            use crate::vnc::keysym;
+            for (k, d) in [(keysym::CTRL_L, true), (keysym::ALT_L, true), (0xffff, true), (0xffff, false), (keysym::ALT_L, false), (keysym::CTRL_L, false)] {
+                shared.send(Input::Key { keysym: k, down: d });
+            }
+        }
+        if reconnect {
+            self.close_session(i);
+            if let Some(id) = host_id {
+                self.connect_vnc(&ctx, id, false);
+            }
+        }
+    }
+}
+
+/// Puts the stored Windows password where mstsc finds it: a generic credential named
+/// TERMSRV/<address> (what `cmdkey /generic:TERMSRV/...` makes), without the password
+/// ever being on a command line.
+#[cfg(windows)]
+fn store_rdp_password(host: &Host) -> Result<(), String> {
+    use windows::Win32::Security::Credentials::*;
+    use windows::core::PWSTR;
+    let wide = |s: &str| -> Vec<u16> { s.encode_utf16().chain(std::iter::once(0)).collect() };
+    let mut target = wide(&format!("TERMSRV/{}", host.address.trim()));
+    let mut user = wide(host.windows_login());
+    let blob: Vec<u8> = host.windows_password.encode_utf16().flat_map(|c| c.to_le_bytes()).collect();
+    let cred = CREDENTIALW {
+        Type: CRED_TYPE_GENERIC,
+        TargetName: PWSTR(target.as_mut_ptr()),
+        CredentialBlobSize: blob.len() as u32,
+        CredentialBlob: blob.as_ptr() as *mut u8,
+        Persist: CRED_PERSIST_LOCAL_MACHINE,
+        UserName: PWSTR(user.as_mut_ptr()),
+        ..Default::default()
+    };
+    unsafe { CredWriteW(&cred, 0) }.map_err(|e| e.to_string())
+}
+
+#[cfg(not(windows))]
+fn store_rdp_password(_host: &Host) -> Result<(), String> {
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::answer_askpass;
+
+    #[test]
+    fn rustdesk_gets_one_window_per_connection() {
+        use super::rustdesk_separate_windows as f;
+        let key = "enable-open-new-connections-in-tabs";
+        // No such line yet: it goes under [options], the rest stays.
+        let out = f("a = 1
+[options]
+remote-menubar-drag-left = '0.5'
+[ui]
+x = 2
+").unwrap();
+        assert_eq!(out, format!("a = 1
+[options]
+{key} = 'N'
+remote-menubar-drag-left = '0.5'
+[ui]
+x = 2
+"));
+        // Switched on: switched off. Already off: nothing to do.
+        assert_eq!(f(&format!("[options]
+{key} = 'Y'
+")).unwrap(), format!("[options]
+{key} = 'N'
+"));
+        assert!(f(&out).is_none());
+        // No [options] at all.
+        assert_eq!(f("a = 1
+").unwrap(), format!("a = 1
+
+[options]
+{key} = 'N'
+"));
+        // The same name in another section doesn't count.
+        assert!(f(&format!("[other]
+{key} = 'N'
+")).unwrap().ends_with(&format!("[options]
+{key} = 'N'
+")));
+    }
+
+    #[test]
+    fn askpass_answers_only_what_it_should() {
+        unsafe { std::env::set_var(crate::model::POWERSHELL_SECRET_ENV, "geheim") };
+        assert_eq!(answer_askpass("user@10.0.0.1's password: ").as_deref(), Some("geheim"));
+        assert_eq!(answer_askpass("Are you sure you want to continue connecting (yes/no/[fingerprint])? ").as_deref(), Some("yes"));
+        assert_eq!(answer_askpass("WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED"), None);
+    }
+}

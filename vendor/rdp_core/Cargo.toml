@@ -1,0 +1,37 @@
+# rdp_core – the Remote Desktop connection core for the Mac and the iPhone/iPad app,
+# as a plain library without UI: sign in (TLS, NLA), decode the picture, send mouse and
+# keys. Built on IronRDP (MIT/Apache-2.0). Windows keeps using its own RDP control.
+[package]
+name = "rdp_core"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+
+[dependencies]
+# The parts of IronRDP, each by itself: the meta crate "ironrdp" lags behind them.
+ironrdp-core = "0.3"
+ironrdp-pdu = "0.11"
+ironrdp-connector = "0.12"
+ironrdp-session = "0.13"
+ironrdp-graphics = "0.11"
+ironrdp-input = "0.9"
+ironrdp-blocking = "0.12"
+# Clipboard (static channel) and the desktop's size while the session runs (dynamic channel).
+ironrdp-cliprdr = "0.9"
+ironrdp-svc = "0.10"
+ironrdp-dvc = "0.10"
+ironrdp-displaycontrol = "0.10"
+# The sound (static channel "rdpsnd"). Windows only makes its "Remote Audio" device when
+# device redirection ("rdpdr") is announced too – here without any devices.
+ironrdp-rdpsnd = "0.11"
+ironrdp-rdpdr = "0.9"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+x509-cert = { version = "0.2", default-features = false, features = ["std"] }
+sha2 = "0.10"
+
+[dev-dependencies]
+image = { version = "0.25", default-features = false, features = ["png"] }
+
+# The pointer shapes survive a reactivation (another desktop size): vendor/ironrdp-session/HERKUNFT.md
+[patch.crates-io]
+ironrdp-session = { path = "../ironrdp-session" }

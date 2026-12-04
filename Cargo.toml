@@ -1,0 +1,84 @@
+[package]
+name = "remotes_commander"
+version = "2.2.15"
+license = "AGPL-3.0-only"
+edition = "2024"
+
+[dependencies]
+aes = "0.9"
+aes-gcm = "0.11.1"
+arboard = { version = "3.7.0", default-features = false }
+argon2 = "0.6.0"
+base64 = "0.23.1"
+dirs = "6"
+eframe = { version = "0.37.0", features = ["glow"] }
+flate2 = "1.1.10"
+getrandom = "0.4.3"
+hostname = "0.4.2"
+image = { version = "0.25.10", default-features = false, features = ["png"] }
+keyring = "4.2.0"
+num-bigint = "0.4"
+pbkdf2 = "0.13.0"
+# RustDesk-compatible connection core (AGPL-3.0, see vendor/rd_core/HERKUNFT.md),
+# copied into vendor/ so the CI build finds it: checks whether a RustDesk host is reachable.
+rd_core = { path = "vendor/rd_core", default-features = false }
+portable-pty = "0.9.0"
+# Remote Desktop without Windows' control: the Mac's tab (on Windows with RC_RDP=eigen).
+# The same core as the iPhone/iPad app (IronRDP, MIT/Apache-2.0).
+rdp_core = { path = "vendor/rdp_core" }
+rfd = "0.17.2"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+sha2 = "0.11.1"
+# Updates from the Update-Zentrale: HTTPS, and the release signature (src/updates.rs).
+ureq = { version = "3", default-features = false, features = ["rustls"] }
+ed25519-dalek = "2"
+vt100 = "0.18.1"
+cpal = { version = "0.18", default-features = false }
+
+[profile.release]
+strip = true
+opt-level = "s"
+lto = "thin"
+codegen-units = 4
+
+# The password step (Argon2id, 64 MiB) is slow without optimisation; keep it quick in test builds.
+[profile.dev.package.argon2]
+opt-level = 3
+[profile.dev.package.blake2]
+opt-level = 3
+[profile.dev.package.sha2]
+opt-level = 3
+[profile.dev.package.pbkdf2]
+opt-level = 3
+[profile.dev.package.hmac]
+opt-level = 3
+
+[build-dependencies]
+image = { version = "0.25.10", default-features = false, features = ["ico", "png"] }
+winresource = "0.1.34"
+
+# Windows Hello (lock screen); only on Windows.
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = ["Foundation", "Security_Credentials_UI", "Security_Cryptography", "Storage_Streams", "Win32_Foundation", "Win32_Security_Cryptography", "Win32_System_WinRT", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse", "Win32_Security_Credentials", "Win32_Graphics_Gdi", "Win32_System_LibraryLoader", "Win32_System_Ole", "Win32_System_Com"] }
+windows-future = "0.3"
+raw-window-handle = "0.6"
+# The web pages of a host (Proxmox, routers …) in a tab: Windows' own WebView2.
+wry = { version = "0.57", default-features = false, features = ["os-webview"] }
+# The same WebView2 bindings wry uses, for what wry doesn't hand through: being asked
+# about a page's certificate (src/web.rs, watch_certificate).
+webview2-com = "0.39"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+raw-window-handle = "0.6"
+wry = { version = "0.57", default-features = false, features = ["os-webview"] }
+winit = { version = "0.30", default-features = false }
+
+# The pointer shapes survive a reactivation (another desktop size): vendor/ironrdp-session/HERKUNFT.md
+[patch.crates-io]
+ironrdp-session = { path = "vendor/ironrdp-session" }
+
+[dev-dependencies]
+# A TLS server of our own for the tests of the sync client's certificate check.
+rcgen = "0.14"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }

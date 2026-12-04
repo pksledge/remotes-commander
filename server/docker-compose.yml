@@ -1,0 +1,37 @@
+# Sync-Server von Remotes! Commander (früher „SSH Commander Sync“) auf dem Docker-Host.
+#
+# Kein eigener Tailscale-Behälter nötig: Ist der Docker-Host selbst im Tailnet, ist der
+# Server auch darüber erreichbar. Er lauscht im Behälter auf 8787 und ist auf dem Host unter Port 8797
+# erreichbar. Auf dem Host belegt ein anderer Dienst schon 8787, deshalb 8797.
+#
+# Der Zugangsschlüssel steht NICHT in dieser Datei und in keiner .env: Er kommt als
+# Docker-Secret aus einer Datei, die außerhalb jeder Freigabe liegt und nur dem
+# Dienst gehört (LIESMICH.md, „Zugangsschlüssel“). In .env stehen höchstens der Pfad
+# dieser Datei und die Adresse, an der der Port lauscht – nichts Geheimes.
+# Anleitung: LIESMICH.md.
+
+services:
+  sync:
+    build: .
+    # Die Nummer ist die Fassung aus Cargo.toml – bei jedem neuen Stand mitziehen.
+    image: remotes-commander-sync:1.5.2
+    container_name: remotes-commander-sync
+    ports:
+      # SSHC_LAUSCHT: Adresse des Hosts, an der der Port offen ist. Ohne Angabe alle;
+      # hinter einem HTTPS-Proxy gehört der Port per Firewall auf den Proxy begrenzt.
+      - "${SSHC_LAUSCHT:-0.0.0.0}:8797:8787"
+    environment:
+      SSHC_TOKEN_FILE: /run/secrets/sshc_token
+      SSHC_DATA: /data
+      SSHC_PORT: "8787"
+      SSHC_KEEP: "30"
+    secrets:
+      - sshc_token
+    volumes:
+      - ./data:/data
+    restart: unless-stopped
+
+secrets:
+  sshc_token:
+    # Eine Zeile, mindestens 16 Zeichen; Besitzer 10001 (der Dienst), Modus 0400.
+    file: ${SSHC_TOKEN_DATEI:-/etc/remotes-commander-sync/token}

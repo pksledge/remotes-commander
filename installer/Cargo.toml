@@ -1,0 +1,29 @@
+[package]
+name = "ssh_commander_setup"
+version = "2.2.15"
+license = "AGPL-3.0-only"
+edition = "2024"
+description = "Installationsprogramm für Remotes! Commander"
+
+# A workspace of its own: the setup is built separately, after the app's release build,
+# because it carries the finished program inside it.
+[workspace]
+
+[[bin]]
+name = "Remotes-Commander-Setup"
+path = "src/main.rs"
+
+[dependencies]
+dirs = "6"
+eframe = "0.37.0"
+image = { version = "0.25.10", default-features = false, features = ["png", "ico"] }
+
+[profile.release]
+strip = true
+opt-level = "s"
+lto = "thin"
+codegen-units = 4
+
+[build-dependencies]
+image = { version = "0.25.10", default-features = false, features = ["ico", "png"] }
+winresource = "0.1.34"

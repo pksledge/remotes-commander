@@ -1,0 +1,24 @@
+REMOTES! COMMANDER @FASSUNG@ – QUELLTEXT / SOURCE CODE
+
+Remotes! Commander ist freie Software unter der GNU Affero General Public License,
+Version 3 (Datei LICENSE). Den vollständigen Quelltext genau dieser Fassung gibt es
+kostenlos hier:
+
+  https://github.com/pksledge/remotes-commander/tree/v@FASSUNG@
+
+als Archiv zum Herunterladen:
+
+  https://github.com/pksledge/remotes-commander/archive/refs/tags/v@FASSUNG@.zip
+
+Das Angebot gilt nach Abschnitt 6 der Lizenz für jeden, der dieses Programm erhalten
+hat. Wer es verändert weitergibt oder anderen über ein Netzwerk zur Verfügung stellt,
+muss den Quelltext seiner Fassung ebenso anbieten (Abschnitte 6 und 13).
+
+Fremde Bestandteile und ihre Lizenzen stehen in THIRD-PARTY-NOTICES.txt.
+
+---
+
+Remotes! Commander is free software under the GNU Affero General Public License,
+version 3 (see LICENSE). The complete corresponding source code of this version is
+available free of charge at the addresses above (tag v@FASSUNG@). Third-party
+components and their licenses are listed in THIRD-PARTY-NOTICES.txt.

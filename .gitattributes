@@ -1,0 +1,6 @@
+# Shell-Skripte laufen auf dem Mac: immer LF, auch nach einem Checkout unter Windows.
+*.sh text eol=lf
+*.command text eol=lf
+# Das Linux-Paket wird in einem Container gebaut: Dockerfile, Desktop-Eintrag und
+# Skripte brauchen LF, auch nach einem Checkout unter Windows.
+linux/* text eol=lf

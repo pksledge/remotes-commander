@@ -1,0 +1,331 @@
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// The backup file for the share/save dialog.
+struct BackupDocument: FileDocument {
+    static var readableContentTypes: [UTType] { [.data] }
+    var data: Data
+
+    init(data: Data) {
+        self.data = data
+    }
+
+    init(configuration: ReadConfiguration) throws {
+        data = configuration.file.regularFileContents ?? Data()
+    }
+
+    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
+        FileWrapper(regularFileWithContents: data)
+    }
+}
+
+struct SettingsView: View {
+    @EnvironmentObject var app: AppState
+    @EnvironmentObject var lock: AppLock
+    @State private var showCreate = false
+    @State private var showPicker = false
+    @State private var importItem: ImportItem?
+    @State private var exportDoc: BackupDocument?
+    @State private var showExporter = false
+    @State private var message: String?
+    /// Remote Desktop (RdpScreen.swift reads the same keys).
+    @AppStorage("rc.rdpTon") private var rdpSound = true
+    @AppStorage("rc.rdpScharf") private var rdpSharp = true
+    /// The Weckhost (WakeRelay.relayId), 0 = ask the first time.
+    @State private var wakeRelay: UInt64 = WakeRelay.relayId ?? 0
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Terminal") {
+                    Stepper(value: Binding(
+                        get: { app.vault.terminalFontSize > 7 ? app.vault.terminalFontSize : 14 },
+                        set: { app.vault.terminalFontSize = $0; app.save() }
+                    ), in: 9...28, step: 1) {
+                        Text("Schriftgröße: \(Int(app.vault.terminalFontSize > 7 ? app.vault.terminalFontSize : 14)) pt")
+                    }
+                    Toggle("Verlauf führen", isOn: Binding(
+                        get: { !app.vault.historyOff },
+                        set: { app.vault.historyOff = !$0; app.save() }
+                    ))
+                }
+
+                Section {
+                    Picker("Weckhost", selection: Binding(
+                        get: { wakeRelay },
+                        set: { wakeRelay = $0; WakeRelay.relayId = $0 == 0 ? nil : $0 }
+                    )) {
+                        Text("Beim ersten Mal fragen").tag(UInt64(0))
+                        ForEach(WakeRelay.candidates(app)) { h in
+                            Text(h.displayName).tag(h.id)
+                        }
+                    }
+                } header: {
+                    Text("Aufwecken")
+                } footer: {
+                        Text("Rechner im Ruhezustand weckt der Weckhost: ein Rechner im Heimnetz, der per SSH ein Weckpaket sendet. Er braucht python3 und ist nur im Heimnetz erreichbar.")
+                }
+
+                Section {
+                    Toggle("Ton vom entfernten Rechner", isOn: $rdpSound)
+                    Toggle("Scharfes Bild", isOn: $rdpSharp)
+                } header: {
+                    Text("Remotedesktop")
+                } footer: {
+                    Text("„Scharfes Bild“ fordert den Windows-Desktop in den echten Bildpunkten dieses Bildschirms an und lässt Windows entsprechend größer zeichnen: Text bleibt so groß wie bisher, wirkt aber gestochen scharf. Bei Linux-Rechnern mit xrdp wird dabei alles kleiner – dann ausschalten. Beides gilt ab der nächsten Verbindung.")
+                }
+
+                Section {
+                    if BackgroundKeeper.possible {
+                        Toggle("Im Hintergrund offen halten", isOn: $app.keepInBackground)
+                        if app.keepInBackground && app.keeper.denied {
+                            Text("Der Standortzugriff ist abgelehnt. Erlauben Sie ihn in den iOS-Einstellungen unter Remotes! Commander › Standort, sonst bleibt der Schalter ohne Wirkung.")
+                                .font(.footnote).foregroundStyle(Theme.warn)
+                        }
+                    }
+                } header: {
+                    Text("SSH-Verbindungen")
+                } footer: {
+                    Text(BackgroundKeeper.possible
+                         ? "iOS hält eine App im Hintergrund nach etwa einer halben Minute an und schließt dann ihre Verbindungen. Remotes! Commander verbindet sich beim Zurückkehren von selbst neu. Mit dem Schalter bleiben die Verbindungen auch länger offen: Solange eine Sitzung läuft, lässt sich die App dafür den Standort melden (blaue Anzeige oben, etwas mehr Akkuverbrauch). Der Standort wird weder gespeichert noch übertragen. Laufende Befehle sichert unabhängig davon „In tmux ausführen“ im Menü der Sitzung."
+                         : "iOS hält eine App im Hintergrund nach etwa einer halben Minute an und schließt dann ihre Verbindungen. Remotes! Commander verbindet sich beim Zurückkehren von selbst neu. Laufende Befehle sichert „In tmux ausführen“ im Menü der Sitzung.")
+                }
+
+                Section {
+                    Toggle("Mit \(lock.methodName) schützen", isOn: $lock.enabled)
+                        .disabled(!lock.available)
+                } header: {
+                    Text("Sicherheit")
+                } footer: {
+                    Text(lock.available
+                         ? "Fragt beim Öffnen und jedes Mal, wenn Sie zur App zurückkehren. Im App-Umschalter ist dann nichts zu sehen."
+                         : "Auf diesem Gerät ist weder Face ID/Touch ID noch ein Gerätecode eingerichtet.")
+                }
+
+                Section {
+                    Button {
+                        showCreate = true
+                    } label: {
+                        Label("Backup erstellen …", systemImage: "lock.doc")
+                    }
+                    Button {
+                        showPicker = true
+                    } label: {
+                        Label("Backup einlesen …", systemImage: "square.and.arrow.down")
+                    }
+                } header: {
+                    Text("Verschlüsseltes Backup")
+                } footer: {
+                    Text("Hosts, Snippets, Einstellungen, Verlauf, SSH-Schlüssel und SSH-Konfiguration in einer passwortgeschützten Datei – dieselbe Datei wie in Remotes! Commander für Windows, Mac und Linux, in beide Richtungen.")
+                }
+
+                Section("Gespeichert auf diesem Gerät") {
+                    LabeledContent("Hosts", value: "\(app.vault.hosts.count)")
+                    LabeledContent("Eigene Snippets", value: "\(app.vault.snippets.count)")
+                    LabeledContent("Schlüssel", value: "\(app.keys.count)")
+                    LabeledContent("SSH-Konfiguration", value: app.sshConfig.isEmpty ? "keine" : "\(SSHConfig.blocks(app.sshConfig).filter { !$0.names.isEmpty }.count) Einträge")
+                    LabeledContent("Bekannte Server", value: "\(app.knownHosts.split(separator: "\n").count)")
+                }
+
+                if !app.vault.forwards.isEmpty {
+                    Section {
+                        ForEach(app.vault.forwards) { f in
+                            VStack(alignment: .leading) {
+                                Text(f.label)
+                                Text(f.describe).font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                    } header: {
+                        Text("Portweiterleitungen (vom PC)")
+                    } footer: {
+                        Text("Werden mit dem Backup weitergegeben. Auf iOS laufen sie nicht, weil iOS Verbindungen im Hintergrund beendet.")
+                    }
+                }
+
+                Section("Über") {
+                    LabeledContent("Remotes! Commander", value: "\(SyncEngine.appVersion) für iPad und iPhone")
+                    LabeledContent("Verschlüsselung", value: Backup.selfTest() ? "geprüft" : "Fehler!")
+                    Text("Kennwörter liegen nur verschlüsselt auf diesem Gerät (iOS-Datenschutz) und im passwortgeschützten Backup.").font(.footnote).foregroundStyle(.secondary)
+                }
+            }
+            .navigationTitle("Einstellungen")
+            .sheet(isPresented: $showCreate) {
+                CreateBackupSheet { data in
+                    exportDoc = BackupDocument(data: data)
+                    showExporter = true
+                }
+            }
+            .fileExporter(
+                isPresented: $showExporter,
+                document: exportDoc,
+                contentType: .data,
+                defaultFilename: "Remotes-Commander-Backup-\(Date.now.formatted(.iso8601.year().month().day())).\(Backup.fileExtension)"
+            ) { result in
+                if case .failure(let e) = result { message = "Speichern fehlgeschlagen: \(e.localizedDescription)" }
+                else { message = "Backup gespeichert." }
+            }
+            .fileImporter(isPresented: $showPicker, allowedContentTypes: [.item]) { result in
+                switch result {
+                case .success(let url):
+                    let ok = url.startAccessingSecurityScopedResource()
+                    defer { if ok { url.stopAccessingSecurityScopedResource() } }
+                    if let d = try? Data(contentsOf: url) {
+                        importItem = ImportItem(data: d)
+                    } else {
+                        message = "Die Datei konnte nicht gelesen werden."
+                    }
+                case .failure(let e):
+                    message = e.localizedDescription
+                }
+            }
+            .sheet(item: $importItem) { item in
+                ReadBackupSheet(data: item.data) { summary in
+                    message = summary
+                }
+            }
+            .alert("Remotes! Commander", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
+                Button("OK") { message = nil }
+            } message: {
+                Text(message ?? "")
+            }
+        }
+    }
+}
+
+struct ImportItem: Identifiable {
+    let id = UUID()
+    let data: Data
+}
+
+struct CreateBackupSheet: View {
+    @EnvironmentObject var app: AppState
+    @Environment(\.dismiss) private var dismiss
+    var onDone: (Data) -> Void
+    @State private var pw1 = ""
+    @State private var pw2 = ""
+    @State private var withKeys = true
+    @State private var withConfig = true
+    @State private var busy = false
+    @State private var error: String?
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    SecureField("Passwort", text: $pw1)
+                    SecureField("Passwort wiederholen", text: $pw2)
+                } footer: {
+                    Text(hint).foregroundStyle(valid ? Color.secondary : Theme.warn)
+                }
+                Section {
+                    Toggle("SSH-Schlüssel (auch die privaten)", isOn: $withKeys)
+                    Toggle("SSH-Konfiguration und bekannte Server", isOn: $withConfig)
+                }
+                if let error {
+                    Text(error).foregroundStyle(Theme.danger)
+                }
+            }
+            .navigationTitle("Backup erstellen")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    if busy {
+                        ProgressView()
+                    } else {
+                        Button("Weiter", action: create).disabled(!valid)
+                    }
+                }
+            }
+        }
+    }
+
+    private var valid: Bool { pw1.count >= 8 && pw1 == pw2 }
+
+    private var hint: String {
+        if pw1.count < 8 { return "Mindestens 8 Zeichen." }
+        if pw1 != pw2 { return "Die Passwörter stimmen nicht überein." }
+        return "Ohne dieses Passwort lässt sich das Backup nicht mehr öffnen – gut aufbewahren."
+    }
+
+    private func create() {
+        busy = true
+        let contents = app.backupContents(withKeys: withKeys, withConfig: withConfig)
+        let pw = pw1
+        Task {
+            do {
+                let data = try await Task.detached { try Backup.encrypt(contents, password: pw) }.value
+                dismiss()
+                onDone(data)
+            } catch {
+                self.error = error.localizedDescription
+                busy = false
+            }
+        }
+    }
+}
+
+struct ReadBackupSheet: View {
+    @EnvironmentObject var app: AppState
+    @Environment(\.dismiss) private var dismiss
+    let data: Data
+    var onDone: (String) -> Void
+    @State private var pw = ""
+    @State private var replace = false
+    @State private var busy = false
+    @State private var error: String?
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    SecureField("Passwort des Backups", text: $pw)
+                        .onSubmit(read)
+                }
+                Section {
+                    Picker("Vorgehen", selection: $replace) {
+                        Text("Zusammenführen – nur Neues hinzufügen").tag(false)
+                        Text("Ersetzen – Daten auf diesem Gerät ersetzen").tag(true)
+                    }
+                    .pickerStyle(.inline)
+                    .labelsHidden()
+                } footer: {
+                    Text("Schlüssel, SSH-Konfiguration und bekannte Server werden ergänzt – Vorhandenes wird nie überschrieben.")
+                }
+                if let error {
+                    Text(error).foregroundStyle(Theme.danger)
+                }
+            }
+            .navigationTitle("Backup einlesen")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    if busy {
+                        ProgressView()
+                    } else {
+                        Button("Einlesen", action: read).disabled(pw.isEmpty)
+                    }
+                }
+            }
+        }
+    }
+
+    private func read() {
+        guard !pw.isEmpty, !busy else { return }
+        busy = true
+        let file = data
+        let password = pw
+        Task {
+            do {
+                let contents = try await Task.detached { try Backup.decrypt(file, password: password) }.value
+                let summary = app.apply(contents, replace: replace)
+                dismiss()
+                onDone("Backup eingelesen. " + summary)
+            } catch {
+                self.error = error.localizedDescription
+                busy = false
+            }
+        }
+    }
+}

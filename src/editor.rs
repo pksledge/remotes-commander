@@ -1,0 +1,830 @@
+//! The host editor: a window with one page per kind of connection. Each page has a
+//! switch, so it is plain what the host offers and what belongs to which connection.
+
+use eframe::egui::{self, Align, Align2, FontId, Layout, Margin, Pos2, Rect, RichText, Sense, Stroke, Vec2};
+
+use crate::app::{App, Confirm, password_field};
+use crate::kit;
+use crate::model::{self, Host, Protocol, WebLogin};
+use crate::theme;
+use crate::widgets::{accent_btn, field, protocol_icon};
+
+#[derive(Clone, Copy, Default, PartialEq)]
+pub enum Page {
+    #[default]
+    General,
+    Proto(Protocol),
+}
+
+const PAGES: [Page; 9] = [
+    Page::General,
+    Page::Proto(Protocol::Ssh),
+    Page::Proto(Protocol::Rdp),
+    Page::Proto(Protocol::Vnc),
+    Page::Proto(Protocol::RustDesk),
+    Page::Proto(Protocol::TeamViewer),
+    Page::Proto(Protocol::Web),
+    Page::Proto(Protocol::Smb),
+    Page::Proto(Protocol::PowerShell),
+];
+
+/// Ready-made web pages: (name, scheme, port or "", user, own certificate).
+const WEB_TEMPLATES: [(&str, &str, &str, &str, bool); 8] = [
+    ("Proxmox VE", "https", "8006", "root@pam", true),
+    ("Proxmox Backup Server", "https", "8007", "root@pam", true),
+    ("FRITZ!Box / Router", "http", "", "", false),
+    ("Unraid", "http", "", "root", false),
+    ("Portainer", "https", "9443", "admin", true),
+    ("Synology DSM", "https", "5001", "", true),
+    ("Home Assistant", "http", "8123", "", false),
+    ("Eigene Seite (https)", "https", "", "", false),
+];
+
+/// A port box that always shows a number: an unset port is filled in with the
+/// standard one, and an emptied box falls back to it once it loses the focus.
+fn port_field(ui: &mut egui::Ui, value: &mut u16, standard: u16) {
+    if *value == 0 {
+        *value = standard;
+    }
+    let id = ui.next_auto_id().with("port");
+    let mut p = ui.data(|d| d.get_temp::<String>(id)).unwrap_or_else(|| value.to_string());
+    let r = ui.add(egui::TextEdit::singleline(&mut p).hint_text(standard.to_string()).desired_width(80.0));
+    if r.changed() {
+        *value = p.trim().parse().unwrap_or(0);
+    }
+    if r.has_focus() {
+        ui.data_mut(|d| d.insert_temp(id, p));
+    } else {
+        ui.data_mut(|d| d.remove::<String>(id));
+        if *value == 0 {
+            *value = standard;
+        }
+    }
+}
+
+fn text(ui: &mut egui::Ui, value: &mut String, hint: &str) {
+    ui.add(egui::TextEdit::singleline(value).hint_text(hint).desired_width(f32::INFINITY));
+}
+
+fn note(ui: &mut egui::Ui, t: &str) {
+    ui.add_space(4.0);
+    ui.label(RichText::new(t).small().color(theme::TEXT_DIM()));
+}
+
+/// The head of a connection page: pictogram, name, what it is, and its switch.
+fn page_head(ui: &mut egui::Ui, p: Protocol, about: &str, on: Option<&mut bool>) {
+    ui.horizontal(|ui| {
+        let (r, _) = ui.allocate_exact_size(Vec2::splat(38.0), Sense::hover());
+        ui.painter().rect_filled(r, 9.0, theme::tint(theme::PROTO(p), 0.16));
+        protocol_icon(ui.painter(), p, r.center(), theme::PROTO(p));
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 1.0;
+            ui.label(RichText::new(p.name()).size(16.0).strong());
+            ui.label(RichText::new(about).small().color(theme::TEXT_DIM()));
+        });
+        if let Some(on) = on {
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                kit::switch(ui, on);
+                ui.label(RichText::new(if *on { "eingeschaltet" } else { "aus" }).small().color(if *on { theme::ACCENT() } else { theme::TEXT_DIM() }));
+            });
+        }
+    });
+    ui.add_space(6.0);
+    ui.separator();
+}
+
+impl App {
+    pub(crate) fn host_editor(&mut self, ctx: &egui::Context) {
+        if self.editor.is_none() {
+            return;
+        }
+        let groups = self.vault.groups();
+        let keys: Vec<String> = self.keys.iter().map(|k| k.path.to_string_lossy().into_owned()).collect();
+        let (mut save, mut close, mut connect, mut delete) = (false, false, false, false);
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+            close = true;
+        }
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::S)) {
+            save = true;
+        }
+        // A dim layer behind the window.
+        let screen = ctx.content_rect();
+        egui::Area::new(egui::Id::unique("editor_shade")).order(egui::Order::Middle).fixed_pos(screen.min).show(ctx, |ui| {
+            let (r, _) = ui.allocate_exact_size(screen.size(), Sense::click());
+            ui.painter().rect_filled(r, 0.0, egui::Color32::from_black_alpha(150));
+        });
+        let size = Vec2::new((screen.width() - 80.0).min(860.0), (screen.height() - 80.0).min(640.0));
+        let mut page = self.editor_page;
+        // The preview makes no connections, not even to look a MAC address up.
+        let demo = self.demo;
+        let Some((h, is_new)) = &mut self.editor else { return };
+        let is_new = *is_new;
+        egui::Window::new("host_editor")
+            .title_bar(false)
+            .resizable(false)
+            .order(egui::Order::Foreground)
+            .fixed_size(size)
+            .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
+            .frame(egui::Frame::new().fill(theme::BG()).stroke(Stroke::new(1.0, theme::BORDER())).corner_radius(12).inner_margin(Margin::same(0)))
+            .show(ctx, |ui| {
+                ui.set_min_size(size);
+                // Left: the pages.
+                let left = Rect::from_min_size(ui.max_rect().min, Vec2::new(214.0, size.y));
+                ui.painter().rect_filled(left, egui::CornerRadius { nw: 12, sw: 12, ne: 0, se: 0 }, theme::SURFACE());
+                let mut lui = ui.new_child(egui::UiBuilder::new().max_rect(left.shrink(12.0)));
+                lui.spacing_mut().item_spacing.y = 2.0;
+                lui.label(RichText::new(if is_new { "Neuer Host" } else { "Host bearbeiten" }).size(17.0).strong());
+                let shown = if h.display_name().trim().is_empty() { "noch ohne Namen" } else { h.display_name() };
+                lui.label(RichText::new(shown).small().color(theme::TEXT_DIM()));
+                lui.add_space(12.0);
+                for pg in PAGES {
+                    let (r, resp) = lui.allocate_exact_size(Vec2::new(lui.available_width(), 36.0), Sense::click());
+                    let on = page == pg;
+                    let p = lui.painter();
+                    if on {
+                        p.rect_filled(r, 7.0, theme::ACCENT_DARK());
+                    } else if resp.hovered() {
+                        p.rect_filled(r, 7.0, theme::SURFACE_HI());
+                    }
+                    let ic = Pos2::new(r.left() + 18.0, r.center().y);
+                    let (name, enabled) = match pg {
+                        Page::General => {
+                            crate::widgets::nav_icon(p, crate::widgets::Section::Hosts, ic, if on { theme::ACCENT() } else { theme::TEXT_DIM() });
+                            ("Allgemein", None)
+                        }
+                        Page::Proto(pr) => {
+                            let is_on = h.has(pr);
+                            protocol_icon(p, pr, ic, if is_on { theme::PROTO(pr) } else { theme::TEXT_DIM() });
+                            (pr.short(), Some(is_on))
+                        }
+                    };
+                    let col = if on || enabled != Some(false) { theme::TEXT() } else { theme::TEXT_DIM() };
+                    p.text(Pos2::new(r.left() + 38.0, r.center().y), Align2::LEFT_CENTER, name, FontId::proportional(14.0), col);
+                    if enabled == Some(true) {
+                        p.circle_filled(Pos2::new(r.right() - 12.0, r.center().y), 3.5, theme::ACCENT());
+                    }
+                    if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                        page = pg;
+                    }
+                }
+                lui.add_space(10.0);
+                lui.label(RichText::new("Ein Punkt zeigt, was für diesen Host eingeschaltet ist.").small().color(theme::TEXT_DIM()));
+
+                // Right: the page, with the buttons at the bottom.
+                let right = Rect::from_min_max(Pos2::new(left.right(), left.top()), ui.max_rect().min + size);
+                let foot_h = 56.0;
+                let body = Rect::from_min_max(right.min + Vec2::new(24.0, 20.0), Pos2::new(right.right() - 24.0, right.bottom() - foot_h));
+                let mut bui = ui.new_child(egui::UiBuilder::new().max_rect(body));
+                bui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
+                egui::ScrollArea::vertical().id_salt(("editor_page", page.as_u8())).auto_shrink([false, false]).show(&mut bui, |ui| {
+                    ui.set_max_width(ui.available_width() - 6.0);
+                    match page {
+                        Page::General => general_page(ui, h, &groups, demo),
+                        Page::Proto(Protocol::Ssh) => ssh_page(ui, h, &keys),
+                        Page::Proto(Protocol::Rdp) => rdp_page(ui, h),
+                        Page::Proto(Protocol::Vnc) => vnc_page(ui, h),
+                        Page::Proto(Protocol::RustDesk) => rustdesk_page(ui, h),
+                        Page::Proto(Protocol::TeamViewer) => teamviewer_page(ui, h),
+                        Page::Proto(Protocol::PowerShell) => powershell_page(ui, h),
+                        Page::Proto(Protocol::Web) => web_page(ui, h),
+                        Page::Proto(Protocol::Smb) => smb_page(ui, h),
+                    }
+                    ui.add_space(12.0);
+                });
+                let foot = Rect::from_min_max(Pos2::new(right.left(), right.bottom() - foot_h), right.max);
+                ui.painter().line_segment([foot.left_top(), foot.right_top()], Stroke::new(1.0, theme::BORDER()));
+                let mut fui = ui.new_child(egui::UiBuilder::new().max_rect(foot.shrink2(Vec2::new(24.0, 12.0))).layout(Layout::right_to_left(Align::Center)));
+                let ok = !h.address.trim().is_empty() || h.has(Protocol::RustDesk) || h.has(Protocol::TeamViewer) || h.has(Protocol::Web);
+                if fui.add_enabled(ok, accent_btn("Speichern")).on_hover_text(crate::kit::shortcut("S")).clicked() {
+                    save = true;
+                }
+                if fui.add_enabled(ok, egui::Button::new("Speichern & verbinden")).clicked() {
+                    save = true;
+                    connect = true;
+                }
+                if fui.button("Abbrechen").on_hover_text("Esc").clicked() {
+                    close = true;
+                }
+                if !ok {
+                    fui.label(RichText::new("Es fehlt noch die Adresse.").small().color(theme::WARN()));
+                }
+                let mut dui = ui.new_child(egui::UiBuilder::new().max_rect(foot.shrink2(Vec2::new(24.0, 12.0))).layout(Layout::left_to_right(Align::Center)));
+                if !is_new && dui.button(RichText::new("Host löschen").color(theme::DANGER())).clicked() {
+                    delete = true;
+                }
+            });
+        self.editor_page = page;
+        if save {
+            if let Some((mut h, _)) = self.editor.take() {
+                h.web.retain(|w| !w.url.trim().is_empty());
+                let id = h.id;
+                match self.vault.hosts.iter_mut().find(|x| x.id == id) {
+                    Some(existing) => *existing = h,
+                    None => self.vault.hosts.push(h),
+                }
+                self.selected = Some(id);
+                self.dirty = true;
+                if connect {
+                    match self.vault.host(id).and_then(|h| h.protocols().first().copied()) {
+                        Some(p) => self.open_protocol(ctx, id, p, false),
+                        None => self.toast(ctx, "Host gespeichert – es ist noch keine Verbindung eingeschaltet"),
+                    }
+                } else {
+                    self.toast(ctx, "Host gespeichert");
+                }
+            }
+        } else if delete {
+            if let Some((h, _)) = self.editor.take() {
+                self.confirm = Some(Confirm::DeleteHost(h.id));
+            }
+        } else if close {
+            self.editor = None;
+        }
+    }
+}
+
+trait AsU8 {
+    fn as_u8(self) -> u8;
+}
+
+impl AsU8 for Page {
+    fn as_u8(self) -> u8 {
+        match self {
+            Page::General => 0,
+            Page::Proto(p) => 1 + p as u8,
+        }
+    }
+}
+
+// The pages are free functions: they only need the host being edited.
+
+/// What the editor knows about the host's MAC address from the network. The lookup
+/// starts by itself once the address has stood for a moment, in the background.
+#[derive(Clone, Default)]
+struct MacWatch {
+    /// The host and the address the lookup is for.
+    key: (u64, String),
+    /// When that address was first seen in the field.
+    since: f64,
+    started: bool,
+    /// Asked for with the button: then a failure is said too, and the field is replaced.
+    manual: bool,
+    /// The suggestion was entered once: a field emptied afterwards stays empty.
+    filled: bool,
+    found: Option<String>,
+    error: Option<String>,
+    result: std::sync::Arc<std::sync::Mutex<Option<Result<String, String>>>>,
+}
+
+impl MacWatch {
+    fn start(&mut self, ctx: &egui::Context, manual: bool) {
+        self.started = true;
+        self.manual = manual;
+        self.error = None;
+        let (address, slot, ctx) = (self.key.1.clone(), self.result.clone(), ctx.clone());
+        *slot.lock().unwrap() = None;
+        // `RC_TEST_MAC` stands in for the network (previews and probes): its value is
+        // what was "found", "-" means nothing was.
+        if let Ok(fake) = std::env::var("RC_TEST_MAC") {
+            *slot.lock().unwrap() = Some(if fake == "-" { Err("Nicht gefunden.".to_string()) } else { Ok(fake) });
+            return;
+        }
+        std::thread::spawn(move || {
+            let r = crate::wol::lookup_mac(&address);
+            *slot.lock().unwrap() = Some(r);
+            ctx.request_repaint();
+        });
+    }
+
+    fn searching(&self) -> bool {
+        self.started && self.found.is_none() && self.error.is_none()
+    }
+
+    /// Takes in what the lookup brought. What was found goes into the field as a
+    /// suggestion: once, and only into an empty field (the button replaces what is
+    /// there). It counts when the host is saved.
+    fn settle(&mut self, entered: &mut String) {
+        if let Some(r) = self.result.lock().unwrap().take() {
+            match r {
+                Ok(mac) => {
+                    if self.manual {
+                        *entered = mac.clone();
+                    }
+                    self.found = Some(mac);
+                }
+                Err(e) => self.error = Some(e),
+            }
+        }
+        if let Some(found) = &self.found {
+            if !self.filled && mac_advice(entered, found) == MacAdvice::Fill {
+                *entered = found.clone();
+                self.filled = true;
+            }
+        }
+    }
+}
+
+/// What to do with the MAC address the network reported, given what is entered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MacAdvice {
+    /// Nothing entered: the found one is the suggestion.
+    Fill,
+    /// The entered one is the one the machine has.
+    Same,
+    /// Something else is entered (another card, a typo): say so, change nothing.
+    Differs,
+}
+
+pub fn mac_advice(entered: &str, found: &str) -> MacAdvice {
+    if entered.trim().is_empty() {
+        return MacAdvice::Fill;
+    }
+    match (crate::wol::parse_mac(entered), crate::wol::parse_mac(found)) {
+        (Some(a), Some(b)) if a == b => MacAdvice::Same,
+        _ => MacAdvice::Differs,
+    }
+}
+
+fn general_page(ui: &mut egui::Ui, h: &mut Host, groups: &[String], demo: bool) {
+    ui.label(RichText::new("Allgemein").size(16.0).strong());
+    ui.label(RichText::new("Wie der Host heißt, wo er steht und wie er einsortiert ist.").small().color(theme::TEXT_DIM()));
+    ui.add_space(4.0);
+    ui.separator();
+    field(ui, "Bezeichnung", "");
+    text(ui, &mut h.label, "Mein Server");
+    field(ui, "Adresse", "IP, Hostname oder SSH-Alias – gilt für alle Verbindungen dieses Hosts");
+    text(ui, &mut h.address, "192.168.1.10");
+    field(ui, "Zweite Adresse", "optional – z. B. der Tailscale-Name; wird genommen, wenn die erste nicht antwortet");
+    text(ui, &mut h.address2, "rechner.tailnet.example.net");
+    field(ui, "Art", "bestimmt das Bild in der Liste");
+    ui.horizontal_wrapped(|ui| {
+        for (key, name) in kit::KINDS {
+            let on = h.kind == key;
+            if ui.add(egui::Button::new(name).fill(if on { theme::ACCENT_DARK() } else { theme::SURFACE_HI() })).clicked() {
+                h.kind = key.to_string();
+            }
+        }
+    });
+    field(ui, "Gruppe", "");
+    ui.horizontal(|ui| {
+        ui.add(egui::TextEdit::singleline(&mut h.group).hint_text("Zuhause").desired_width(ui.available_width() - 120.0));
+        egui::ComboBox::from_id_salt("grouppick").selected_text("Vorhandene").width(100.0).show_ui(ui, |ui| {
+            for g in groups {
+                if ui.selectable_label(&h.group == g, g).clicked() {
+                    h.group = g.clone();
+                }
+            }
+        });
+    });
+    field(ui, "Tags", "durch Komma getrennt");
+    text(ui, &mut h.tags, "web, nginx");
+    field(ui, "Farbe", "");
+    ui.horizontal(|ui| {
+        for (ci, c) in theme::HOST_COLORS().iter().enumerate() {
+            let (r, resp) = ui.allocate_exact_size(Vec2::splat(24.0), Sense::click());
+            ui.painter().circle_filled(r.center(), 8.5, *c);
+            if h.color == ci {
+                ui.painter().circle_stroke(r.center(), 11.0, Stroke::new(2.0, theme::TEXT()));
+            }
+            if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                h.color = ci;
+            }
+        }
+        ui.add_space(10.0);
+        ui.checkbox(&mut h.favorite, "Favorit");
+    });
+    field(ui, "MAC-Adresse", "für Wake-on-LAN: den ausgeschalteten Rechner aus der Liste heraus aufwecken");
+    let id = ui.scope_id().with("mac_watch");
+    let now = ui.input(|i| i.time);
+    let mut w: MacWatch = ui.data(|d| d.get_temp(id)).unwrap_or_default();
+    let key = (h.id, h.address.trim().to_string());
+    if w.key != key {
+        w = MacWatch { key, since: now, ..Default::default() };
+    }
+    let can = !w.key.1.is_empty() && (!demo || std::env::var_os("RC_TEST_MAC").is_some());
+    // While the machine is on, its MAC address is read by itself and suggested: once
+    // the address has stood for a moment, so not at every keystroke.
+    if can && !w.started {
+        if now - w.since > 0.8 {
+            w.start(ui.ctx(), false);
+        } else {
+            ui.ctx().request_repaint_after(std::time::Duration::from_millis(300));
+        }
+    }
+    w.settle(&mut h.mac);
+    let mut take = false;
+    ui.horizontal(|ui| {
+        ui.add(egui::TextEdit::singleline(&mut h.mac).hint_text("aa:bb:cc:dd:ee:ff").font(egui::TextStyle::Monospace).desired_width(220.0));
+        if ui.add_enabled(can && !w.searching(), egui::Button::new("Aus dem Netz lesen")).on_hover_text("Liest die Adresse aus, solange der Rechner eingeschaltet ist und im selben Netz steht").clicked() {
+            w.found = None;
+            w.start(ui.ctx(), true);
+        }
+        if w.searching() {
+            ui.spinner();
+        }
+    });
+    let small = |ui: &mut egui::Ui, t: &str, c| {
+        ui.label(RichText::new(t).small().color(c));
+    };
+    if !h.mac.trim().is_empty() && crate::wol::parse_mac(&h.mac).is_none() {
+        small(ui, "So ist das keine MAC-Adresse (sechs Paare aus 0–9 und a–f).", theme::DANGER());
+    } else if let Some(found) = w.found.clone() {
+        match mac_advice(&h.mac, &found) {
+            // Emptied again after the suggestion: it is offered, not entered a second time.
+            MacAdvice::Fill => {
+                ui.horizontal(|ui| {
+                    small(ui, &format!("Im Netz gefunden: {found}"), theme::TEXT_DIM());
+                    take = ui.small_button("Eintragen").clicked();
+                });
+            }
+            MacAdvice::Same if w.filled => small(ui, "Aus dem Netz gelesen und als Vorschlag eingetragen – gilt mit „Speichern“.", theme::ONLINE()),
+            MacAdvice::Same => small(ui, "Stimmt mit dem überein, was der Rechner im Netz meldet.", theme::TEXT_DIM()),
+            MacAdvice::Differs => {
+                ui.horizontal(|ui| {
+                    small(ui, &format!("Im Netz meldet sich der Rechner mit {found} – eingetragen ist eine andere."), theme::WARN());
+                    take = ui.small_button("Übernehmen").clicked();
+                });
+            }
+        }
+        if take {
+            h.mac = found;
+        }
+    } else if w.manual {
+        if let Some(e) = &w.error {
+            small(ui, e, theme::TEXT_DIM());
+        }
+    }
+    ui.data_mut(|d| d.insert_temp(id, w));
+    field(ui, "Notizen", "");
+    ui.add(egui::TextEdit::multiline(&mut h.notes).hint_text("Standort, Ansprechpartner, Besonderheiten …").desired_rows(4).desired_width(f32::INFINITY));
+    note(ui, "Kennwörter liegen verschlüsselt im Tresor und werden beim Synchronisieren Ende-zu-Ende verschlüsselt übertragen. Leer gelassen wird beim Verbinden gefragt.");
+}
+
+fn ssh_page(ui: &mut egui::Ui, h: &mut Host, keys: &[String]) {
+    page_head(ui, Protocol::Ssh, "Terminal im Tab, Dateien über SFTP, Tunnel und Snippets", Some(&mut h.ssh));
+    ui.add_enabled_ui(h.ssh, |ui| {
+        ui.horizontal(|ui| {
+            ui.vertical(|ui| {
+                field(ui, "Benutzername", "");
+                ui.add(egui::TextEdit::singleline(&mut h.username).hint_text("root").desired_width(280.0));
+            });
+            ui.vertical(|ui| {
+                field(ui, "Port", "");
+                port_field(ui, &mut h.port, 22);
+            });
+        });
+        field(ui, "Schlüssel", "leer = Ihre Standardschlüssel");
+        ui.horizontal(|ui| {
+            ui.add(egui::TextEdit::singleline(&mut h.identity_file).hint_text("~/.ssh/id_ed25519").desired_width(ui.available_width() - 120.0));
+            egui::ComboBox::from_id_salt("keypick").selected_text("Schlüsselbund").width(100.0).show_ui(ui, |ui| {
+                if ui.selectable_label(h.identity_file.is_empty(), "Standard").clicked() {
+                    h.identity_file.clear();
+                }
+                for k in keys {
+                    let name = std::path::Path::new(k).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                    if ui.selectable_label(&h.identity_file == k, name).clicked() {
+                        h.identity_file = k.clone();
+                    }
+                }
+            });
+        });
+        field(ui, "Kennwort", "nur nötig ohne Schlüssel");
+        password_field(ui, &mut h.password);
+        field(ui, "Sprung-Host", "erst über diesen Rechner verbinden (ProxyJump), z. B. root@sprung-host");
+        text(ui, &mut h.jump_host, "leer = direkt verbinden");
+        field(ui, "Nach der Anmeldung ausführen", "optionaler Befehl");
+        ui.add(egui::TextEdit::singleline(&mut h.startup_command).hint_text("htop").font(egui::TextStyle::Monospace).desired_width(f32::INFINITY));
+        ui.add_space(6.0);
+        ui.checkbox(&mut h.agent_forwarding, "SSH-Agent weiterleiten (Schlüssel auf dem Server weiter nutzen)");
+    });
+}
+
+fn windows_account(ui: &mut egui::Ui, h: &mut Host) {
+    field(ui, "Windows-Benutzer", "lokales Konto: RECHNERNAME\\benutzer · Microsoft-Konto: die E-Mail-Adresse");
+    text(ui, &mut h.windows_user, "test-vm\\user");
+    field(ui, "Windows-Kennwort", "bei einem Microsoft-Konto das Kontokennwort, nicht die PIN");
+    password_field(ui, &mut h.windows_password);
+    note(ui, "Benutzer und Kennwort gelten für Remotedesktop und PowerShell gemeinsam.");
+}
+
+fn rdp_page(ui: &mut egui::Ui, h: &mut Host) {
+    page_head(ui, Protocol::Rdp, "Der Bildschirm eines Windows-Rechners, im Tab oder im Vollbild", Some(&mut h.rdp));
+    ui.add_enabled_ui(h.rdp, |ui| {
+        field(ui, "Port", "Standard 3389");
+        port_field(ui, &mut h.rdp_port, 3389);
+        windows_account(ui, h);
+        note(ui, "Im Tab passt sich die Auflösung dem Fenster an; Zwischenablage, Laufwerke und Smartcards (YubiKey) kommen mit. Rechtsklick auf das Zeichen öffnet die Sitzung im Vollbild.");
+    });
+}
+
+fn vnc_page(ui: &mut egui::Ui, h: &mut Host) {
+    page_head(ui, Protocol::Vnc, "Bildschirmfreigabe eines Mac oder ein anderer VNC-Server, im eingebauten Betrachter", Some(&mut h.vnc));
+    ui.add_enabled_ui(h.vnc, |ui| {
+        field(ui, "Port", "Standard 5900");
+        port_field(ui, &mut h.vnc_port, 5900);
+        field(ui, "Benutzer", "Anmeldung am Mac; leer = nur VNC-Kennwort");
+        text(ui, &mut h.vnc_user, "user");
+        field(ui, "Kennwort", "Mac- bzw. VNC-Kennwort");
+        password_field(ui, &mut h.vnc_password);
+        field(ui, "Skalierung", "");
+        let cur = if h.vnc_scaling.is_empty() { "FitAutoAspect".to_string() } else { h.vnc_scaling.clone() };
+        let shown = crate::vnc::settings::SCALING.iter().find(|(k, _)| *k == cur.as_str()).map(|(_, v)| *v).unwrap_or("An Fenster anpassen");
+        egui::ComboBox::from_id_salt("vncscale").selected_text(shown).show_ui(ui, |ui| {
+            for (k, v) in crate::vnc::settings::SCALING {
+                if ui.selectable_label(cur.as_str() == k, v).clicked() {
+                    h.vnc_scaling = if k == "FitAutoAspect" { String::new() } else { k.to_string() };
+                }
+            }
+        });
+        ui.add_space(6.0);
+        ui.checkbox(&mut h.vnc_view_only, "Nur ansehen (keine Maus- und Tastatureingaben senden)");
+        note(ui, "Rechtsklick auf das Zeichen öffnet die Verbindung im UltraVNC Viewer, wenn er installiert ist (kostenlos).");
+    });
+}
+
+fn rustdesk_page(ui: &mut egui::Ui, h: &mut Host) {
+    page_head(ui, Protocol::RustDesk, "Fernsteuerung über RustDesk, auch durch Router hindurch", Some(&mut h.rustdesk));
+    ui.add_enabled_ui(h.rustdesk, |ui| {
+        field(ui, "RustDesk-ID", "leer = die Adresse des Hosts (direkter IP-Zugriff)");
+        text(ui, &mut h.rustdesk_id, "123 456 789");
+        if !h.rustdesk_id.trim().is_empty() && !model::valid_rustdesk_id(&h.rustdesk_id) {
+            ui.label(RichText::new("So nimmt RustDesk die ID nicht an: 6–16 Zeichen (a–z, 0–9, - oder _), vorn ein Buchstabe – oder nur Ziffern.").small().color(theme::DANGER()));
+        }
+        field(ui, "Kennwort", "leer = RustDesk fragt");
+        password_field(ui, &mut h.rustdesk_password);
+        note(ui, "RustDesk muss auf diesem Gerät installiert sein. Die Sitzung erscheint im Tab; Rechtsklick öffnet sie im eigenen Fenster. Dateiübertragung und Erreichbarkeitsprüfung stehen im Kontextmenü des Hosts.");
+        note(ui, "Damit jede Verbindung ihren eigenen Tab bekommt: in RustDesk unter Einstellungen › Anzeige „Neue Verbindungen in Tabs öffnen“ ausschalten. Sonst legt RustDesk alle Verbindungen als Reiter in ein einziges Fenster.");
+    });
+}
+
+fn teamviewer_page(ui: &mut egui::Ui, h: &mut Host) {
+    page_head(ui, Protocol::TeamViewer, "Fernsteuerung über TeamViewer", Some(&mut h.teamviewer));
+    ui.add_enabled_ui(h.teamviewer, |ui| {
+        field(ui, "TeamViewer-ID", "auch „Name (123 456 789)“ geht");
+        text(ui, &mut h.teamviewer_id, "1 234 567 890");
+        if !h.teamviewer_id.trim().is_empty() && model::parse_partner_id(&h.teamviewer_id).is_none() {
+            ui.label(RichText::new("Das ist keine Partner-ID.").small().color(theme::DANGER()));
+        }
+        field(ui, "Kennwort", "leer = TeamViewer fragt");
+        password_field(ui, &mut h.teamviewer_password);
+        field(ui, "Sitzungslink", "optional – ein https-Link von teamviewer.com");
+        text(ui, &mut h.teamviewer_link, "https://get.teamviewer.com/…");
+        if !h.teamviewer_link.trim().is_empty() && model::teamviewer_link(&h.teamviewer_link).is_none() {
+            ui.label(RichText::new("Geöffnet werden nur https-Links von teamviewer.com.").small().color(theme::DANGER()));
+        }
+        note(ui, "TeamViewer muss auf diesem Gerät installiert sein. Die Sitzung erscheint im Tab; Rechtsklick öffnet sie im eigenen Fenster.");
+        note(ui, "Mit Sitzungslink: Ist TeamViewer installiert, öffnet ihn der Browser und übergibt an TeamViewer; sonst öffnet er sich hier in einem Tab (TeamViewer Web). Ohne Partner-ID ist der Link der Weg der Verbindung, mit ihr steht er im Kontextmenü des Hosts. Im Verlauf steht der Link nie.");
+    });
+}
+
+/// The set-up script for PowerShell remoting, carried in the program so it can be
+/// saved wherever it is needed (werkzeuge/powershell-fernzugriff.ps1).
+const PS_SETUP_SCRIPT: &[u8] = include_bytes!("../werkzeuge/powershell-fernzugriff.ps1");
+const PS_SETUP_NAME: &str = "powershell-fernzugriff.ps1";
+
+/// A command in a box with a button that copies it.
+fn command_line(ui: &mut egui::Ui, command: &str) {
+    egui::Frame::new().fill(theme::TERM_BG()).corner_radius(6).inner_margin(Margin::symmetric(10, 6)).show(ui, |ui| {
+        ui.horizontal(|ui| {
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if ui.small_button("Kopieren").clicked() {
+                    ui.ctx().copy_text(command.to_string());
+                }
+                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                    ui.add(egui::Label::new(RichText::new(command).monospace().size(12.5).color(theme::TERM_FG())).wrap_mode(egui::TextWrapMode::Truncate).selectable(true));
+                });
+            });
+        });
+    });
+}
+
+fn powershell_page(ui: &mut egui::Ui, h: &mut Host) {
+    page_head(ui, Protocol::PowerShell, "Eine PowerShell auf dem entfernten Windows-Rechner (WinRM)", Some(&mut h.powershell));
+    ui.add_enabled_ui(h.powershell, |ui| {
+        windows_account(ui, h);
+    });
+
+    // Setting it up: Windows keeps remoting switched off, on both ends.
+    ui.add_space(14.0);
+    ui.label(RichText::new("Einrichten").strong());
+    note(ui, "Windows sperrt den PowerShell-Fernzugriff ab Werk. Er wird einmal auf beiden Seiten freigeschaltet – mit dem Skript, das dieses Programm mitbringt. Beide Schritte brauchen eine PowerShell „Als Administrator“.");
+    ui.add_space(6.0);
+    let id = ui.scope_id().with("ps_setup_saved");
+    let mut saved: Option<String> = ui.data(|d| d.get_temp(id));
+    ui.horizontal(|ui| {
+        if ui.add(accent_btn("Skript speichern …")).on_hover_text("Speichert powershell-fernzugriff.ps1, z. B. auf einen Stick oder eine Freigabe für den Ziel-PC").clicked() {
+            if let Some(path) = rfd::FileDialog::new().set_title("Einrichtungsskript speichern").set_file_name(PS_SETUP_NAME).add_filter("PowerShell-Skript", &["ps1"]).save_file() {
+                saved = Some(match std::fs::write(&path, PS_SETUP_SCRIPT) {
+                    Ok(_) => format!("Gespeichert: {}", path.display()),
+                    Err(e) => format!("Speichern fehlgeschlagen: {e}"),
+                });
+            }
+        }
+        if ui.button("Zustand dieses PCs prüfen").on_hover_text("Zeigt in einem Fenster, was auf diesem PC eingerichtet ist. Ändert nichts.").clicked() {
+            saved = Some(match run_setup_check() {
+                Ok(_) => "Die Prüfung läuft in einem eigenen Fenster.".to_string(),
+                Err(e) => format!("Die Prüfung konnte nicht gestartet werden: {e}"),
+            });
+        }
+    });
+    if let Some(m) = &saved {
+        ui.label(RichText::new(m).small().color(theme::TEXT_DIM()));
+    }
+    if let Some(m) = &saved {
+        ui.data_mut(|d| {
+            d.insert_temp(id, m.clone());
+        });
+    }
+
+    let addr = if h.address.trim().is_empty() { "<Adresse>".to_string() } else { crate::reach::real_address(&h.address) };
+    ui.add_space(10.0);
+    field(ui, "1 · Auf dem Ziel-PC", "schaltet den Fernzugriff ein, Firewall nur für das eigene Netz");
+    command_line(ui, &format!(".\\{PS_SETUP_NAME} -Ziel"));
+    field(ui, "2 · Auf diesem PC", "trägt den Ziel-PC als vertrauenswürdig ein und prüft Port 5985");
+    command_line(ui, &format!(".\\{PS_SETUP_NAME} -Zugreifer -Adresse {addr}"));
+    field(ui, "Bei „Zugriff verweigert“ mit einem lokalen Administratorkonto", "auf dem Ziel-PC");
+    command_line(ui, &format!(".\\{PS_SETUP_NAME} -Ziel -LokaleAdmins"));
+    field(ui, "Wieder abschalten", "mit -Ziel oder -Zugreifer -Adresse …");
+    command_line(ui, &format!(".\\{PS_SETUP_NAME} -Ziel -Zurueck"));
+    note(
+        ui,
+        "Blockiert Windows das Skript („… kann nicht geladen werden“), so starten: powershell -ExecutionPolicy Bypass -File .\\powershell-fernzugriff.ps1 -Ziel. \
+         Benutzer oben als RECHNERNAME\\benutzer eintragen, bei einem Microsoft-Konto die E-Mail-Adresse. \
+         -LokaleAdmins lockert eine Windows-Schutzeinstellung für alle Fernzugriffe mit lokalen Administratorkonten auf dem Ziel-PC – nur setzen, wenn es gebraucht wird.",
+    );
+}
+
+/// Runs the script's read-only check (`-Pruefen`) in a console window of its own.
+fn run_setup_check() -> std::io::Result<()> {
+    let path = std::env::temp_dir().join(PS_SETUP_NAME);
+    std::fs::write(&path, PS_SETUP_SCRIPT)?;
+    let mut cmd = std::process::Command::new(crate::app::powershell_program());
+    cmd.args(["-NoProfile", "-NoExit", "-ExecutionPolicy", "Bypass", "-File"]).arg(&path).arg("-Pruefen");
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0000_0010); // its own console window
+    }
+    cmd.spawn().map(|_| ())
+}
+
+fn smb_page(ui: &mut egui::Ui, h: &mut Host) {
+    page_head(ui, Protocol::Smb, if cfg!(windows) { "Die Freigaben des Rechners im Explorer öffnen" } else if cfg!(target_os = "macos") { "Die Freigaben des Rechners im Finder öffnen" } else { "Die Freigaben des Rechners im Dateimanager öffnen" }, Some(&mut h.smb));
+    ui.add_enabled_ui(h.smb, |ui| {
+        field(ui, "Freigabe", "leer = die Liste aller Freigaben des Rechners");
+        text(ui, &mut h.smb_share, "Daten   oder   Daten/Bilder");
+        let addr = if h.address.trim().is_empty() { "<adresse>".to_string() } else { h.address.trim().to_string() };
+        ui.add_space(4.0);
+        ui.label(RichText::new(if cfg!(windows) { h.smb_unc(&addr) } else { h.smb_url(&addr) }).monospace().size(12.5).color(theme::TEXT_DIM()));
+        note(ui, "Geöffnet wird im Dateimanager des Systems, nicht in einem Tab. Die Anmeldung übernimmt das System: Es verwendet die dort gespeicherten Zugangsdaten oder fragt danach. Ist die Adresse ein SSH-Alias, wird die echte Adresse eingesetzt.");
+    });
+}
+
+fn web_page(ui: &mut egui::Ui, h: &mut Host) {
+    page_head(ui, Protocol::Web, "Konfigurationsseiten im Tab, mit ausgefüllter Anmeldung – Proxmox, PBS, Router, NAS …", None);
+    let addr = h.address.trim().to_string();
+    let mut remove = None;
+    for (n, w) in h.web.iter_mut().enumerate() {
+        ui.add_space(8.0);
+        egui::Frame::new().fill(theme::SURFACE()).stroke(Stroke::new(1.0, theme::BORDER())).corner_radius(10).inner_margin(Margin::same(14)).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(format!("Seite {}", n + 1)).strong());
+                ui.label(RichText::new(w.origin()).monospace().small().color(theme::TEXT_DIM()));
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if ui.button(RichText::new("Entfernen").small().color(theme::DANGER())).clicked() {
+                        remove = Some(n);
+                    }
+                });
+            });
+            ui.horizontal(|ui| {
+                ui.vertical(|ui| {
+                    field(ui, "Name", "");
+                    ui.add(egui::TextEdit::singleline(&mut w.label).hint_text("Proxmox VE").desired_width(180.0));
+                });
+                ui.vertical(|ui| {
+                    field(ui, "Adresse", "ohne Angabe wird https angenommen");
+                    ui.add(egui::TextEdit::singleline(&mut w.url).hint_text("https://192.168.1.10:8006").font(egui::TextStyle::Monospace).desired_width(f32::INFINITY));
+                });
+            });
+            ui.horizontal(|ui| {
+                ui.vertical(|ui| {
+                    field(ui, "Benutzer", "");
+                    ui.add(egui::TextEdit::singleline(&mut w.username).hint_text("root@pam").desired_width(180.0));
+                });
+                ui.vertical(|ui| {
+                    field(ui, "Kennwort", "");
+                    password_field(ui, &mut w.password);
+                });
+            });
+            ui.add_space(6.0);
+            ui.checkbox(&mut w.fill, "Anmeldung auf der Seite ausfüllen");
+            ui.add_enabled_ui(w.fill, |ui| {
+                ui.checkbox(&mut w.submit, "… und gleich anmelden (einmal je Tab, damit ein falsches Kennwort das Konto nicht sperrt)");
+            });
+            ui.checkbox(&mut w.self_signed, "Eigenes Zertifikat der Seite annehmen (Proxmox, PBS, viele Geräte im Heimnetz)")
+                .on_hover_text("Gilt nur für diese Seite. Das Zertifikat wird beim ersten Öffnen gemerkt; zeigt die Seite später ein anderes, lädt die App sie nicht und fragt nach.");
+            if w.url.trim().starts_with("http://") && !w.password.is_empty() && w.fill {
+                ui.label(RichText::new("Unverschlüsselte Seite: Das Kennwort geht im Klartext durchs Netz. Nur im eigenen Netz verwenden.").small().color(theme::WARN()));
+            }
+        });
+    }
+    if let Some(n) = remove {
+        h.web.remove(n);
+    }
+    ui.add_space(12.0);
+    ui.label(RichText::new("Seite hinzufügen").strong());
+    ui.add_space(2.0);
+    ui.horizontal_wrapped(|ui| {
+        for (name, scheme, port, user, own) in WEB_TEMPLATES {
+            if ui.button(name).clicked() {
+                let host = if addr.is_empty() { "adresse".to_string() } else { addr.clone() };
+                let url = if port.is_empty() { format!("{scheme}://{host}") } else { format!("{scheme}://{host}:{port}") };
+                let generic = name.starts_with("Eigene");
+                h.web.push(WebLogin {
+                    // Numbered when the vault is saved (`number_web_pages`).
+                    id: 0,
+                    label: if generic { String::new() } else { name.to_string() },
+                    url,
+                    username: user.to_string(),
+                    password: String::new(),
+                    fill: true,
+                    submit: false,
+                    self_signed: own,
+                });
+            }
+        }
+    });
+    note(
+        ui,
+        "Die Anmeldung wird nur auf genau der gespeicherten Adresse (gleiches Protokoll, gleicher Rechner, gleicher Port) eingetragen – auf \
+         keiner anderen Seite, zu der ein Link führt. Die Seiten laufen im Webbetrachter des Systems mit eigenem Profil; Rechtsklick auf das \
+         Zeichen öffnet die Seite im normalen Browser, dort ohne Anmeldung. Auf dem Mac öffnen Seiten mit eigenem Zertifikat immer im Browser.",
+    );
+}
+
+#[cfg(test)]
+mod mac_tests {
+    use super::{MacAdvice, MacWatch, mac_advice};
+
+    const FOUND: &str = "bc:24:11:0a:0b:0c";
+
+    fn watch(result: Result<&str, &str>, manual: bool) -> MacWatch {
+        let w = MacWatch { started: true, manual, ..Default::default() };
+        *w.result.lock().unwrap() = Some(result.map(str::to_string).map_err(str::to_string));
+        w
+    }
+
+    #[test]
+    fn the_suggestion_goes_into_an_empty_field_once() {
+        let mut w = watch(Ok(FOUND), false);
+        let mut mac = String::new();
+        w.settle(&mut mac);
+        assert_eq!(mac, FOUND);
+        assert!(w.filled && !w.searching());
+        // Emptied by the person afterwards: it stays empty, the find is only offered.
+        mac.clear();
+        w.settle(&mut mac);
+        assert_eq!(mac, "");
+        assert_eq!(mac_advice(&mac, w.found.as_deref().unwrap()), MacAdvice::Fill);
+    }
+
+    #[test]
+    fn what_is_entered_is_not_replaced_by_itself() {
+        for entered in ["aa:bb:cc:dd:ee:ff", "tippfehler"] {
+            let mut w = watch(Ok(FOUND), false);
+            let mut mac = entered.to_string();
+            w.settle(&mut mac);
+            assert_eq!(mac, entered);
+            assert!(!w.filled);
+            assert_eq!(w.found.as_deref(), Some(FOUND));
+        }
+    }
+
+    #[test]
+    fn the_button_replaces_and_a_miss_changes_nothing() {
+        let mut w = watch(Ok(FOUND), true);
+        let mut mac = "aa:bb:cc:dd:ee:ff".to_string();
+        w.settle(&mut mac);
+        assert_eq!(mac, FOUND);
+        let mut w = watch(Err("Nicht gefunden."), false);
+        let mut mac = String::new();
+        w.settle(&mut mac);
+        assert_eq!(mac, "");
+        assert_eq!(w.error.as_deref(), Some("Nicht gefunden."));
+        assert!(!w.searching());
+    }
+
+    #[test]
+    fn a_found_mac_is_suggested_and_never_overwrites() {
+        // Nothing entered: the found one is the suggestion.
+        assert_eq!(mac_advice("", "bc:24:11:0a:0b:0c"), MacAdvice::Fill);
+        assert_eq!(mac_advice("   ", "bc:24:11:0a:0b:0c"), MacAdvice::Fill);
+        // The same card, however it is written.
+        assert_eq!(mac_advice("BC-24-11-0A-0B-0C", "bc:24:11:0a:0b:0c"), MacAdvice::Same);
+        assert_eq!(mac_advice("bc24.110a.0b0c", "bc:24:11:0a:0b:0c"), MacAdvice::Same);
+        // Another card or a typo: said, not replaced.
+        assert_eq!(mac_advice("bc:24:11:0a:0b:0d", "bc:24:11:0a:0b:0c"), MacAdvice::Differs);
+        assert_eq!(mac_advice("keine adresse", "bc:24:11:0a:0b:0c"), MacAdvice::Differs);
+    }
+}

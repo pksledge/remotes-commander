@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Remotes! Commander
+GenericName=Fernzugriff
+Comment=SSH, Remotedesktop, VNC, RustDesk und Weboberflächen in einem Fenster
+Exec=remotes-commander
+Icon=remotes-commander
+Terminal=false
+Categories=Network;RemoteAccess;
+StartupWMClass=remotes_commander

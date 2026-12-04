@@ -1,0 +1,21 @@
+{"version": 1, "values": [
+ {"name": "server option order", "group": "config", "value": "builtin > custom-rendezvous-server > rendezvous-servers > default", "source": "RustDesk 1.5.3 hbb_common/src/config.rs (get_rendezvous_server)"},
+ {"name": "default rendezvous server", "group": "config", "value": "rs-ny.rustdesk.com", "source": "RustDesk 1.5.3 hbb_common/src/config.rs (RENDEZVOUS_SERVERS)"},
+ {"name": "server list separator", "group": "config", "value": ",", "source": "RustDesk 1.5.3 hbb_common/src/config.rs (get_rendezvous_servers)"},
+ {"name": "relay option key", "group": "config", "value": "relay-server", "source": "RustDesk 1.5.3 hbb_common/src/config.rs (keys::OPTION_RELAY_SERVER)"},
+ {"name": "rendezvous port", "group": "network", "value": 21116, "source": "public RustDesk source; live test 2026-11-12"},
+ {"name": "relay port", "group": "network", "value": 21117, "source": "public RustDesk source; live test 2026-11-12"},
+ {"name": "connect timeout", "group": "network", "value": 18000, "unit": "ms", "source": "public RustDesk source"},
+ {"name": "read timeout", "group": "network", "value": 18000, "unit": "ms", "source": "public RustDesk source"},
+ {"name": "key exchange wait", "group": "network", "value": 3000, "unit": "ms", "estimated": true},
+ {"name": "peer hello wait", "group": "network", "value": 10000, "unit": "ms", "estimated": true},
+ {"name": "frame header", "group": "protocol", "value": "1-4 bytes LE, (len<<2)|(bytes-1)", "source": "public RustDesk source; live test 2026-11-12"},
+ {"name": "session cipher", "group": "protocol", "value": "XSalsa20-Poly1305, nonce = per-direction counter from 1", "source": "public RustDesk source; live test 2026-11-12"},
+ {"name": "punch hole request field", "group": "protocol", "value": 8, "source": "public RustDesk source; live test 2026-11-12"},
+ {"name": "request relay field", "group": "protocol", "value": 18, "source": "public RustDesk source; live test 2026-11-12"},
+ {"name": "peer signed id field", "group": "protocol", "value": 3, "source": "public RustDesk source; live test 2026-11-12"},
+ {"name": "peer login challenge field", "group": "protocol", "value": 9, "source": "public RustDesk source; live test 2026-11-12"},
+ {"name": "id min length", "group": "id", "value": 6, "source": "RustDesk 1.5.3 hbb_common/src/lib.rs (is_valid_custom_id), src/lang/de.rs (id_change_tip)"},
+ {"name": "id max length", "group": "id", "value": 16, "source": "RustDesk 1.5.3 hbb_common/src/lib.rs (is_valid_custom_id), src/lang/de.rs (id_change_tip)"},
+ {"name": "id allowed chars", "group": "id", "value": "a-z A-Z 0-9 - _ , first a letter", "source": "RustDesk 1.5.3 hbb_common/src/lib.rs (is_valid_custom_id), src/lang/de.rs (id_change_tip)"}
+]}

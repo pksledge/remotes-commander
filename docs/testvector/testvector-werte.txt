@@ -1,0 +1,8 @@
+Passwort:            Testpasswort-123
+Salt (hex):          000102030405060708090a0b0c0d0e0f
+Runden:              600000
+Schlüssel (hex):     195b9b2e54035b4e929d2bdc8479510594054000eef6ea58488133c15ec5706e
+Nonce (hex):         a0a1a2a3a4a5a6a7a8a9aaab
+Klartext SHA-256:    771c3abd4fa864026675fd441210704cc1a28d2e38a81670b981be27452ecbc3
+Klartext Bytes:      857
+Tag (hex, letzte 16 Bytes von data): 80077b0cccc00a8624f40babba2a81eb

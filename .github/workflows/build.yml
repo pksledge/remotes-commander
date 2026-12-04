@@ -1,0 +1,54 @@
+# Builds and tests Remotes! Commander when started by hand ("Run workflow"); the Windows
+# and Mac jobs also produce the setup file and the disk image as downloads ("Artifacts"
+# on the run's page).
+#
+# Started by hand on purpose: the repository is private, so every run costs minutes of
+# the account (a Mac runner ten times as many as Linux), and there are many pushes a day.
+name: Build
+
+on:
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Tests
+        run: cargo test
+      - name: Setup bauen
+        shell: cmd
+        run: make-installer.cmd
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Remotes-Commander-Windows-Setup
+          path: |
+            dist/Remotes-Commander-Setup.exe
+            dist/LIESMICH.txt
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Mac-App bauen (Apple Silicon und Intel)
+        run: sh make-macos-app.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Remotes-Commander-macOS
+          path: dist/Remotes-Commander-macOS.dmg
+
+  server:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Sync-Server prüfen
+        run: cargo test --manifest-path server/Cargo.toml
+      - name: Sync-Server bauen
+        run: cargo build --release --manifest-path server/Cargo.toml
+      - name: Docker-Abbild bauen
+        run: docker build -t ssh-commander-sync server

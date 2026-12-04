@@ -1,0 +1,18 @@
+# Bauumgebung für das Linux-Paket von Remotes! Commander (make-linux-deb.sh).
+# Ubuntu 22.04: Was hier gebaut ist, läuft auf 22.04 und neuer – auch in Abbildern darauf
+# (etwa kasmweb/core-ubuntu-jammy). Ein Bau unter neuerem Ubuntu bräuchte eine neuere glibc.
+FROM ubuntu:22.04
+ENV DEBIAN_FRONTEND=noninteractive
+# archive.ubuntu.com und security.ubuntu.com waren aus dem Heimnetz nicht erreichbar
+# (19.11.2026), der deutsche Spiegel schon. Wer anderswo baut, braucht die Zeile nicht.
+ARG SPIEGEL=http://de.archive.ubuntu.com/ubuntu
+RUN sed -i -E "s#https?://(archive|security)\.ubuntu\.com/ubuntu/?#${SPIEGEL}/#g" /etc/apt/sources.list
+# libvpx-dev: das RustDesk-Bild (statisch eingebunden). libasound2-dev: der Ton von
+# Remotedesktop (cpal über ALSA). Der Rest: Werkzeuge zum Bauen
+# (ring braucht einen C-Übersetzer) und zum Schnüren des Pakets.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      build-essential pkg-config curl ca-certificates git libvpx-dev libasound2-dev dpkg-dev \
+    && rm -rf /var/lib/apt/lists/*
+ENV RUSTUP_HOME=/opt/rustup CARGO_HOME=/opt/cargo PATH=/opt/cargo/bin:$PATH
+RUN curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable \
+    && rustc --version

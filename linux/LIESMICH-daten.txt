@@ -1,0 +1,13 @@
+DATEN
+  Ihre Hosts liegen verschlüsselt unter ~/.config/Remotes Commander. Den
+  Schlüssel dazu verwahrt der Kennwortspeicher der Sitzung (Secret Service,
+  etwa GNOME Schlüsselbund oder KWallet). Gibt es keinen – zum Beispiel in
+  einem Container –, schützt ein Master-Kennwort die Daten: Die App fragt beim
+  ersten Start danach und danach bei jedem Start. Ohne dieses Kennwort lassen
+  sich die Daten nicht öffnen; der Abgleich oder ein Backup bringt sie zurück.
+  Über den Sync-Server gleichen sich alle Geräte (Windows, Mac, Linux,
+  iPhone/iPad) ab.
+
+ENTFERNEN
+  sudo apt remove remotes-commander
+  Ihre Daten unter ~/.config/Remotes Commander bleiben dabei erhalten.

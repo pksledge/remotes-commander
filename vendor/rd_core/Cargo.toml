@@ -1,0 +1,31 @@
+[package]
+name = "rd_core"
+version = "0.5.0"
+edition = "2021"
+license = "AGPL-3.0-only"
+
+[lib]
+name = "rd_core"
+path = "src/lib.rs"
+
+[[bin]]
+name = "rd_core_demo"
+path = "src/main.rs"
+required-features = ["demo"]
+
+[features]
+# The core library needs only the crypto crates. The demo window needs these.
+default = ["demo"]
+demo = ["dep:eframe", "dep:image"]
+
+[dependencies]
+base64 = "0.22"
+crypto_box = "0.9"
+crypto_secretbox = "0.1"
+ed25519-dalek = "2"
+getrandom = "0.2"
+sha2 = "0.10"
+socket2 = { version = "0.6", features = ["all"] }
+zstd = "0.13"
+eframe = { version = "0.31", optional = true }
+image = { version = "0.25", default-features = false, features = ["png"], optional = true }

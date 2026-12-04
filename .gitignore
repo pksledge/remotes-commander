@@ -1,0 +1,28 @@
+# Build output
+/target/
+/installer/target/
+/server/target/
+
+# Generated: installers (rebuild with make-installer.cmd) and screenshots
+/dist/
+/shots/
+
+# Test leftovers
+/trace.txt
+
+# macOS / Xcode leftovers
+.DS_Store
+.swiftpm/
+
+# Xcode-Testausgabe vom Mac
+*.xctestproducts/
+
+# Auf dem Mac: zuletzt hochgeladene Baunummer und der Starter fuer Terminal.app
+/.baunummer
+/ausliefern.command
+
+# Commit für einen Bau ohne .git (build.rs), wird beim Bau auf dem Docker-Host geschrieben
+/BAUSTAND
+
+# Bauzwischenstand von SwiftPM/SourceKit im iOS-Paket
+.build/

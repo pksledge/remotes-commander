@@ -1,0 +1,4 @@
+module RDKernC {
+    header "rdkern.h"
+    export *
+}

@@ -1,0 +1,29 @@
+# rdkern – the RustDesk core (vendor/rd_core) and the Remote Desktop core
+# (vendor/rdp_core) behind a small C interface,
+# for the iPhone/iPad app. Built by bauen.sh into ios/vendor/RDKern/RDKern.xcframework.
+[package]
+name = "rdkern"
+version = "0.1.0"
+edition = "2021"
+license = "AGPL-3.0-only"
+
+[lib]
+# staticlib for the app, rlib so the tests run on the Mac or PC.
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+rd_core = { path = "../../vendor/rd_core", default-features = false }
+# Remote Desktop: its own core (IronRDP, MIT/Apache-2.0), in the same library so the
+# app links one Rust runtime.
+rdp_core = { path = "../../vendor/rdp_core" }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = "debuginfo"
+
+# The pointer shapes survive a reactivation (another desktop size): vendor/ironrdp-session/HERKUNFT.md
+[patch.crates-io]
+ironrdp-session = { path = "../../vendor/ironrdp-session" }
