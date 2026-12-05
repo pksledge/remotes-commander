@@ -1,0 +1,88 @@
+name: "🐞 Fehler melden"
+description: Etwas funktioniert nicht so, wie es soll.
+labels: [fehler, prüfen]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Danke, dass du den Fehler meldest! Jede Meldung wird gesichtet.
+
+        **Bitte keine echten Adressen, Benutzernamen, Kennwörter oder Schlüssel einfügen**, auch nicht in Protokollen. Auf Bildschirmfotos solche Stellen bitte schwärzen.
+
+        **Sicherheitslücken bitte nicht hier melden**, sondern privat über *Security › Report a vulnerability*.
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: "Steht am Rechner unter Optionen ganz unten, auf iPhone/iPad unter Einstellungen › Über."
+      placeholder: "z. B. 2.2.15"
+    validations:
+      required: true
+  - type: dropdown
+    id: system
+    attributes:
+      label: System
+      options:
+        - Windows
+        - macOS
+        - Linux
+        - iPhone
+        - iPad
+    validations:
+      required: true
+  - type: dropdown
+    id: bereich
+    attributes:
+      label: Betroffener Bereich
+      description: Mehrfachauswahl möglich.
+      multiple: true
+      options:
+        - SSH (Terminal)
+        - SFTP (Dateien)
+        - SMB (Dateifreigaben)
+        - Remotedesktop (RDP)
+        - VNC
+        - RustDesk
+        - TeamViewer
+        - PowerShell-Remoting
+        - Weboberfläche
+        - Wake-on-LAN
+        - Tunnel (Portweiterleitung)
+        - Snippets
+        - Arbeitsbereiche / geteilte Ansicht
+        - Verbindung prüfen
+        - Sync (Abgleich über den Sync-Server)
+        - Sync-Server selbst
+        - Import, Export oder Backup
+        - Installation oder Update
+        - Bedienung / Darstellung
+        - Sonstiges
+    validations:
+      required: false
+  - type: textarea
+    id: schritte
+    attributes:
+      label: Was hast du gemacht?
+      description: Die Schritte, mit denen sich der Fehler zeigt.
+      placeholder: |
+        1. Host angelegt mit …
+        2. Auf … geklickt
+        3. …
+    validations:
+      required: true
+  - type: textarea
+    id: ergebnis
+    attributes:
+      label: Was sollte passieren – was ist passiert?
+      placeholder: |
+        Erwartet: …
+        Tatsächlich: …
+    validations:
+      required: true
+  - type: textarea
+    id: belege
+    attributes:
+      label: Bildschirmfoto oder Fehlermeldung (optional)
+      description: Bilder lassen sich hier hineinziehen. Fehlermeldungen am besten als Text einfügen.
+    validations:
+      required: false

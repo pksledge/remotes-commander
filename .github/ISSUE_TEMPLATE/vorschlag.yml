@@ -1,0 +1,41 @@
+name: "💡 Verbesserung vorschlagen"
+description: Eine Idee, was die App besser oder zusätzlich können sollte.
+labels: [vorschlag, prüfen]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Danke für deinen Vorschlag! Jeder Vorschlag wird gesichtet und bekommt *angenommen* oder *abgelehnt*, mit Begründung.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Was fehlt dir oder stört dich?
+    validations:
+      required: true
+  - type: textarea
+    id: anwendungsfall
+    attributes:
+      label: Wofür brauchst du es? (Anwendungsfall)
+      description: Eine konkrete Situation hilft am meisten bei der Einschätzung.
+    validations:
+      required: true
+  - type: textarea
+    id: idee
+    attributes:
+      label: Wie stellst du es dir vor? (optional)
+    validations:
+      required: false
+  - type: dropdown
+    id: system
+    attributes:
+      label: System (optional)
+      multiple: true
+      options:
+        - Windows
+        - macOS
+        - Linux
+        - iPhone
+        - iPad
+        - alle
+    validations:
+      required: false

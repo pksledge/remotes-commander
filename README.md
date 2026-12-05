@@ -26,6 +26,7 @@ documentation are in German.*
 - [Einrichten und Betrieb](#einrichten-und-betrieb)
 - [Konfiguration](#konfiguration)
 - [Sicherheit](#sicherheit)
+- [Fehler melden und Vorschläge](#fehler-melden-und-vorschläge)
 - [Aufbau des Repositorys](#aufbau-des-repositorys)
 - [Weitere Dokumentation](#weitere-dokumentation)
 - [Lizenz](#lizenz)
@@ -263,6 +264,17 @@ Schlüsselpaar und trägt den eigenen öffentlichen Schlüssel ein (Einzelheiten
 
 Fehler in der Sicherheit bitte nicht als öffentliches Issue melden, sondern über die
 private Meldefunktion von GitHub (*Security › Report a vulnerability*).
+
+---
+
+## Fehler melden und Vorschläge
+
+Fehler, Verbesserungsvorschläge und Fragen zur Bedienung bitte unter
+[*Issues › New issue*](https://github.com/pksledge/remotes-commander/issues/new/choose)
+melden – dort gibt es für jedes ein kurzes Formular. Jede Meldung wird gesichtet und
+bekommt *angenommen* oder *abgelehnt*, mit Begründung; Korrekturen kommen gesammelt in
+die nächste Fassung. Bitte keine echten Adressen, Benutzernamen oder Kennwörter in eine
+Meldung schreiben.
 
 ---
 

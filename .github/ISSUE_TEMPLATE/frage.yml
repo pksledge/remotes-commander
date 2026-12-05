@@ -1,0 +1,21 @@
+name: "❓ Frage zur Bedienung"
+description: Du weißt nicht, wie etwas geht?
+labels: [frage, prüfen]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Vorher lohnt ein Blick in die [README](https://github.com/pksledge/remotes-commander#readme) und in [docs/FUNKTIONEN.md](https://github.com/pksledge/remotes-commander/blob/main/docs/FUNKTIONEN.md). Bitte keine echten Adressen, Benutzernamen oder Kennwörter einfügen.
+  - type: textarea
+    id: frage
+    attributes:
+      label: Deine Frage
+    validations:
+      required: true
+  - type: input
+    id: umgebung
+    attributes:
+      label: Version und System (optional)
+      placeholder: "z. B. 2.2.15 unter macOS"
+    validations:
+      required: false
