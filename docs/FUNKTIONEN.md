@@ -1,6 +1,6 @@
 # Remotes! Commander 2 – Funktionen
 
-Diese Beschreibung gibt den Stand des Quelltexts wieder (Desktop-App 2.2.15,
+Diese Beschreibung gibt den Stand des Quelltexts wieder (Desktop-App 2.2.16,
 Sync-Server 1.5.2). Sie beschreibt, was der Code tut – nicht, was geplant ist.
 
 ## Inhalt
