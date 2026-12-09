@@ -13,6 +13,16 @@ remoting, web consoles) for Windows, macOS, Linux and iOS/iPadOS, with end-to-en
 encrypted sync through a small self-hosted server. The user interface and the
 documentation are in German.*
 
+**Video** (2:43, deutsch gesprochen, Untertitel deutsch und englisch; Animation, Stimme und Musik mit KI erzeugt) –
+ein Klick auf das Bild öffnet es auf YouTube:
+
+[![Remotes! Commander 2 – Video auf YouTube](docs/bilder/video-vorschau.png)](https://youtu.be/TVoYRrZuJ8I)
+
+**Website:** [www.remotes-commander.de](https://www.remotes-commander.de) ·
+**Handbuch (PDF):** [Deutsch](docs/manual-de.pdf) · [English](docs/manual-en.pdf)
+
+*Video in German with German and English subtitles · website · manual in German and English.*
+
 ![Hostliste mit Detailbereich (macOS)](docs/bilder/macos-details.png)
 
 ---
