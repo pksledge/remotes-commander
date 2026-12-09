@@ -57,6 +57,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>NSHighResolutionCapable</key><true/>
   <key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string>
   <key>NSAppleEventsUsageDescription</key><string>Öffnet Verbindungen auf Wunsch in einem eigenen Terminal-Fenster.</string>
+  <key>NSAppTransportSecurity</key><dict><key>NSAllowsArbitraryLoadsInWebContent</key><true/></dict>
   <key>NSLocalNetworkUsageDescription</key><string>Verbindet sich mit Ihren Rechnern im Heimnetz (SSH, Remotedesktop, VNC, Weboberflächen) und mit dem Sync-Server.</string>
 </dict>
 </plist>
