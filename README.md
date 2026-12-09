@@ -36,6 +36,7 @@ documentation are in German.*
 ## Funktionen
 
 Die vollständige Beschreibung steht in **[docs/FUNKTIONEN.md](docs/FUNKTIONEN.md)**.
+Ein Handbuch zum Durchblättern gibt es als PDF: **[Deutsch](docs/manual-de.pdf)** · **[English](docs/manual-en.pdf)**.
 Das Wichtigste:
 
 **Hosts**
