@@ -214,6 +214,7 @@ impl App {
     /// Connect for VNC).
     pub(crate) fn open_protocol(&mut self, ctx: &egui::Context, host_id: u64, proto: Protocol, alt: bool) {
         match proto {
+            Protocol::Ssh | Protocol::PowerShell if alt && self.not_in_preview(ctx) => {}
             Protocol::Ssh if alt => {
                 if let Some(mut h) = self.vault.host(host_id).cloned() {
                     self.take_route(ctx, &mut h, Protocol::Ssh);

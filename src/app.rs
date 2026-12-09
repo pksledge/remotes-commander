@@ -577,6 +577,9 @@ impl App {
     /// Windows with its own PowerShell; elsewhere with PowerShell 7 (`pwsh`) if installed.
     pub(crate) fn connect_powershell(&mut self, ctx: &egui::Context, host_id: u64) {
         let Some(mut host) = self.vault.host(host_id).cloned() else { return };
+        if self.not_in_preview(ctx) {
+            return;
+        }
         self.take_route(ctx, &mut host, model::Protocol::PowerShell);
         host.address = crate::reach::real_address(&host.address);
         let program = powershell_program();
@@ -594,6 +597,9 @@ impl App {
     /// Connects and, with `command`, runs it right after logging in (the shell stays open).
     pub(crate) fn connect_with(&mut self, ctx: &egui::Context, host_id: u64, command: Option<&str>) {
         let Some(mut host) = self.vault.host(host_id).cloned() else { return };
+        if self.not_in_preview(ctx) {
+            return;
+        }
         self.take_route(ctx, &mut host, model::Protocol::Ssh);
         let args = match command {
             Some(c) => host.ssh_args_running(c),
@@ -613,7 +619,7 @@ impl App {
     /// then clear the line. Nothing happens while no address can be read from it.
     pub(crate) fn quick_connect(&mut self, ctx: &egui::Context) {
         let t = model::parse_quick(&self.quick);
-        if t.address.is_empty() {
+        if t.address.is_empty() || self.not_in_preview(ctx) {
             return;
         }
         let title = t.title();
@@ -782,6 +788,9 @@ impl App {
             return;
         };
         let Some(mut h) = self.vault.host(host_id).cloned() else { return };
+        if self.not_in_preview(ctx) {
+            return;
+        }
         self.take_route(ctx, &mut h, model::Protocol::Ssh);
         let args = h.ssh_args_running(&model::as_remote_script(&script));
         let s = Session::spawn(ctx, format!("Schlüssel eintragen → {}", h.display_name()), Some(h.id), model::ssh_program("ssh"), args);

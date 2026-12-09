@@ -77,7 +77,17 @@ fn page_head(ui: &mut egui::Ui, p: Protocol, about: &str, on: Option<&mut bool>)
         let (r, _) = ui.allocate_exact_size(Vec2::splat(38.0), Sense::hover());
         ui.painter().rect_filled(r, 9.0, theme::tint(theme::PROTO(p), 0.16));
         protocol_icon(ui.painter(), p, r.center(), theme::PROTO(p));
+        // Room for the switch and its word first, so a long description wraps
+        // instead of squeezing "eingeschaltet" onto two lines.
+        let reserve = if on.is_some() {
+            let font = egui::TextStyle::Small.resolve(ui.style());
+            let word = ui.painter().layout_no_wrap("eingeschaltet".into(), font, theme::TEXT()).size().x;
+            word + 36.0 + 3.0 * ui.spacing().item_spacing.x
+        } else {
+            0.0
+        };
         ui.vertical(|ui| {
+            ui.set_max_width((ui.available_width() - reserve).max(120.0));
             ui.spacing_mut().item_spacing.y = 1.0;
             ui.label(RichText::new(p.name()).size(16.0).strong());
             ui.label(RichText::new(about).small().color(theme::TEXT_DIM()));
@@ -85,7 +95,8 @@ fn page_head(ui: &mut egui::Ui, p: Protocol, about: &str, on: Option<&mut bool>)
         if let Some(on) = on {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 kit::switch(ui, on);
-                ui.label(RichText::new(if *on { "eingeschaltet" } else { "aus" }).small().color(if *on { theme::ACCENT() } else { theme::TEXT_DIM() }));
+                let word = RichText::new(if *on { "eingeschaltet" } else { "aus" }).small().color(if *on { theme::ACCENT() } else { theme::TEXT_DIM() });
+                ui.add(egui::Label::new(word).wrap_mode(egui::TextWrapMode::Extend));
             });
         }
     });
@@ -552,8 +563,8 @@ fn rustdesk_page(ui: &mut egui::Ui, h: &mut Host) {
         }
         field(ui, "Kennwort", "leer = RustDesk fragt");
         password_field(ui, &mut h.rustdesk_password);
-        note(ui, "RustDesk muss auf diesem Gerät installiert sein. Die Sitzung erscheint im Tab; Rechtsklick öffnet sie im eigenen Fenster. Dateiübertragung und Erreichbarkeitsprüfung stehen im Kontextmenü des Hosts.");
-        note(ui, "Damit jede Verbindung ihren eigenen Tab bekommt: in RustDesk unter Einstellungen › Anzeige „Neue Verbindungen in Tabs öffnen“ ausschalten. Sonst legt RustDesk alle Verbindungen als Reiter in ein einziges Fenster.");
+        note(ui, "Mit RustDesk-ID ist RustDesk eingebaut, installiert sein muss es nur für einen Host ohne ID. Die Sitzung erscheint im Tab; Rechtsklick öffnet sie im eigenen Fenster. Dateiübertragung und Erreichbarkeitsprüfung stehen im Kontextmenü des Hosts.");
+        note(ui, "Für das installierte RustDesk: Damit jede Verbindung ihren eigenen Tab bekommt, in RustDesk unter Einstellungen › Anzeige „Neue Verbindungen in Tabs öffnen“ ausschalten. Sonst legt RustDesk alle Verbindungen als Reiter in ein einziges Fenster.");
     });
 }
 

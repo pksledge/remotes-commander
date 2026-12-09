@@ -604,7 +604,7 @@ impl App {
         });
         if let Some((f, what)) = act {
             match what {
-                "start" if self.demo => self.toast(&ctx, "In der Vorschau nicht verfügbar"),
+                "start" | "tab" if self.demo => self.toast(&ctx, "In der Vorschau nicht verfügbar"),
                 "start" => self.start_tunnel(&ctx, &f),
                 "stop" => {
                     if let Some(mut c) = self.tunnels.remove(&f.id) {
