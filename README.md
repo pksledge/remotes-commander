@@ -130,7 +130,7 @@ Dieses Repository enthält den Quelltext; fertige Pakete baut man selbst (siehe
 | System | Voraussetzung | Installieren |
 |---|---|---|
 | **Windows** 10/11 (x64) | Windows Hello (PIN genügt), WebView2-Laufzeit (in Windows 11 enthalten) | `Remotes-Commander-Setup.exe` ausführen – für den angemeldeten Benutzer, ohne Administratorrechte |
-| **macOS** 11 oder neuer, Apple-Chip oder Intel | – | `.dmg` öffnen, App in *Programme* ziehen |
+| **macOS** 11 oder neuer, Apple-Chip oder Intel | – | `.dmg` öffnen, App in *Programme* ziehen; beim ersten Start unter *Systemeinstellungen › Datenschutz & Sicherheit* „Dennoch öffnen“ (nicht notarisiert) |
 | **Linux** Ubuntu 22.04 oder neuer (x86_64) und verwandte | ein Desktop; `ssh`/`sftp` (OpenSSH-Client) | `sudo apt install ./remotes-commander_<fassung>_amd64.deb` |
 | **iPhone/iPad** | eigenes Apple-Entwicklerkonto zum Signieren | aus Xcode auf das Gerät bringen |
 

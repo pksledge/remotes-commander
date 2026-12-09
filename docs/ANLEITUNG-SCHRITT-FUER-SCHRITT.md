@@ -10,7 +10,7 @@ kann, steht in [FUNKTIONEN.md](FUNKTIONEN.md).
 | System | So geht's |
 |---|---|
 | **Windows** | `Remotes-Commander-Setup.exe` ausführen. Installiert wird für den angemeldeten Benutzer, ohne Administratorrechte; Verknüpfungen im Startmenü und auf dem Desktop. Entfernen unter *Einstellungen › Apps*. |
-| **macOS** | Die `.dmg` öffnen und *Remotes! Commander* in den Ordner *Programme* ziehen. Selbst gebaute, nicht notarisierte Fassungen öffnet man beim ersten Mal per Rechtsklick › *Öffnen*. |
+| **macOS** | Die `.dmg` öffnen und *Remotes! Commander* in den Ordner *Programme* ziehen. Die App ist nicht von Apple notarisiert. Beim ersten Start meldet macOS deshalb, es könne nicht überprüfen, ob sie frei von Schadsoftware ist: auf *Fertig* klicken, dann *Systemeinstellungen › Datenschutz & Sicherheit* öffnen und unten bei *Remotes! Commander* auf *Dennoch öffnen* klicken (danach einmal mit dem Kennwort oder Touch ID bestätigen). Bis macOS 14 genügt auch Rechtsklick auf die App › *Öffnen*. |
 | **Linux** | `sudo apt install ./remotes-commander_<fassung>_amd64.deb` (Ubuntu 22.04 und neuer, x86_64). |
 | **iPhone/iPad** | Aus dem Quelltext mit Xcode bauen und mit dem eigenen Apple-Entwicklerkonto signieren (siehe [README](../README.md#bauen)). |
 

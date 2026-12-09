@@ -77,16 +77,34 @@ tr -d '\r' < README.txt | perl -CSD -Mutf8 -0pe '
 tr -d '\r' < macos/LIESMICH-daten.txt >> "$DOCS/LIESMICH.txt"
 cp "$DOCS/LICENSE.txt" "$DOCS/QUELLTEXT.txt" "$DOCS/THIRD-PARTY-NOTICES.txt" "$APP/Contents/Resources/"
 
-# Signed with this Mac's "Apple Development" certificate when there is one (or the one
-# named in RC_SIGN_ID): the app then keeps the same identity from one version to the next,
-# and macOS remembers what it was allowed – the keychain, the local network. Signed "ad
-# hoc" (without a certificate) every build counts as a new program, and macOS asks again.
-SIGN_ID="${RC_SIGN_ID:-$(security find-identity -v -p codesigning 2>/dev/null | sed -n 's/.*"\(Apple Development[^"]*\)".*/\1/p' | head -1)}"
-if [ -n "$SIGN_ID" ] && codesign --force --deep --sign "$SIGN_ID" "$APP" 2>/dev/null; then
-  echo "Signiert mit: $SIGN_ID"
+# Signing, in this order:
+# 1. "Developer ID Application" (or RC_SIGN_ID naming one): with the hardened runtime and a
+#    secure timestamp, as Apple's notary service wants it. With RC_NOTAR_PROFIL (a profile
+#    stored once with `xcrun notarytool store-credentials <name>`) the disk image is then
+#    notarized and the ticket stapled: Gatekeeper opens it without "Dennoch öffnen".
+# 2. This Mac's "Apple Development" certificate: the app keeps the same identity from one
+#    version to the next, and macOS remembers what it was allowed – the keychain, the
+#    local network. Gatekeeper still stops it on another Mac (not notarized).
+# 3. "Ad hoc" (RC_SIGN_ID=-, or no certificate): every build counts as a new program.
+if [ -z "${RC_SIGN_ID:-}" ]; then
+  SIGN_ID=$(security find-identity -v -p codesigning 2>/dev/null | sed -n 's/.*"\(Developer ID Application[^"]*\)".*/\1/p' | head -1)
+  [ -n "$SIGN_ID" ] || SIGN_ID=$(security find-identity -v -p codesigning 2>/dev/null | sed -n 's/.*"\(Apple Development[^"]*\)".*/\1/p' | head -1)
+else
+  SIGN_ID="$RC_SIGN_ID"
+fi
+DEVID=
+case "$SIGN_ID" in "Developer ID Application"*) DEVID=1 ;; esac
+if [ -n "$DEVID" ]; then
+  # The app has no helpers or libraries of its own (one executable), so one signature
+  # covers it; should some come in, they are to be signed first, inside out.
+  codesign --force --options runtime --timestamp --sign "$SIGN_ID" "$APP"
+  codesign --verify --strict --deep "$APP"
+  echo "Signiert mit: $SIGN_ID (Hardened Runtime)"
+elif [ -n "$SIGN_ID" ] && [ "$SIGN_ID" != - ] && codesign --force --deep --sign "$SIGN_ID" "$APP" 2>/dev/null; then
+  echo "Signiert mit: $SIGN_ID – nicht notarisiert, auf anderen Macs: „Dennoch öffnen“"
 else
   codesign --force --deep --sign - "$APP"
-  echo "Ad hoc signiert (kein Entwicklerzertifikat gefunden) – macOS fragt nach jedem Update neu"
+  echo "Signiert mit: - (ad hoc) – nicht notarisiert, macOS fragt nach jedem Update neu"
 fi
 
 rm -f dist/Remotes-Commander-macOS.dmg
@@ -97,4 +115,18 @@ ln -s /Applications "$STAGE/Programme"
 cp "$DOCS"/*.txt "$STAGE/"
 hdiutil create -volname "Remotes! Commander" -srcfolder "$STAGE" -ov -format UDZO dist/Remotes-Commander-macOS.dmg >/dev/null
 rm -rf "$STAGE" "$DOCS"
+if [ -n "$DEVID" ]; then
+  codesign --force --timestamp --sign "$SIGN_ID" dist/Remotes-Commander-macOS.dmg
+  if [ -n "${RC_NOTAR_PROFIL:-}" ]; then
+    # Takes a few minutes; stops the build if Apple refuses (the log names the reason:
+    # xcrun notarytool log <id> --keychain-profile "$RC_NOTAR_PROFIL").
+    xcrun notarytool submit dist/Remotes-Commander-macOS.dmg --keychain-profile "$RC_NOTAR_PROFIL" --wait \
+      | tee /dev/stderr | grep -q "status: Accepted" || { echo "FEHLER: Notarisierung abgelehnt"; exit 1; }
+    xcrun stapler staple dist/Remotes-Commander-macOS.dmg
+    spctl -a -t open --context context:primary-signature -vv dist/Remotes-Commander-macOS.dmg
+    echo "Notarisiert und geheftet: Gatekeeper öffnet das Abbild ohne Rückfrage."
+  else
+    echo "Hinweis: Developer ID, aber RC_NOTAR_PROFIL fehlt – nicht notarisiert."
+  fi
+fi
 echo "Fertig: $APP und dist/Remotes-Commander-macOS.dmg"

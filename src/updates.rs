@@ -7,7 +7,9 @@
 //! have the checksum written there. Only then is anything put in place:
 //! - Windows: the setup with `--still --warten --starten` once the app has closed;
 //! - Linux: the `.deb` through `pkexec dpkg -i` (asks for the password);
-//! - Mac: not notarized, so only a hint with the page – nothing is replaced.
+//! - Mac: the app in the checked package replaces this one (quarantine removed, so
+//!   Gatekeeper does not stop it although it is not notarized); without a package for
+//!   the Mac, only a hint with the page.
 //! The iPhone/iPad app is updated by TestFlight.
 //!
 //! `RC_UPDATE=0` switches the check off; `RC_UPDATE_URL` names another Zentrale (tests).

@@ -496,6 +496,8 @@ impl App {
                     ui.label(RichText::new(format!("Remotes! Commander {version} ist erschienen")).size(19.0).strong());
                     ui.add_space(6.0);
                     ui.label("Für den Mac liegt in dieser Fassung kein Paket in der Update-Zentrale. Die Seite zeigt, was es dort gibt.");
+                    ui.add_space(4.0);
+                    ui.label(RichText::new("Ein im Browser geladenes Paket ist nicht von Apple notarisiert: Meldet macOS beim Start, es könne die App nicht überprüfen, unter Systemeinstellungen › Datenschutz & Sicherheit auf „Dennoch öffnen“ klicken.").small().weak());
                     ui.add_space(10.0);
                     ui.horizontal(|ui| {
                         if ui.add(crate::widgets::accent_btn("Seite öffnen")).clicked() {
