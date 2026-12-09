@@ -297,6 +297,190 @@ fn watch_certificate(view: &wry::WebView, login: &WebLogin, state: std::sync::Ar
     unsafe { core.add_ServerCertificateErrorDetected(&handler, &mut token) }.map_err(|e| e.to_string())
 }
 
+/// The Mac's counterpart of `watch_certificate`. WebKit asks the web view's navigation
+/// delegate about every server certificate; for the stored page this answers with
+/// `cert_verdict`, for everything else WebKit's own decision stands. wry's delegate
+/// doesn't answer that question, so the answer is added to its class once, and each
+/// web view is told which page it shows.
+#[cfg(target_os = "macos")]
+mod mac_cert {
+    use super::{CertVerdict, PageState, WebLogin, cert_verdict};
+    use objc2::encode::{Encoding, RefEncode};
+    use objc2::runtime::{AnyClass, AnyObject, Sel};
+    use objc2::{class, msg_send, sel};
+    use std::ffi::{CStr, c_char, c_void};
+    use std::sync::{Arc, Mutex};
+
+    #[repr(C)]
+    struct SecTrust([u8; 0]);
+    unsafe impl RefEncode for SecTrust {
+        const ENCODING_REF: Encoding = Encoding::Pointer(&Encoding::Struct("__SecTrust", &[]));
+    }
+
+    #[link(name = "Security", kind = "framework")]
+    unsafe extern "C" {
+        fn SecTrustEvaluateWithError(trust: *mut SecTrust, error: *mut *const c_void) -> bool;
+        fn SecTrustGetCertificateCount(trust: *mut SecTrust) -> isize;
+        fn SecTrustGetCertificateAtIndex(trust: *mut SecTrust, ix: isize) -> *const c_void;
+        fn SecCertificateCopyData(cert: *const c_void) -> *const c_void;
+    }
+    #[link(name = "CoreFoundation", kind = "framework")]
+    unsafe extern "C" {
+        fn CFDataGetBytePtr(data: *const c_void) -> *const u8;
+        fn CFDataGetLength(data: *const c_void) -> isize;
+        fn CFRelease(cf: *const c_void);
+    }
+
+    /// NSURLSessionAuthChallengeDisposition.
+    const USE_CREDENTIAL: isize = 0;
+    const DEFAULT_HANDLING: isize = 1;
+    const CANCEL: isize = 2;
+
+    type Handler = block2::Block<dyn Fn(isize, *mut AnyObject)>;
+
+    /// A web view (by its address) and the page stored for it.
+    struct Watch {
+        view: usize,
+        login: WebLogin,
+        state: Arc<Mutex<PageState>>,
+        ctx: eframe::egui::Context,
+    }
+
+    static WATCHED: Mutex<Vec<Watch>> = Mutex::new(Vec::new());
+
+    fn address(view: &wry::WebView) -> *mut AnyObject {
+        use wry::WebViewExtMacOS;
+        objc2::rc::Retained::as_ptr(&view.webview()) as *mut AnyObject
+    }
+
+    pub(super) fn watch(view: &wry::WebView, login: &WebLogin, state: Arc<Mutex<PageState>>, ctx: eframe::egui::Context) -> Result<(), String> {
+        let web_view = address(view);
+        unsafe {
+            let delegate: *mut AnyObject = msg_send![web_view, navigationDelegate];
+            if delegate.is_null() {
+                return Err("die Webansicht hat keinen Navigations-Delegaten".into());
+            }
+            let class: *const AnyClass = (*delegate).class();
+            let answer: unsafe extern "C-unwind" fn(*mut AnyObject, Sel, *mut AnyObject, *mut AnyObject, *mut Handler) = challenge;
+            let imp: objc2::runtime::Imp = std::mem::transmute(answer);
+            // False when the class already answers (a second web view): nothing to do.
+            let _ = objc2::ffi::class_addMethod(
+                class as *mut AnyClass,
+                sel!(webView:didReceiveAuthenticationChallenge:completionHandler:),
+                imp,
+                c"v@:@@@?".as_ptr(),
+            );
+            // WebKit notes what a delegate answers when it is set: set it once more.
+            let nothing: *mut AnyObject = std::ptr::null_mut();
+            let _: () = msg_send![web_view, setNavigationDelegate: nothing];
+            let _: () = msg_send![web_view, setNavigationDelegate: delegate];
+        }
+        let mut w = WATCHED.lock().unwrap();
+        w.retain(|x| x.view != web_view as usize);
+        w.push(Watch { view: web_view as usize, login: login.clone(), state, ctx });
+        Ok(())
+    }
+
+    pub(super) fn forget(view: &wry::WebView) {
+        let web_view = address(view) as usize;
+        WATCHED.lock().unwrap().retain(|x| x.view != web_view);
+    }
+
+    unsafe extern "C-unwind" fn challenge(_this: *mut AnyObject, _cmd: Sel, web_view: *mut AnyObject, challenge: *mut AnyObject, handler: *mut Handler) {
+        let (disposition, credential) = unsafe { decide(web_view, challenge) };
+        if let Some(h) = unsafe { handler.as_ref() } {
+            h.call((disposition, credential));
+        }
+    }
+
+    unsafe fn text(s: *mut AnyObject) -> String {
+        if s.is_null() {
+            return String::new();
+        }
+        let p: *const c_char = unsafe { msg_send![s, UTF8String] };
+        if p.is_null() { String::new() } else { unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned() }
+    }
+
+    /// SHA-256 of the server's own certificate (the first of the chain), in hex.
+    unsafe fn fingerprint(trust: *mut SecTrust) -> String {
+        use sha2::{Digest, Sha256};
+        unsafe {
+            if SecTrustGetCertificateCount(trust) < 1 {
+                return String::new();
+            }
+            let cert = SecTrustGetCertificateAtIndex(trust, 0);
+            if cert.is_null() {
+                return String::new();
+            }
+            let data = SecCertificateCopyData(cert);
+            if data.is_null() {
+                return String::new();
+            }
+            let der = std::slice::from_raw_parts(CFDataGetBytePtr(data), CFDataGetLength(data).max(0) as usize);
+            let hex = Sha256::digest(der).iter().map(|b| format!("{b:02x}")).collect();
+            CFRelease(data);
+            hex
+        }
+    }
+
+    /// Whether the system accepts the certificate by itself (a public one).
+    unsafe fn trusted(trust: *mut SecTrust) -> bool {
+        let mut error: *const c_void = std::ptr::null();
+        let ok = unsafe { SecTrustEvaluateWithError(trust, &mut error) };
+        if !error.is_null() {
+            unsafe { CFRelease(error) };
+        }
+        ok
+    }
+
+    unsafe fn decide(web_view: *mut AnyObject, challenge: *mut AnyObject) -> (isize, *mut AnyObject) {
+        let default = (DEFAULT_HANDLING, std::ptr::null_mut());
+        unsafe {
+            let space: *mut AnyObject = msg_send![challenge, protectionSpace];
+            if space.is_null() || text(msg_send![space, authenticationMethod]) != "NSURLAuthenticationMethodServerTrust" {
+                return default;
+            }
+            let trust: *mut SecTrust = msg_send![space, serverTrust];
+            if trust.is_null() {
+                return default;
+            }
+            let watched = WATCHED.lock().unwrap();
+            let Some(watch) = watched.iter().find(|x| x.view == web_view as usize) else { return default };
+            if !watch.login.self_signed {
+                return default;
+            }
+            let host = text(msg_send![space, host]);
+            let port: isize = msg_send![space, port];
+            let host = if host.contains(':') { format!("[{host}]") } else { host };
+            let url = if port > 0 { format!("https://{host}:{port}/") } else { format!("https://{host}/") };
+            let fingerprint = fingerprint(trust);
+            let mut s = watch.state.lock().unwrap();
+            let verdict = cert_verdict(&watch.login, &url, &fingerprint, s.cert_known.as_deref());
+            // Not the stored page, or a certificate the system accepts anyway (renewed
+            // every few weeks, nothing to remember): WebKit decides as it always does.
+            if verdict == CertVerdict::NotOurs || trusted(trust) {
+                return default;
+            }
+            let answer = match verdict {
+                CertVerdict::NotOurs => default,
+                CertVerdict::Known => (USE_CREDENTIAL, msg_send![class!(NSURLCredential), credentialForTrust: trust]),
+                CertVerdict::Remember => {
+                    s.cert_known = Some(fingerprint.clone());
+                    s.cert_new = Some(fingerprint);
+                    (USE_CREDENTIAL, msg_send![class!(NSURLCredential), credentialForTrust: trust])
+                }
+                CertVerdict::Changed => {
+                    s.cert_changed = Some((s.cert_known.clone().unwrap_or_default(), fingerprint));
+                    (CANCEL, std::ptr::null_mut())
+                }
+            };
+            watch.ctx.request_repaint();
+            answer
+        }
+    }
+}
+
+
 pub struct WebTab {
     pub login: WebLogin,
     pub state: std::sync::Arc<std::sync::Mutex<PageState>>,
@@ -438,6 +622,11 @@ impl WebTab {
             watch_certificate(&view, &self.login, self.state.clone(), ctx.clone())
                 .map_err(|e| format!("Das Zertifikat der Seite lässt sich mit diesem WebView2 nicht prüfen ({e}). „Im Browser“ öffnet die Seite im Browser des Systems."))?;
         }
+        #[cfg(target_os = "macos")]
+        if self.login.self_signed {
+            mac_cert::watch(&view, &self.login, self.state.clone(), ctx.clone())
+                .map_err(|e| format!("Das Zertifikat der Seite lässt sich hier nicht prüfen ({e}). „Im Browser“ öffnet die Seite im Browser des Systems."))?;
+        }
         Ok(view)
     }
 
@@ -486,6 +675,15 @@ impl WebTab {
         #[cfg(any(windows, target_os = "macos"))]
         if let Some(v) = &self.view {
             let _ = v.focus();
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+impl Drop for WebTab {
+    fn drop(&mut self) {
+        if let Some(v) = &self.view {
+            mac_cert::forget(v);
         }
     }
 }

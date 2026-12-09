@@ -72,6 +72,10 @@ webview2-com = "0.39"
 [target.'cfg(target_os = "macos")'.dependencies]
 raw-window-handle = "0.6"
 wry = { version = "0.57", default-features = false, features = ["os-webview"] }
+# The same Objective-C runtime wry uses, for what wry doesn't hand through: being asked
+# about a page's certificate (src/web.rs, mac_cert).
+objc2 = "0.6"
+block2 = "0.6"
 winit = { version = "0.30", default-features = false }
 
 # The pointer shapes survive a reactivation (another desktop size): vendor/ironrdp-session/HERKUNFT.md

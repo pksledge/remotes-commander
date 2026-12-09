@@ -759,7 +759,7 @@ fn web_page(ui: &mut egui::Ui, h: &mut Host) {
         ui,
         "Die Anmeldung wird nur auf genau der gespeicherten Adresse (gleiches Protokoll, gleicher Rechner, gleicher Port) eingetragen – auf \
          keiner anderen Seite, zu der ein Link führt. Die Seiten laufen im Webbetrachter des Systems mit eigenem Profil; Rechtsklick auf das \
-         Zeichen öffnet die Seite im normalen Browser, dort ohne Anmeldung. Auf dem Mac öffnen Seiten mit eigenem Zertifikat immer im Browser.",
+         Zeichen öffnet die Seite im normalen Browser, dort ohne Anmeldung. Ein eigenes Zertifikat merkt sich jedes Gerät beim ersten Öffnen; ändert es sich, fragt die App nach.",
     );
 }
 

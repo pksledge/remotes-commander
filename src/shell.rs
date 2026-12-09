@@ -595,10 +595,7 @@ impl App {
         }
         self.vault.log(host.display_name(), &login.origin(), "Web");
         self.dirty = true;
-        // A Mac's web view has no way to accept a page's own certificate: such pages open
-        // in the browser there.
-        let no_tab = !crate::web::IN_TAB || (cfg!(target_os = "macos") && login.self_signed && login.full_url().starts_with("https://"));
-        if browser || no_tab {
+        if browser || !crate::web::IN_TAB {
             match crate::web::open_in_browser(&login.full_url()) {
                 Ok(_) => self.toast(ctx, "Im Browser geöffnet"),
                 Err(e) => self.toast(ctx, format!("Der Browser konnte nicht geöffnet werden: {e}")),

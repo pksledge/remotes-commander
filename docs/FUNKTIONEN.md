@@ -259,8 +259,7 @@ eigene Seite.
 - **Seiten mit eigenem Zertifikat** (selbst signiert): Das Gerät merkt sich das
   Zertifikat beim ersten Laden (SHA-256). Ändert es sich, wird nichts geladen, und die
   App zeigt altes und neues zum Vergleich. Die gemerkten Zertifikate gelten je Gerät und
-  werden nicht abgeglichen. Am Mac öffnen solche `https`-Seiten im Browser des Systems,
-  weil dessen Webansicht das eigene Zertifikat nicht annehmen kann.
+  werden nicht abgeglichen. Das gilt unter Windows und am Mac gleich.
 - Die Leiste über der Seite hat Zurück, Vor, Neu laden, Startseite, „Anmeldung
   ausfüllen“ und „Im Browser“. Sie zeigt, ob die Verbindung verschlüsselt ist.
 
@@ -988,7 +987,7 @@ Gesichert werden muss nur der Ordner `data/`.
 | RustDesk eingebaut | ✓ | ✓ | ✓ | ✓ |
 | TeamViewer | App im Tab oder Web | App im eigenen Fenster oder Web | App im eigenen Fenster oder Web | App oder Browser |
 | PowerShell-Remoting | `powershell.exe` | `pwsh` | `pwsh` | – |
-| Weboberflächen | im Tab (WebView2) | im Tab (WebKit); mit eigenem Zertifikat im Browser | im Browser | in der App |
+| Weboberflächen | im Tab (WebView2) | im Tab (WebKit) | im Browser | in der App |
 | Eigenes Web-Zertifikat merken | ✓ | – | – | ✓ |
 | Fremde Programmfenster im Tab | ✓ | – | – | – |
 | Wake-on-LAN | selbst (Broadcast) | selbst (Broadcast) | selbst (Broadcast) | über einen Weckhost per SSH |
