@@ -55,15 +55,15 @@ pub fn config_text(host: &str, s: &VncSettings) -> String {
 
 /// Starts the UltraVNC Viewer for this host. Returns the started process.
 pub fn launch(host: &str, s: &VncSettings) -> Result<Child, String> {
-    let exe = find().ok_or("Der UltraVNC Viewer ist nicht installiert")?;
+    let exe = find().ok_or(t!("Der UltraVNC Viewer ist nicht installiert", "UltraVNC Viewer is not installed"))?;
     let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos();
     let file = std::env::temp_dir().join(format!("rc-ultravnc-{}-{stamp:x}.vnc", std::process::id()));
-    std::fs::write(&file, config_text(host, s)).map_err(|e| format!("Verbindungsdatei: {e}"))?;
+    std::fs::write(&file, config_text(host, s)).map_err(|e| tf!("Verbindungsdatei: {e}", "Connection file: {e}"))?;
     let child = Command::new(&exe)
         .arg("-config")
         .arg(&file)
         .spawn()
-        .map_err(|e| format!("UltraVNC startet nicht: {e}"))?;
+        .map_err(|e| tf!("UltraVNC startet nicht: {e}", "UltraVNC failed to start: {e}"))?;
     std::thread::spawn(move || {
         std::thread::sleep(CONFIG_LIFETIME);
         let _ = std::fs::remove_file(file);

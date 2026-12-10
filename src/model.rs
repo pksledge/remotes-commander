@@ -351,7 +351,7 @@ impl Protocol {
             Protocol::TeamViewer => "TeamViewer",
             Protocol::Vnc => "VNC",
             Protocol::Web => "Web",
-            Protocol::Smb => "Freigabe",
+            Protocol::Smb => t!("Freigabe", "Share"),
         }
     }
 
@@ -359,12 +359,12 @@ impl Protocol {
         match self {
             Protocol::Ssh => "SSH",
             Protocol::PowerShell => "PowerShell",
-            Protocol::Rdp => "Remotedesktop",
+            Protocol::Rdp => t!("Remotedesktop", "Remote Desktop"),
             Protocol::RustDesk => "RustDesk",
             Protocol::TeamViewer => "TeamViewer",
-            Protocol::Vnc => "VNC / Bildschirmfreigabe",
-            Protocol::Web => "Weboberfläche",
-            Protocol::Smb => "Dateifreigabe (SMB)",
+            Protocol::Vnc => t!("VNC / Bildschirmfreigabe", "VNC / Screen Sharing"),
+            Protocol::Web => t!("Weboberfläche", "Web interface"),
+            Protocol::Smb => t!("Dateifreigabe (SMB)", "File share (SMB)"),
         }
     }
 }
@@ -584,11 +584,11 @@ impl TeamViewerWay {
     /// The way in plain words, for the connection check.
     pub fn describe(self) -> &'static str {
         match self {
-            TeamViewerWay::App => "TeamViewer ist installiert: Verbindung mit der Partner-ID, die Sitzung erscheint im Tab",
-            TeamViewerWay::LinkToApp => "TeamViewer ist installiert: Der Sitzungslink geht an den Browser, der ihn an TeamViewer übergibt",
-            TeamViewerWay::LinkInTab => "TeamViewer ist nicht installiert: Der Sitzungslink öffnet sich in einem Tab (TeamViewer Web, Anmeldung mit dem TeamViewer-Konto)",
-            TeamViewerWay::Web => "TeamViewer ist nicht installiert: TeamViewer Web öffnet sich in einem Tab, die Partner-ID liegt in der Zwischenablage",
-            TeamViewerWay::Nothing => "Weder Partner-ID noch gültiger Sitzungslink hinterlegt – eine Verbindung käme nicht zustande",
+            TeamViewerWay::App => t!("TeamViewer ist installiert: Verbindung mit der Partner-ID, die Sitzung erscheint im Tab", "TeamViewer is installed: connects with the partner ID, the session appears in the tab"),
+            TeamViewerWay::LinkToApp => t!("TeamViewer ist installiert: Der Sitzungslink geht an den Browser, der ihn an TeamViewer übergibt", "TeamViewer is installed: the session link goes to the browser, which hands it to TeamViewer"),
+            TeamViewerWay::LinkInTab => t!("TeamViewer ist nicht installiert: Der Sitzungslink öffnet sich in einem Tab (TeamViewer Web, Anmeldung mit dem TeamViewer-Konto)", "TeamViewer is not installed: the session link opens in a tab (TeamViewer Web, sign in with your TeamViewer account)"),
+            TeamViewerWay::Web => t!("TeamViewer ist nicht installiert: TeamViewer Web öffnet sich in einem Tab, die Partner-ID liegt in der Zwischenablage", "TeamViewer is not installed: TeamViewer Web opens in a tab, the partner ID is on the clipboard"),
+            TeamViewerWay::Nothing => t!("Weder Partner-ID noch gültiger Sitzungslink hinterlegt – eine Verbindung käme nicht zustande", "Neither a partner ID nor a valid session link is set – a connection would not be possible"),
         }
     }
 }
@@ -1061,8 +1061,8 @@ pub enum ForwardKind {
 impl ForwardKind {
     pub fn name(self) -> &'static str {
         match self {
-            ForwardKind::Local => "Lokal",
-            ForwardKind::Remote => "Entfernt",
+            ForwardKind::Local => t!("Lokal", "Local"),
+            ForwardKind::Remote => t!("Entfernt", "Remote"),
             ForwardKind::Dynamic => "Dynamisch (SOCKS)",
         }
     }
@@ -1101,11 +1101,11 @@ impl Forward {
                 "localhost:{}  →  {}:{}",
                 self.bind_port, self.dest_host, self.dest_port
             ),
-            ForwardKind::Remote => format!(
-                "entfernt :{}  →  {}:{}",
+            ForwardKind::Remote => tf!(
+                "entfernt :{}  →  {}:{}", "remote :{}  →  {}:{}",
                 self.bind_port, self.dest_host, self.dest_port
             ),
-            ForwardKind::Dynamic => format!("SOCKS-Proxy auf localhost:{}", self.bind_port),
+            ForwardKind::Dynamic => tf!("SOCKS-Proxy auf localhost:{}", "SOCKS proxy on localhost:{}", self.bind_port),
         }
     }
 }
@@ -1539,7 +1539,7 @@ impl Vault {
                 port: e.port,
                 username: e.user,
                 tags: e.hostname,
-                group: "SSH-Konfiguration".into(),
+                group: t!("SSH-Konfiguration", "SSH configuration").into(),
                 ..Default::default()
             };
             h.id = self.new_id();
@@ -1608,27 +1608,27 @@ impl Vault {
             v.hosts.push(Host { id, color, port: 22, ..h });
         };
         add(&mut v, Host {
-            label: "Server 1 · Proxmox".into(),
+            label: t!("Server 1 · Proxmox", "Host 1 · Proxmox").into(),
             address: "192.0.2.23".into(),
             username: "root".into(),
-            group: "Rechenzentrum".into(),
+            group: t!("Rechenzentrum", "Data center").into(),
             tags: "proxmox, gpu".into(),
             kind: "vm".into(),
             favorite: true,
-            notes: "Zwei Netzteile, USV an Steckdose 3.".into(),
+            notes: t!("Zwei Netzteile, USV an Steckdose 3.", "Two power supplies, UPS on outlet 3.").into(),
             web: vec![web("Proxmox VE", "https://192.0.2.23:8006", "root@pam")],
             last_connected: now().saturating_sub(540),
             ..Default::default()
         });
         add(&mut v, Host {
-            label: "Sicherung · PBS".into(),
+            label: t!("Sicherung · PBS", "Backup · PBS").into(),
             address: "192.0.2.67".into(),
             username: "root".into(),
-            group: "Rechenzentrum".into(),
+            group: t!("Rechenzentrum", "Data center").into(),
             tags: "backup".into(),
             kind: "nas".into(),
             smb: true,
-            smb_share: "Sicherung".into(),
+            smb_share: t!("Sicherung", "Backup").into(),
             mac: "bc:24:11:0a:0b:0c".into(),
             web: vec![web("Backup Server", "https://192.0.2.67:8007", "root@pam")],
             last_connected: now().saturating_sub(86_400 * 2),
@@ -1638,7 +1638,7 @@ impl Vault {
             label: "Docker".into(),
             address: "192.0.2.14".into(),
             username: "root".into(),
-            group: "Rechenzentrum".into(),
+            group: t!("Rechenzentrum", "Data center").into(),
             tags: "container".into(),
             kind: "linux".into(),
             favorite: true,
@@ -1647,29 +1647,29 @@ impl Vault {
             ..Default::default()
         });
         add(&mut v, Host {
-            label: "Webserver".into(),
+            label: t!("Webserver", "Web server").into(),
             address: "203.0.113.10".into(),
             username: "deploy".into(),
-            group: "Produktion".into(),
+            group: t!("Produktion", "Production").into(),
             tags: "web, nginx".into(),
             kind: "cloud".into(),
             last_connected: now().saturating_sub(86_400),
             ..Default::default()
         });
         add(&mut v, Host {
-            label: "Datenbank".into(),
+            label: t!("Datenbank", "Database").into(),
             address: "203.0.113.20".into(),
             username: "admin".into(),
-            group: "Produktion".into(),
+            group: t!("Produktion", "Production").into(),
             tags: "postgres".into(),
             kind: "cloud".into(),
             ..Default::default()
         });
         add(&mut v, Host {
-            label: "Büro-PC".into(),
+            label: t!("Büro-PC", "Office PC").into(),
             address: "192.0.2.40".into(),
             username: "user".into(),
-            group: "Zuhause".into(),
+            group: t!("Zuhause", "Home").into(),
             tags: "windows".into(),
             kind: "windows".into(),
             favorite: true,
@@ -1687,7 +1687,7 @@ impl Vault {
             label: "iMac".into(),
             address: "192.0.2.42".into(),
             username: "user".into(),
-            group: "Zuhause".into(),
+            group: t!("Zuhause", "Home").into(),
             tags: "mac".into(),
             kind: "mac".into(),
             vnc: true,
@@ -1695,42 +1695,42 @@ impl Vault {
             ..Default::default()
         });
         add(&mut v, Host {
-            label: "Laptop Mama".into(),
+            label: t!("Laptop Mama", "Mom's laptop").into(),
             address: "192.0.2.41".into(),
-            group: "Familie".into(),
+            group: t!("Familie", "Family").into(),
             kind: "windows".into(),
             ssh: false,
             rustdesk: true,
             rustdesk_id: "123 456 789".into(),
             teamviewer: true,
             teamviewer_id: "1 234 567 890".into(),
-            notes: "Ruft meist sonntags an. Erst RustDesk versuchen.".into(),
+            notes: t!("Ruft meist sonntags an. Erst RustDesk versuchen.", "Usually calls on Sundays. Try RustDesk first.").into(),
             ..Default::default()
         });
         add(&mut v, Host {
             label: "Router".into(),
             address: "192.0.2.1".into(),
-            group: "Zuhause".into(),
+            group: t!("Zuhause", "Home").into(),
             tags: "netz".into(),
             kind: "router".into(),
             ssh: false,
-            web: vec![web("Oberfläche", "http://192.0.2.1", "")],
+            web: vec![web(t!("Oberfläche", "Web interface"), "http://192.0.2.1", "")],
             ..Default::default()
         });
         add(&mut v, Host {
             label: "Raspberry Pi".into(),
             address: "192.0.2.30".into(),
             username: "pi".into(),
-            group: "Zuhause".into(),
+            group: t!("Zuhause", "Home").into(),
             tags: "iot".into(),
             kind: "linux".into(),
             vnc: true,
             ..Default::default()
         });
         for (name, cmd) in [
-            ("Speicherplatz", "df -h"),
-            ("Systemaktualisierung", "sudo apt update && sudo apt upgrade -y"),
-            ("Laufende Container", "docker ps"),
+            (t!("Speicherplatz", "Disk space"), "df -h"),
+            (t!("Systemaktualisierung", "System update"), "sudo apt update && sudo apt upgrade -y"),
+            (t!("Laufende Container", "Running containers"), "docker ps"),
         ] {
             let id = v.new_id();
             v.snippets.push(Snippet { id, name: name.into(), command: cmd.into(), group: String::new() });
@@ -1738,7 +1738,7 @@ impl Vault {
         let id = v.new_id();
         v.forwards.push(Forward {
             id,
-            label: "Datenbank-Tunnel".into(),
+            label: t!("Datenbank-Tunnel", "Database tunnel").into(),
             host_id: 2,
             kind: ForwardKind::Local,
             bind_port: 5433,
@@ -1747,7 +1747,7 @@ impl Vault {
         });
         v.forwards[0].host_id = v.hosts[4].id;
         v.log("Webserver", "deploy@203.0.113.10", "SSH");
-        v.log("Server 1 · Proxmox", "https://192.0.2.23:8006", "Web");
+        v.log(t!("Server 1 · Proxmox", "Host 1 · Proxmox"), "https://192.0.2.23:8006", "Web");
         v.log("Büro-PC", "192.0.2.40", "RDP");
         v
     }
@@ -1755,9 +1755,9 @@ impl Vault {
     pub fn starter() -> Vault {
         let mut v = Vault { terminal_font_size: 14.0, ..Default::default() };
         for (name, cmd) in [
-            ("Speicherplatz", "df -h"),
-            ("Arbeitsspeicher", "free -h"),
-            ("Laufende Container", "docker ps"),
+            (t!("Speicherplatz", "Disk space"), "df -h"),
+            (t!("Arbeitsspeicher", "Memory"), "free -h"),
+            (t!("Laufende Container", "Running containers"), "docker ps"),
         ] {
             let id = v.new_id();
             v.snippets.push(Snippet { id, name: name.into(), command: cmd.into(), group: String::new() });
@@ -1875,10 +1875,10 @@ pub fn now() -> u64 {
 pub fn ago(t: u64) -> String {
     let d = now().saturating_sub(t);
     match d {
-        0..=59 => "gerade eben".into(),
-        60..=3599 => format!("vor {} Min.", d / 60),
-        3600..=86399 => format!("vor {} Std.", d / 3600),
-        _ => format!("vor {} Tagen", d / 86400),
+        0..=59 => t!("gerade eben", "just now").into(),
+        60..=3599 => tf!("vor {} Min.", "{} min ago", d / 60),
+        3600..=86399 => tf!("vor {} Std.", "{} h ago", d / 3600),
+        _ => tf!("vor {} Tagen", "{} days ago", d / 86400),
     }
 }
 
@@ -2044,25 +2044,25 @@ pub fn host_table(hosts: &[Host]) -> String {
     };
     let mut sorted: Vec<&Host> = hosts.iter().collect();
     sorted.sort_by(|a, b| natural_cmp(a.group.trim(), b.group.trim()).then_with(|| natural_cmp(a.display_name(), b.display_name())));
-    let mut out = String::from("| Name | Gruppe | Adresse | Zweite Adresse | SSH | Schlüssel | Weitere Verbindungen | Webseiten | Sprung-Host | Tags |\n|---|---|---|---|---|---|---|---|---|---|\n");
+    let mut out = String::from(t!("| Name | Gruppe | Adresse | Zweite Adresse | SSH | Schlüssel | Weitere Verbindungen | Webseiten | Sprung-Host | Tags |\n|---|---|---|---|---|---|---|---|---|---|\n", "| Name | Group | Address | Second address | SSH | Key | Other connections | Web pages | Jump host | Tags |\n|---|---|---|---|---|---|---|---|---|---|\n"));
     for h in sorted {
         let ssh = if h.ssh {
             let user = h.username.trim();
             let port = if h.port == 0 || h.port == 22 { String::new() } else { format!(" Port {}", h.port) };
-            format!("{}{port}", if user.is_empty() { "ja (ohne Benutzer)" } else { user })
+            format!("{}{port}", if user.is_empty() { t!("ja (ohne Benutzer)", "yes (no user)") } else { user })
         } else {
             String::new()
         };
         let key = match h.identity_file.trim() {
             "" => String::new(),
-            "-" => "Kennwort statt Schlüssel".to_string(),
+            "-" => t!("Kennwort statt Schlüssel", "Password instead of key").to_string(),
             f => key_name(f),
         };
         let mut more: Vec<String> = Vec::new();
         if h.rdp {
             let port = if h.rdp_port == 0 || h.rdp_port == 3389 { String::new() } else { format!(":{}", h.rdp_port) };
             let user = h.windows_login();
-            more.push(format!("Remotedesktop{port}{}", if user.is_empty() { String::new() } else { format!(" ({user})") }));
+            more.push(tf!("Remotedesktop{port}{}", "Remote Desktop{port}{}", if user.is_empty() { String::new() } else { format!(" ({user})") }));
         }
         if h.vnc {
             more.push(if h.vnc_port == 0 || h.vnc_port == 5900 { "VNC".to_string() } else { format!("VNC:{}", h.vnc_port) });
@@ -2071,10 +2071,10 @@ pub fn host_table(hosts: &[Host]) -> String {
             more.push("PowerShell".into());
         }
         if h.smb {
-            more.push("Dateifreigabe".into());
+            more.push(t!("Dateifreigabe", "File share").into());
         }
         if h.rustdesk {
-            more.push(if h.rustdesk_id.trim().is_empty() { "RustDesk (ohne ID)".to_string() } else { "RustDesk".to_string() });
+            more.push(if h.rustdesk_id.trim().is_empty() { t!("RustDesk (ohne ID)", "RustDesk (no ID)").to_string() } else { "RustDesk".to_string() });
         }
         if h.teamviewer {
             more.push("TeamViewer".into());
@@ -2117,7 +2117,7 @@ pub fn duplicates_text(hosts: &[Host], real: &dyn Fn(&str) -> String) -> String 
     if groups.is_empty() {
         return String::new();
     }
-    let mut out = String::from("\nMehrfach eingetragen (gleiche Adresse):\n");
+    let mut out = String::from(t!("\nMehrfach eingetragen (gleiche Adresse):\n", "\nEntered more than once (same address):\n"));
     for (address, ids) in &groups {
         let names: Vec<&str> = ids.iter().filter_map(|id| hosts.iter().find(|h| h.id == *id)).map(|h| h.display_name()).collect();
         out.push_str(&format!("- {address}: {}\n", names.join(", ")));

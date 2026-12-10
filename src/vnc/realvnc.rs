@@ -69,11 +69,11 @@ pub fn args(config: &Path) -> Vec<String> {
 
 /// Starts RealVNC Connect for this host. Returns the started process.
 pub fn launch(host: &str, s: &VncSettings) -> Result<Child, String> {
-    let exe = find(&s.realvnc_path).ok_or("RealVNC Connect ist nicht installiert (oder der Pfad stimmt nicht).")?;
+    let exe = find(&s.realvnc_path).ok_or(t!("RealVNC Connect ist nicht installiert (oder der Pfad stimmt nicht).", "RealVNC Connect is not installed (or the path is wrong)."))?;
     let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos();
     let file = std::env::temp_dir().join(format!("vnc-baustein-{}-{stamp:x}.vnc", std::process::id()));
-    std::fs::write(&file, config_text(host, s)).map_err(|e| format!("Verbindungsdatei: {e}"))?;
-    let child = Command::new(&exe).args(args(&file)).spawn().map_err(|e| format!("RealVNC startet nicht: {e}"))?;
+    std::fs::write(&file, config_text(host, s)).map_err(|e| tf!("Verbindungsdatei: {e}", "Connection file: {e}"))?;
+    let child = Command::new(&exe).args(args(&file)).spawn().map_err(|e| tf!("RealVNC startet nicht: {e}", "RealVNC failed to start: {e}"))?;
     std::thread::spawn(move || {
         std::thread::sleep(CONFIG_LIFETIME);
         let _ = std::fs::remove_file(file);

@@ -49,11 +49,11 @@ fn local_side(target: Ipv4Addr) -> Option<Ipv4Addr> {
 /// Sends the magic packet. `address` is the machine's usual address (name or IP); it
 /// only picks the network the packet goes into. Returns where it was sent.
 pub fn wake(mac_text: &str, address: &str) -> Result<String, String> {
-    let mac = parse_mac(mac_text).ok_or("Die MAC-Adresse ist nicht lesbar (erwartet z. B. aa:bb:cc:dd:ee:ff).")?;
+    let mac = parse_mac(mac_text).ok_or(t!("Die MAC-Adresse ist nicht lesbar (erwartet z. B. aa:bb:cc:dd:ee:ff).", "The MAC address is not readable (expected e.g. aa:bb:cc:dd:ee:ff)."))?;
     let packet = magic_packet(&mac);
     let target: Option<Ipv4Addr> = resolve_v4(address);
     let local = target.and_then(local_side);
-    let socket = UdpSocket::bind((local.unwrap_or(Ipv4Addr::UNSPECIFIED), 0)).map_err(|e| format!("Kein Netzwerkzugang: {e}"))?;
+    let socket = UdpSocket::bind((local.unwrap_or(Ipv4Addr::UNSPECIFIED), 0)).map_err(|e| tf!("Kein Netzwerkzugang: {e}", "No network access: {e}"))?;
     socket.set_broadcast(true).map_err(|e| e.to_string())?;
     // The whole segment (255.255.255.255) and the machine's own /24, on the two ports
     // network cards listen on. Sent three times: a single UDP packet may get lost.
@@ -76,11 +76,11 @@ pub fn wake(mac_text: &str, address: &str) -> Result<String, String> {
         std::thread::sleep(std::time::Duration::from_millis(60));
     }
     if sent == 0 {
-        return Err(format!("Das Weckpaket konnte nicht gesendet werden: {last_error}"));
+        return Err(tf!("Das Weckpaket konnte nicht gesendet werden: {last_error}", "The wake packet could not be sent: {last_error}"));
     }
     Ok(match local {
-        Some(l) => format!("Weckpaket an {} gesendet (über {l})", format_mac(&mac)),
-        None => format!("Weckpaket an {} gesendet", format_mac(&mac)),
+        Some(l) => tf!("Weckpaket an {} gesendet (über {l})", "Wake packet sent to {} (via {l})", format_mac(&mac)),
+        None => tf!("Weckpaket an {} gesendet", "Wake packet sent to {}", format_mac(&mac)),
     })
 }
 
@@ -100,16 +100,16 @@ fn resolve_v4(address: &str) -> Option<Ipv4Addr> {
 /// while the machine is switched on and in the same network; it is pinged once first so
 /// the table has it.
 pub fn lookup_mac(address: &str) -> Result<String, String> {
-    let ip = resolve_v4(address).ok_or("Die Adresse des Hosts lässt sich nicht auflösen.")?;
+    let ip = resolve_v4(address).ok_or(t!("Die Adresse des Hosts lässt sich nicht auflösen.", "The host's address cannot be resolved."))?;
     // One knock so the system learns the neighbour (any port; the answer doesn't matter).
     let _ = std::net::TcpStream::connect_timeout(&SocketAddr::from((ip, 445)), std::time::Duration::from_millis(400));
     let mut cmd = std::process::Command::new("arp");
     cmd.arg("-a").arg(ip.to_string());
     crate::app::hidden(&mut cmd);
-    let out = cmd.output().map_err(|e| format!("arp konnte nicht gestartet werden: {e}"))?;
+    let out = cmd.output().map_err(|e| tf!("arp konnte nicht gestartet werden: {e}", "arp could not be started: {e}"))?;
     let text = String::from_utf8_lossy(&out.stdout);
     mac_from_arp(&text, ip).ok_or_else(|| {
-        "Nicht gefunden. Das geht nur, solange der Rechner eingeschaltet ist und im selben Netz steht (nicht über VPN oder Router hinweg).".to_string()
+        t!("Nicht gefunden. Das geht nur, solange der Rechner eingeschaltet ist und im selben Netz steht (nicht über VPN oder Router hinweg).", "Not found. This only works while the computer is on and on the same network (not across VPN or routers).").to_string()
     })
 }
 

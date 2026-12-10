@@ -69,19 +69,19 @@ pub fn to_json(items: &[Item], day: &str) -> String {
 
 /// One heading per category, one per snippet with its command in a code block.
 pub fn to_markdown(items: &[Item], day: &str) -> String {
-    let mut out = format!("# Snippets\n\nAus Remotes! Commander exportiert am {day} – {} Snippets.\n", items.len());
+    let mut out = tf!("# Snippets\n\nAus Remotes! Commander exportiert am {day} – {} Snippets.\n", "# Snippets\n\nExported from Remotes! Commander on {day} – {} snippets.\n", items.len());
     let mut group: Option<&str> = None;
     for it in items {
         if group != Some(it.kategorie.as_str()) {
             group = Some(it.kategorie.as_str());
-            out.push_str(&format!("\n## {}\n", if it.kategorie.is_empty() { "Meine Snippets" } else { &it.kategorie }));
+            out.push_str(&format!("\n## {}\n", if it.kategorie.is_empty() { t!("Meine Snippets", "My snippets") } else { &it.kategorie }));
         }
-        out.push_str(&format!("\n### {}\n\n", if it.name.is_empty() { "(ohne Namen)" } else { &it.name }));
+        out.push_str(&format!("\n### {}\n\n", if it.name.is_empty() { t!("(ohne Namen)", "(unnamed)") } else { &it.name }));
         // A command with ``` in it gets a longer fence.
         let fence = if it.befehl.contains("```") { "````" } else { "```" };
         out.push_str(&format!("{fence}bash\n{}\n{fence}\n", it.befehl.trim_end()));
         if !it.ziele.is_empty() {
-            out.push_str(&format!("\nZiele: {}\n", it.ziele.join(", ")));
+            out.push_str(&tf!("\nZiele: {}\n", "\nTargets: {}\n", it.ziele.join(", ")));
         }
     }
     out
@@ -134,55 +134,55 @@ impl App {
         let frame = egui::Frame::popup(&ctx.global_style()).inner_margin(egui::Margin::same(20)).corner_radius(10.0);
         egui::Modal::new(egui::Id::unique("snippet_export")).frame(frame).show(ctx, |ui| {
             ui.set_width(520.0);
-            ui.heading("Snippets exportieren");
-            ui.label(RichText::new("Die eigenen Snippets als Datei – zum Aufheben, zum Vergleichen oder für ein anderes Gerät. Die eingebauten Pakete sind nicht dabei, die hat jede App.").color(theme::TEXT_DIM()));
+            ui.heading(t!("Snippets exportieren", "Export snippets"));
+            ui.label(RichText::new(t!("Die eigenen Snippets als Datei – zum Aufheben, zum Vergleichen oder für ein anderes Gerät. Die eingebauten Pakete sind nicht dabei, die hat jede App.", "Your own snippets as a file – to keep, to compare or for another device. The built-in packs are not included; every app has those.")).color(theme::TEXT_DIM()));
             ui.add_space(10.0);
-            ui.label(RichText::new("Welche").strong());
+            ui.label(RichText::new(t!("Welche", "Which")).strong());
             ui.horizontal_wrapped(|ui| {
-                if ui.selectable_label(p.group.is_none(), format!("Alle eigenen ({})", self.vault.snippets.len())).clicked() {
+                if ui.selectable_label(p.group.is_none(), tf!("Alle eigenen ({})", "All own ({})", self.vault.snippets.len())).clicked() {
                     p.group = None;
                 }
                 for g in &groups {
                     let n = self.vault.snippets.iter().filter(|s| s.group.trim() == g).count();
-                    let name = if g.is_empty() { "Meine Snippets" } else { g.as_str() };
+                    let name = if g.is_empty() { t!("Meine Snippets", "My snippets") } else { g.as_str() };
                     if ui.selectable_label(p.group.as_deref() == Some(g.as_str()), format!("{name} ({n})")).clicked() {
                         p.group = Some(g.clone());
                     }
                 }
             });
-            ui.checkbox(&mut p.with_targets, "Ziel-Hosts mitnehmen (nach Namen)");
+            ui.checkbox(&mut p.with_targets, t!("Ziel-Hosts mitnehmen (nach Namen)", "Include target hosts (by name)"));
             ui.add_space(8.0);
-            ui.label(RichText::new("Als").strong());
+            ui.label(RichText::new(t!("Als", "As")).strong());
             ui.horizontal(|ui| {
-                ui.radio_value(&mut p.kind, 0, "JSON – lesbar, lässt sich wieder importieren");
+                ui.radio_value(&mut p.kind, 0, t!("JSON – lesbar, lässt sich wieder importieren", "JSON – readable, can be imported again"));
             });
-            ui.radio_value(&mut p.kind, 1, "Markdown – für den Vault, je Snippet Überschrift und Codeblock");
-            ui.radio_value(&mut p.kind, 2, "Verschlüsselt mit Passwort (.rcsnip) – lässt sich wieder importieren");
+            ui.radio_value(&mut p.kind, 1, t!("Markdown – für den Vault, je Snippet Überschrift und Codeblock", "Markdown – for the vault, a heading and code block per snippet"));
+            ui.radio_value(&mut p.kind, 2, t!("Verschlüsselt mit Passwort (.rcsnip) – lässt sich wieder importieren", "Encrypted with password (.rcsnip) – can be imported again"));
             if p.kind == 2 {
                 ui.horizontal(|ui| {
-                    ui.add(egui::TextEdit::singleline(&mut p.password).password(true).hint_text("Passwort").desired_width(200.0));
-                    ui.add(egui::TextEdit::singleline(&mut p.repeat).password(true).hint_text("noch einmal").desired_width(200.0));
+                    ui.add(egui::TextEdit::singleline(&mut p.password).password(true).hint_text(t!("Passwort", "Password")).desired_width(200.0));
+                    ui.add(egui::TextEdit::singleline(&mut p.repeat).password(true).hint_text(t!("noch einmal", "once more")).desired_width(200.0));
                 });
             }
             if !secret.is_empty() {
                 ui.add_space(8.0);
                 let names = secret.iter().take(6).copied().collect::<Vec<_>>().join(", ");
-                let more = if secret.len() > 6 { format!(" und {} weitere", secret.len() - 6) } else { String::new() };
+                let more = if secret.len() > 6 { tf!(" und {} weitere", " and {} more", secret.len() - 6) } else { String::new() };
                 let warn = if p.kind == 2 {
-                    format!("{} Snippets sehen nach Passwort oder Token aus ({names}{more}) – in der verschlüsselten Datei sind sie geschützt.", secret.len())
+                    tf!("{} Snippets sehen nach Passwort oder Token aus ({names}{more}) – in der verschlüsselten Datei sind sie geschützt.", "{} snippets look like a password or token ({names}{more}) – they are protected in the encrypted file.", secret.len())
                 } else {
-                    format!("Achtung: {} Snippets sehen nach Passwort oder Token aus ({names}{more}). In dieser Datei stünden sie lesbar – besser verschlüsselt exportieren.", secret.len())
+                    tf!("Achtung: {} Snippets sehen nach Passwort oder Token aus ({names}{more}). In dieser Datei stünden sie lesbar – besser verschlüsselt exportieren.", "Warning: {} snippets look like a password or token ({names}{more}). In this file they would be readable – better to export encrypted.", secret.len())
                 };
                 ui.label(RichText::new(warn).color(if p.kind == 2 { theme::TEXT_DIM() } else { theme::WARN() }));
             }
             ui.add_space(12.0);
             let pw_ok = p.kind != 2 || (p.password.chars().count() >= 8 && p.password == p.repeat);
             if p.kind == 2 && !pw_ok {
-                ui.label(RichText::new("Passwort: mindestens 8 Zeichen, zweimal gleich").small().color(theme::TEXT_DIM()));
+                ui.label(RichText::new(t!("Passwort: mindestens 8 Zeichen, zweimal gleich", "Password: at least 8 characters, entered twice identically")).small().color(theme::TEXT_DIM()));
             }
             ui.horizontal(|ui| {
-                save = ui.add_enabled(!list.is_empty() && pw_ok, accent_btn(&format!("{} Snippets speichern …", list.len()))).clicked();
-                close = ui.button("Abbrechen").clicked();
+                save = ui.add_enabled(!list.is_empty() && pw_ok, accent_btn(&tf!("{} Snippets speichern …", "Save {} snippets …", list.len()))).clicked();
+                close = ui.button(t!("Abbrechen", "Cancel")).clicked();
             });
         });
         if close {
@@ -196,13 +196,13 @@ impl App {
         let day = crate::exchange::day_of(crate::model::now());
         let (text, ending, what) = match p.kind {
             1 => (Ok(to_markdown(&list, &day)), "md", "Markdown"),
-            2 => (crate::crypto::seal_text(&to_json(&list, &day), &p.password, FORMAT), SEALED, "Snippets, verschlüsselt"),
+            2 => (crate::crypto::seal_text(&to_json(&list, &day), &p.password, FORMAT), SEALED, t!("Snippets, verschlüsselt", "Snippets, encrypted")),
             _ => (Ok(to_json(&list, &day)), "json", "Snippets"),
         };
         let text = match text {
             Ok(t) => t,
             Err(e) => {
-                self.toast(ctx, format!("Nicht gespeichert: {e}"));
+                self.toast(ctx, tf!("Nicht gespeichert: {e}", "Not saved: {e}"));
                 return;
             }
         };
@@ -210,15 +210,15 @@ impl App {
             Some(g) if !g.is_empty() => format!("snippets-{}-{day}", g.to_lowercase().replace(|c: char| !c.is_alphanumeric(), "-")),
             _ => format!("snippets-{day}"),
         };
-        let Some(path) = rfd::FileDialog::new().set_title("Snippets speichern").set_file_name(format!("{base}.{ending}")).add_filter(what, &[ending]).save_file() else {
+        let Some(path) = rfd::FileDialog::new().set_title(t!("Snippets speichern", "Save snippets")).set_file_name(format!("{base}.{ending}")).add_filter(what, &[ending]).save_file() else {
             return;
         };
         match std::fs::write(&path, text) {
             Ok(()) => {
-                self.toast(ctx, format!("{} Snippets gespeichert: {}", list.len(), path.display()));
+                self.toast(ctx, tf!("{} Snippets gespeichert: {}", "{} snippets saved: {}", list.len(), path.display()));
                 self.snippet_export = None;
             }
-            Err(e) => self.toast(ctx, format!("Nicht gespeichert: {e}")),
+            Err(e) => self.toast(ctx, tf!("Nicht gespeichert: {e}", "Not saved: {e}")),
         }
     }
 }

@@ -465,26 +465,26 @@ impl App {
         let mut pasted_nothing = false;
         egui::Modal::new(egui::Id::unique("snippet_import")).show(ctx, |ui| {
             ui.set_width(640.0);
-            ui.heading("Snippets importieren");
+            ui.heading(t!("Snippets importieren", "Import snippets"));
             ui.label(
                 RichText::new(
-                    format!(
+                    tf!(
                         "Lässt sich im bisherigen Programm nichts exportieren, geht es Snippet für Snippet: \
                          „Beim Kopieren sammeln“ einschalten, dort ein Snippet öffnen, den Befehl markieren und \
                          {COPY_KEYS} drücken – jedes Kopierte wird hier ein eigenes Snippet, auch mehrzeilige. \
-                         Export-Dateien (JSON, CSV) und Listen lassen sich ins Feld einfügen."
+                         Export-Dateien (JSON, CSV) und Listen lassen sich ins Feld einfügen.", "If nothing can be exported from your previous program, go snippet by snippet: turn on “Collect on copy”, open a snippet there, select the command and press {COPY_KEYS} – each copied item becomes its own snippet here, including multi-line ones. Export files (JSON, CSV) and lists can be pasted into the field."
                     ),
                 )
                 .color(theme::TEXT_DIM()),
             );
             ui.add_space(8.0);
             ui.horizontal(|ui| {
-                if ui.button("Datei wählen …").clicked() {
+                if ui.button(t!("Datei wählen …", "Choose file …")).clicked() {
                     pick_file = true;
                 }
                 if ui
-                    .button("Aus Zwischenablage einfügen")
-                    .on_hover_text("Fügt den kopierten Text hinzu – eine Export-Liste oder ein einzelnes Snippet")
+                    .button(t!("Aus Zwischenablage einfügen", "Paste from clipboard"))
+                    .on_hover_text(t!("Fügt den kopierten Text hinzu – eine Export-Liste oder ein einzelnes Snippet", "Adds the copied text – an export list or a single snippet"))
                     .clicked()
                 {
                     match clipboard_text() {
@@ -496,13 +496,13 @@ impl App {
                     }
                 }
                 let was = panel.watch;
-                ui.checkbox(&mut panel.watch, "Beim Kopieren sammeln")
-                    .on_hover_text("Alles, was Sie ab jetzt kopieren, wird als Snippet hinzugefügt");
+                ui.checkbox(&mut panel.watch, t!("Beim Kopieren sammeln", "Collect on copy"))
+                    .on_hover_text(t!("Alles, was Sie ab jetzt kopieren, wird als Snippet hinzugefügt", "Everything you copy from now on is added as a snippet"));
                 if panel.watch && !was {
                     // What is already in the clipboard is not taken.
                     panel.last_clip = clipboard_text().unwrap_or_default();
                 }
-                if (!panel.text.is_empty() || !panel.collected.is_empty()) && ui.button("Leeren").clicked() {
+                if (!panel.text.is_empty() || !panel.collected.is_empty()) && ui.button(t!("Leeren", "Clear")).clicked() {
                     panel.text.clear();
                     panel.collected.clear();
                 }
@@ -511,25 +511,25 @@ impl App {
                 ui.add(
                     egui::TextEdit::multiline(&mut panel.text)
                         .font(egui::TextStyle::Monospace)
-                        .hint_text("# Webserver neu starten\nsudo systemctl restart nginx\n\nSpeicherplatz: df -h")
+                        .hint_text(t!("# Webserver neu starten\nsudo systemctl restart nginx\n\nSpeicherplatz: df -h", "# Restart web server\nsudo systemctl restart nginx\n\nDisk space: df -h"))
                         .desired_rows(8)
                         .desired_width(f32::INFINITY),
                 );
             });
             ui.add_space(6.0);
             ui.horizontal(|ui| {
-                ui.label("Kategorie");
+                ui.label(t!("Kategorie", "Category"));
                 ui.add(egui::TextEdit::singleline(&mut panel.group).desired_width(180.0));
-                ui.checkbox(&mut panel.keep_groups, "Kategorien aus der Datei behalten");
+                ui.checkbox(&mut panel.keep_groups, t!("Kategorien aus der Datei behalten", "Keep categories from the file"));
             });
             // A sealed export: the password first, then it reads like any other.
             if panel.sealed.is_some() {
                 ui.add_space(6.0);
-                ui.label(RichText::new("Die Datei ist verschlüsselt.").strong());
+                ui.label(RichText::new(t!("Die Datei ist verschlüsselt.", "The file is encrypted.")).strong());
                 ui.horizontal(|ui| {
-                    let f = ui.add(egui::TextEdit::singleline(&mut panel.password).password(true).hint_text("Passwort").desired_width(220.0));
+                    let f = ui.add(egui::TextEdit::singleline(&mut panel.password).password(true).hint_text(t!("Passwort", "Password")).desired_width(220.0));
                     let enter = f.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-                    if ui.button("Öffnen").clicked() || enter {
+                    if ui.button(t!("Öffnen", "Open")).clicked() || enter {
                         match crate::crypto::open_text(panel.sealed.as_deref().unwrap_or(""), &panel.password, crate::snippet_export::FORMAT) {
                             Ok(plain) => {
                                 panel.text = plain;
@@ -551,25 +551,25 @@ impl App {
             let (new, same, changed) = (count(Standing::New), count(Standing::Same), count(Standing::Changed));
             ui.label(
                 RichText::new(if found.is_empty() {
-                    "Noch nichts erkannt.".to_string()
+                    t!("Noch nichts erkannt.", "Nothing recognized yet.").to_string()
                 } else {
-                    let mut parts = vec![format!("{new} neu")];
+                    let mut parts = vec![tf!("{new} neu", "{new} new")];
                     if same > 0 {
-                        parts.push(format!("{same} gibt es schon (werden übersprungen)"));
+                        parts.push(tf!("{same} gibt es schon (werden übersprungen)", "{same} already exist (will be skipped)"));
                     }
                     if changed > 0 {
-                        parts.push(format!("{changed} geändert"));
+                        parts.push(tf!("{changed} geändert", "{changed} changed"));
                     }
                     format!("{} Snippets erkannt: {}.", found.len(), parts.join(" · "))
                 })
                 .strong(),
             );
             if changed > 0 {
-                ui.label(RichText::new("Geänderte – gleicher Name in derselben Kategorie, anderer Befehl:").small().color(theme::TEXT_DIM()));
+                ui.label(RichText::new(t!("Geänderte – gleicher Name in derselben Kategorie, anderer Befehl:", "Changed – same name in the same category, different command:")).small().color(theme::TEXT_DIM()));
                 ui.horizontal(|ui| {
-                    ui.radio_value(&mut panel.on_change, OnChange::Skip, "überspringen");
+                    ui.radio_value(&mut panel.on_change, OnChange::Skip, t!("überspringen", "skip"));
                     ui.radio_value(&mut panel.on_change, OnChange::Replace, "ersetzen");
-                    ui.radio_value(&mut panel.on_change, OnChange::Copy, "als Kopie dazu");
+                    ui.radio_value(&mut panel.on_change, OnChange::Copy, t!("als Kopie dazu", "add as copy"));
                 });
             }
             if !found.is_empty() {
@@ -578,8 +578,8 @@ impl App {
                         ui.horizontal(|ui| {
                             let (mark, col) = match standing {
                                 Standing::New => ("neu", theme::ACCENT()),
-                                Standing::Same => ("schon da", theme::TEXT_DIM()),
-                                Standing::Changed => ("geändert", theme::WARN()),
+                                Standing::Same => (t!("schon da", "already there"), theme::TEXT_DIM()),
+                                Standing::Changed => (t!("geändert", "changed"), theme::WARN()),
                             };
                             ui.label(RichText::new(mark).small().color(col));
                             ui.label(RichText::new(&p.name).strong());
@@ -599,16 +599,16 @@ impl App {
             ui.add_space(10.0);
             let takes = new + if panel.on_change == OnChange::Skip { 0 } else { changed };
             ui.horizontal(|ui| {
-                take = ui.add_enabled(takes > 0, accent_btn("Übernehmen")).clicked();
-                close = ui.button("Abbrechen").clicked();
+                take = ui.add_enabled(takes > 0, accent_btn(t!("Übernehmen", "Import"))).clicked();
+                close = ui.button(t!("Abbrechen", "Cancel")).clicked();
             });
         });
         if pasted_nothing {
-            self.toast(ctx, "In der Zwischenablage steht kein Text");
+            self.toast(ctx, t!("In der Zwischenablage steht kein Text", "There is no text on the clipboard"));
         }
         if pick_file {
             if let Some(path) = rfd::FileDialog::new()
-                .set_title("Snippets-Datei öffnen")
+                .set_title(t!("Snippets-Datei öffnen", "Open snippets file"))
                 .add_filter("Snippets", &["json", crate::snippet_export::SEALED, "csv", "tsv", "txt", "sh", "md"])
                 .add_filter("Alle Dateien", &["*"])
                 .pick_file()
@@ -625,7 +625,7 @@ impl App {
                             }
                         }
                     }
-                    Err(e) => self.toast(ctx, format!("Datei konnte nicht gelesen werden: {e}")),
+                    Err(e) => self.toast(ctx, tf!("Datei konnte nicht gelesen werden: {e}", "File could not be read: {e}")),
                 }
             }
         }
@@ -674,7 +674,7 @@ impl App {
                 self.snippet_filter = None;
             }
             self.dirty = true;
-            let msg = if replaced > 0 { format!("{added} Snippets übernommen, {replaced} ersetzt") } else { format!("{added} Snippets übernommen") };
+            let msg = if replaced > 0 { tf!("{added} Snippets übernommen, {replaced} ersetzt", "{added} snippets imported, {replaced} replaced") } else { tf!("{added} Snippets übernommen", "{added} snippets imported") };
             self.toast(ctx, msg);
         } else if close {
             self.snippet_import = None;

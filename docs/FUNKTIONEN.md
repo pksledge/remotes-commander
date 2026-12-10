@@ -1,6 +1,6 @@
 # Remotes! Commander 2 – Funktionen
 
-Diese Beschreibung gibt den Stand des Quelltexts wieder (Desktop-App 2.2.16,
+Diese Beschreibung gibt den Stand des Quelltexts wieder (Desktop-App 2.2.17,
 Sync-Server 1.5.2). Sie beschreibt, was der Code tut – nicht, was geplant ist.
 
 ## Inhalt
@@ -57,7 +57,9 @@ Es gibt zwei Anwendungen, die dieselben Daten verwenden:
 Dazu kommt ein kleiner, selbst betriebener **Sync-Server** (Ordner `server/`), über den
 die Geräte ihre Daten verschlüsselt abgleichen.
 
-Die Oberfläche ist deutsch.
+Die Oberfläche der Desktop-App gibt es auf Deutsch und Englisch (seit 2.2.17). Sie folgt
+der Systemsprache; unter Optionen → Darstellung → „Sprache · Language“ lässt sie sich je
+Gerät fest einstellen. Die App für iPhone und iPad ist deutsch.
 
 ![Hostliste (macOS)](bilder/macos-hosts.png)
 

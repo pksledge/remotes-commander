@@ -28,14 +28,14 @@ pub enum HostFilter {
 impl HostFilter {
     fn title(&self) -> String {
         match self {
-            HostFilter::All => "Alle Hosts".into(),
-            HostFilter::Favorites => "Favoriten".into(),
-            HostFilter::Recent => "Zuletzt verbunden".into(),
+            HostFilter::All => t!("Alle Hosts", "All hosts").into(),
+            HostFilter::Favorites => t!("Favoriten", "Favorites").into(),
+            HostFilter::Recent => t!("Zuletzt verbunden", "Recently connected").into(),
             HostFilter::Group(g) => g.clone(),
-            HostFilter::NoGroup => "Ohne Gruppe".into(),
+            HostFilter::NoGroup => t!("Ohne Gruppe", "No group").into(),
             HostFilter::Proto(p) => p.name().to_string(),
             HostFilter::Tag(t) => format!("#{t}"),
-            HostFilter::Duplicates(_) => "Mehrfach eingetragen".into(),
+            HostFilter::Duplicates(_) => t!("Mehrfach eingetragen", "Entered multiple times").into(),
         }
     }
 
@@ -95,7 +95,7 @@ fn target_of(h: &Host, p: Protocol) -> String {
         Protocol::RustDesk => h.rustdesk_target(),
         // The link itself is not shown: it can carry the session's token.
         Protocol::TeamViewer => match (h.teamviewer_id.trim(), model::teamviewer_link(&h.teamviewer_link)) {
-            ("", Some(_)) => "Sitzungslink".to_string(),
+            ("", Some(_)) => t!("Sitzungslink", "Session link").to_string(),
             (id, _) => id.to_string(),
         },
         Protocol::PowerShell => format!("{}{}", if h.windows_login().is_empty() { String::new() } else { format!("{}@", h.windows_login()) }, addr),
@@ -165,7 +165,7 @@ impl App {
                 self.selected = Some(id);
                 match self.vault.host(id).and_then(|h| h.protocols().first().copied()) {
                     Some(p) => self.open_protocol(ctx, id, p, false),
-                    None => self.toast(ctx, "Für diesen Host ist noch keine Verbindung eingerichtet"),
+                    None => self.toast(ctx, t!("Für diesen Host ist noch keine Verbindung eingerichtet", "No connection has been set up for this host yet")),
                 }
             }
             Act::Files(id, p) => match p {
@@ -206,7 +206,7 @@ impl App {
             }
             Act::InstallKey(id, public) => {
                 if self.demo {
-                    self.toast(ctx, "In der Vorschau nicht verfügbar");
+                    self.toast(ctx, t!("In der Vorschau nicht verfügbar", "Not available in demo mode"));
                 } else {
                     self.install_key_on(ctx, id, &public);
                 }
@@ -238,8 +238,8 @@ impl App {
             let what = match model::Protocol::from_key(&pane.kind) {
                 Some(model::Protocol::Web) => match pane.web_page(h) {
                     model::WebPage::Found(i) => h.web[i].display_name(),
-                    model::WebPage::Gone => "Webseite fehlt".into(),
-                    model::WebPage::Unclear => "Webseite nicht eindeutig".into(),
+                    model::WebPage::Gone => t!("Webseite fehlt", "Web page missing").into(),
+                    model::WebPage::Unclear => t!("Webseite nicht eindeutig", "Web page unclear").into(),
                 },
                 Some(p) => p.name().to_string(),
                 None => "–".into(),
@@ -262,7 +262,7 @@ impl App {
                             pick = Some(f);
                         }
                     };
-                    kit::eyebrow(ui, "ansicht");
+                    kit::eyebrow(ui, t!("ansicht", "view"));
                     ui.add_space(4.0);
                     row(ui, HostFilter::All, None);
                     row(ui, HostFilter::Favorites, None);
@@ -284,27 +284,27 @@ impl App {
                         for (id, name, sides) in &workspaces {
                             // As on the iPad: a mark of its own, not taken for a group of hosts.
                             let r = kit::workspace_row(ui, name, sides)
-                                .on_hover_text(format!("Öffnet 2 Verbindungen nebeneinander: {sides}\nRechtsklick: bearbeiten"));
+                                .on_hover_text(tf!("Öffnet 2 Verbindungen nebeneinander: {sides}\nRechtsklick: bearbeiten", "Opens 2 connections side by side: {sides}\nRight-click: edit"));
                             if r.clicked() {
                                 ws_open = Some(*id);
                             }
                             r.context_menu(|ui| {
-                                if ui.button("Öffnen").clicked() {
+                                if ui.button(t!("Öffnen", "Open")).clicked() {
                                     ws_open = Some(*id);
                                     ui.close();
                                 }
-                                if ui.button("Bearbeiten …").clicked() {
+                                if ui.button(t!("Bearbeiten …", "Edit …")).clicked() {
                                     ws_edit = Some(*id);
                                     ui.close();
                                 }
                             });
                         }
-                        if ui.add(egui::Button::new(RichText::new("+ Arbeitsbereich").size(12.5).color(theme::ACCENT())).frame(false)).clicked() {
+                        if ui.add(egui::Button::new(RichText::new(t!("+ Arbeitsbereich", "+ Workspace")).size(12.5).color(theme::ACCENT())).frame(false)).clicked() {
                             ws_new = true;
                         }
                         });
                     ui.add_space(14.0);
-                    kit::eyebrow(ui, "gruppen");
+                    kit::eyebrow(ui, t!("gruppen", "groups"));
                     ui.add_space(4.0);
                     for g in &groups {
                         row(ui, HostFilter::Group(g.clone()), None);
@@ -313,10 +313,10 @@ impl App {
                         row(ui, HostFilter::NoGroup, None);
                     }
                     if groups.is_empty() {
-                        ui.label(RichText::new("Noch keine Gruppen – im Host eintragen").small().color(theme::TEXT_DIM()));
+                        ui.label(RichText::new(t!("Noch keine Gruppen – im Host eintragen", "No groups yet – enter one in the host")).small().color(theme::TEXT_DIM()));
                     }
                     ui.add_space(14.0);
-                    kit::eyebrow(ui, "verbindungsart");
+                    kit::eyebrow(ui, t!("verbindungsart", "connection type"));
                     ui.add_space(4.0);
                     for p in Protocol::ALL {
                         if hosts.iter().any(|h| h.has(p)) {
@@ -359,18 +359,18 @@ impl App {
             let n = self.vault.hosts.iter().filter(|h| self.filter.keeps(h) && model::host_matches(h, &self.search)).count();
             ui.label(RichText::new(n.to_string()).size(13.0).color(theme::TEXT_DIM()));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if accent_button(ui, "+  Neuer Host").on_hover_text(crate::kit::shortcut("N")).clicked() {
+                if accent_button(ui, t!("+  Neuer Host", "+  New host")).on_hover_text(crate::kit::shortcut("N")).clicked() {
                     *act = Some(Act::New);
                 }
                 // A second, plain way to a workspace: the link in the side bar was hardly seen.
-                if accent_button(ui, "+  Arbeitsbereich").on_hover_text("Zwei Verbindungen nebeneinander unter einem Namen").clicked() {
+                if accent_button(ui, t!("+  Arbeitsbereich", "+  Workspace")).on_hover_text(t!("Zwei Verbindungen nebeneinander unter einem Namen", "Two connections side by side under one name")).clicked() {
                     self.ws_edit = Some(model::Workspace::default());
                 }
                 self.host_sort_menu(ui);
                 let checking = self.check_all.is_some();
                 if ui
-                    .add(egui::Button::new("Alle prüfen").fill(if checking { theme::ACCENT_DARK() } else { theme::SURFACE_HI() }))
-                    .on_hover_text("Prüft alle hier gezeigten Hosts auf einmal: Adresse, Ports, SSH-Anmeldung, Webseiten. Es wird nichts verändert.")
+                    .add(egui::Button::new(t!("Alle prüfen", "Check all")).fill(if checking { theme::ACCENT_DARK() } else { theme::SURFACE_HI() }))
+                    .on_hover_text(t!("Prüft alle hier gezeigten Hosts auf einmal: Adresse, Ports, SSH-Anmeldung, Webseiten. Es wird nichts verändert.", "Checks all hosts shown here at once: address, ports, SSH login, web pages. Nothing is changed."))
                     .clicked()
                 {
                     if checking {
@@ -382,13 +382,13 @@ impl App {
                 let details = !self.vault.details_hidden;
                 if ui
                     .add(egui::Button::new("Details").fill(if details { theme::ACCENT_DARK() } else { theme::SURFACE_HI() }))
-                    .on_hover_text("Den Bereich rechts mit allem zum gewählten Host ein- oder ausblenden")
+                    .on_hover_text(t!("Den Bereich rechts mit allem zum gewählten Host ein- oder ausblenden", "Show or hide the pane on the right with everything about the selected host"))
                     .clicked()
                 {
                     self.vault.details_hidden = details;
                     self.dirty = true;
                 }
-                for (key, label, tip) in [("kacheln", "Kacheln", "Hosts als Kacheln"), ("", "Liste", "Hosts als Liste")] {
+                for (key, label, tip) in [("kacheln", t!("Kacheln", "Tiles"), t!("Hosts als Kacheln", "Hosts as tiles")), ("", t!("Liste", "List"), t!("Hosts als Liste", "Hosts as list"))] {
                     let on = (key == "kacheln") == tiles;
                     if ui.add(egui::Button::new(label).fill(if on { theme::ACCENT_DARK() } else { theme::SURFACE_HI() })).on_hover_text(tip).clicked() && !on {
                         self.vault.host_layout = key.to_string();
@@ -406,7 +406,7 @@ impl App {
             let w = ui.available_width() - if can_quick { 190.0 } else { 0.0 };
             let r = ui.add(
                 egui::TextEdit::singleline(&mut self.search)
-                    .hint_text("Suchen: Name, Adresse, Gruppe, Tag, Notiz …   oder   benutzer@adresse für eine Schnellverbindung")
+                    .hint_text(t!("Suchen: Name, Adresse, Gruppe, Tag, Notiz …   oder   benutzer@adresse für eine Schnellverbindung", "Search: name, address, group, tag, note …   or   user@address for a quick connect"))
                     .desired_width(w)
                     .margin(Margin::symmetric(10, 7)),
             );
@@ -415,7 +415,7 @@ impl App {
                 r.request_focus();
             }
             let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-            if can_quick && (accent_button(ui, "Per SSH verbinden").clicked() || enter) {
+            if can_quick && (accent_button(ui, t!("Per SSH verbinden", "Connect via SSH")).clicked() || enter) {
                 self.quick = self.search.clone();
                 self.search.clear();
                 self.quick_connect(&ctx);
@@ -428,13 +428,13 @@ impl App {
             return;
         }
         if self.vault.hosts.is_empty() {
-            empty_state(ui, "Noch keine Hosts", "Mit „Neuer Host“ einen Rechner anlegen und eintragen, wie er zu erreichen ist: SSH, Remotedesktop, VNC, RustDesk, TeamViewer oder seine Weboberfläche.");
+            empty_state(ui, t!("Noch keine Hosts", "No hosts yet"), t!("Mit „Neuer Host“ einen Rechner anlegen und eintragen, wie er zu erreichen ist: SSH, Remotedesktop, VNC, RustDesk, TeamViewer oder seine Weboberfläche.", "Use “New host” to create a computer and enter how to reach it: SSH, Remote Desktop, VNC, RustDesk, TeamViewer or its web interface."));
             return;
         }
         let mut shown: Vec<Host> =
             self.vault.hosts.iter().filter(|h| self.filter.keeps(h) && model::host_matches(h, &self.search)).cloned().collect();
         if shown.is_empty() {
-            empty_state(ui, "Keine Treffer", if can_quick { "Enter verbindet per SSH mit der eingegebenen Adresse." } else { "Anderen Suchbegriff oder eine andere Ansicht links wählen." });
+            empty_state(ui, t!("Keine Treffer", "No results"), if can_quick { t!("Enter verbindet per SSH mit der eingegebenen Adresse.", "Enter connects over SSH to the address you typed.") } else { t!("Anderen Suchbegriff oder eine andere Ansicht links wählen.", "Choose a different search term or another view on the left.") });
             return;
         }
         if self.filter == HostFilter::Recent {
@@ -461,7 +461,7 @@ impl App {
             let single = names.len() == 1 && names[0].is_empty();
             for g in names {
                 let hs: Vec<Host> = shown.iter().filter(|h| h.group.trim() == g).cloned().collect();
-                let title = if single { String::new() } else if g.is_empty() { "ohne gruppe".to_string() } else { g };
+                let title = if single { String::new() } else if g.is_empty() { t!("ohne gruppe", "no group").to_string() } else { g };
                 blocks.push((title, hs));
             }
         } else if matches!(self.filter, HostFilter::Duplicates(_)) {
@@ -508,7 +508,7 @@ impl App {
     fn start_check_all(&mut self, ctx: &egui::Context) {
         let hosts: Vec<Host> = self.vault.hosts.iter().filter(|h| self.filter.keeps(h) && model::host_matches(h, &self.search)).cloned().collect();
         if hosts.is_empty() {
-            self.toast(ctx, "Hier ist kein Host zu prüfen");
+            self.toast(ctx, t!("Hier ist kein Host zu prüfen", "There is no host to check here"));
             return;
         }
         let c = ctx.clone();
@@ -546,21 +546,21 @@ impl App {
         });
         let (mut again, mut close) = (false, false);
         ui.horizontal(|ui| {
-            kit::eyebrow(ui, "verbindungsprüfung");
+            kit::eyebrow(ui, t!("verbindungsprüfung", "connection check"));
             if !done {
                 ui.spinner();
             }
             ui.label(RichText::new(counts.text()).size(12.5).color(theme::TEXT_DIM()));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if ui.button("Schließen").on_hover_text("Zurück zur Liste der Hosts").clicked() {
+                if ui.button(t!("Schließen", "Close")).on_hover_text(t!("Zurück zur Liste der Hosts", "Back to the host list")).clicked() {
                     close = true;
                 }
-                if ui.add_enabled(done, egui::Button::new("Erneut prüfen")).clicked() {
+                if ui.add_enabled(done, egui::Button::new(t!("Erneut prüfen", "Check again"))).clicked() {
                     again = true;
                 }
                 if ui
-                    .add(egui::Button::new("Nur Auffälliges").fill(if problems_only { theme::ACCENT_DARK() } else { theme::SURFACE_HI() }))
-                    .on_hover_text("Nur die Hosts zeigen, bei denen etwas nicht in Ordnung ist oder einen Hinweis hat")
+                    .add(egui::Button::new(t!("Nur Auffälliges", "Problems only")).fill(if problems_only { theme::ACCENT_DARK() } else { theme::SURFACE_HI() }))
+                    .on_hover_text(t!("Nur die Hosts zeigen, bei denen etwas nicht in Ordnung ist oder einen Hinweis hat", "Show only hosts that have a problem or a note"))
                     .clicked()
                 {
                     problems_only = !problems_only;
@@ -587,7 +587,7 @@ impl App {
                     p.rect_filled(r, 8.0, theme::SURFACE());
                 }
                 let (col, text) = if !report.done {
-                    (theme::TEXT_DIM(), if report.lines.is_empty() { "wartet …".to_string() } else { "prüft …".to_string() })
+                    (theme::TEXT_DIM(), if report.lines.is_empty() { t!("wartet …", "waiting …").to_string() } else { t!("prüft …", "checking …").to_string() })
                 } else {
                     let col = match v.mark {
                         Mark::Ok => theme::ONLINE(),
@@ -614,7 +614,7 @@ impl App {
                 p.text(Pos2::new(text_x, r.center().y + 9.0), Align2::LEFT_CENTER, sub, FontId::monospace(11.0), theme::TEXT_DIM());
                 let rest_col = if report.done && v.mark == Mark::Fail { theme::DANGER() } else if report.done && v.mark == Mark::Ok { theme::TEXT() } else { theme::TEXT_DIM() };
                 p.text(Pos2::new(rest_x, r.center().y), Align2::LEFT_CENTER, rest, FontId::proportional(12.5), rest_col);
-                if resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text("Zeigt, was im Einzelnen geprüft wurde").clicked() {
+                if resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(t!("Zeigt, was im Einzelnen geprüft wurde", "Shows what was checked in detail")).clicked() {
                     open = if is_open { None } else { Some(h.id) };
                     select = Some((h.id, shared.clone()));
                 }
@@ -627,7 +627,7 @@ impl App {
                                 check_line(ui, l);
                             }
                             if !report.done {
-                                ui.label(RichText::new("prüft …").size(12.0).color(theme::TEXT_DIM()));
+                                ui.label(RichText::new(t!("prüft …", "checking …")).size(12.0).color(theme::TEXT_DIM()));
                             }
                         });
                     });
@@ -636,7 +636,7 @@ impl App {
             }
             if shown == 0 {
                 ui.add_space(24.0);
-                let text = if rows.is_empty() { "Kein geprüfter Host passt zur Suche." } else { "Nichts Auffälliges: alle geprüften Hosts sind in Ordnung." };
+                let text = if rows.is_empty() { t!("Kein geprüfter Host passt zur Suche.", "No checked host matches the search.") } else { t!("Nichts Auffälliges: alle geprüften Hosts sind in Ordnung.", "Nothing unusual: all checked hosts are fine.") };
                 ui.vertical_centered(|ui| ui.label(RichText::new(text).size(13.0).color(theme::TEXT_DIM())));
             }
             ui.add_space(16.0);
@@ -659,11 +659,11 @@ impl App {
 
     pub(crate) fn host_sort_menu(&mut self, ui: &mut egui::Ui) {
         let key = if self.vault.list_sort.is_empty() { model::DEFAULT_SORT } else { self.vault.list_sort.as_str() };
-        let current = model::SORT_ITEMS.iter().find(|s| s.0 == key).map(|s| s.1).unwrap_or("Neueste zuerst");
-        let b = ui.add(egui::Button::new(format!("⇅ {current}")).fill(theme::SURFACE_HI())).on_hover_text("Reihenfolge");
+        let current = model::SORT_ITEMS.iter().find(|s| s.0 == key).map(|s| crate::i18n::tr(s.1)).unwrap_or(t!("Neueste zuerst", "Newest first"));
+        let b = ui.add(egui::Button::new(format!("⇅ {current}")).fill(theme::SURFACE_HI())).on_hover_text(t!("Reihenfolge", "Sort order"));
         egui::Popup::menu(&b).show(|ui| {
             for (key, label, _, _) in model::SORT_ITEMS.iter() {
-                if ui.selectable_label(current == *label, *label).clicked() {
+                if ui.selectable_label(current == crate::i18n::tr(label), crate::i18n::tr(label)).clicked() {
                     self.vault.list_sort = key.to_string();
                     self.dirty = true;
                     ui.close();
@@ -786,7 +786,7 @@ impl App {
             *act = probe;
         }
         if h.protocols().is_empty() {
-            ui.painter().text(Pos2::new(r.left() + 12.0, r.top() + 83.0), Align2::LEFT_CENTER, "keine Verbindung eingerichtet", FontId::proportional(11.5), theme::TEXT_DIM());
+            ui.painter().text(Pos2::new(r.left() + 12.0, r.top() + 83.0), Align2::LEFT_CENTER, t!("keine Verbindung eingerichtet", "no connection set up"), FontId::proportional(11.5), theme::TEXT_DIM());
         }
         let star_r = Rect::from_center_size(Pos2::new(r.right() - 20.0, r.top() + 22.0), Vec2::splat(22.0));
         if kit::star(ui, star_r, ui.scope_id().with(("star", h.id)), h.favorite) {
@@ -830,7 +830,7 @@ impl App {
                     continue;
                 }
                 ui.horizontal(|ui| {
-                    if ui.button(format!("{} im Tab", p.short())).clicked() {
+                    if ui.button(tf!("{} im Tab", "{} in tab", p.short())).clicked() {
                         *act = Some(Act::Open(h.id, p, false));
                         ui.close();
                     }
@@ -843,43 +843,43 @@ impl App {
             if !h.protocols().is_empty() {
                 ui.separator();
             }
-            if h.ssh && ui.button("Dateien (SFTP)").clicked() {
+            if h.ssh && ui.button(t!("Dateien (SFTP)", "Files (SFTP)")).clicked() {
                 *act = Some(Act::Files(h.id, Protocol::Ssh));
                 ui.close();
             }
             if h.rustdesk {
-                if ui.button("RustDesk: Dateien übertragen").clicked() {
+                if ui.button(t!("RustDesk: Dateien übertragen", "RustDesk: transfer files")).clicked() {
                     *act = Some(Act::Files(h.id, Protocol::RustDesk));
                     ui.close();
                 }
-                if ui.button("RustDesk: Erreichbarkeit prüfen").clicked() {
+                if ui.button(t!("RustDesk: Erreichbarkeit prüfen", "RustDesk: check reachability")).clicked() {
                     *act = Some(Act::CheckRustDesk(h.id));
                     ui.close();
                 }
             }
-            if h.teamviewer && ui.button("TeamViewer: Dateien übertragen").clicked() {
+            if h.teamviewer && ui.button(t!("TeamViewer: Dateien übertragen", "TeamViewer: transfer files")).clicked() {
                 *act = Some(Act::Files(h.id, Protocol::TeamViewer));
                 ui.close();
             }
-            if h.teamviewer && ui.button("TeamViewer: Web-Client (Notweg)").clicked() {
+            if h.teamviewer && ui.button(t!("TeamViewer: Web-Client (Notweg)", "TeamViewer: Web client (fallback)")).clicked() {
                 *act = Some(Act::TeamViewerWeb(h.id));
                 ui.close();
             }
-            if h.teamviewer && model::teamviewer_link(&h.teamviewer_link).is_some() && ui.button("TeamViewer: Sitzungslink öffnen").clicked() {
+            if h.teamviewer && model::teamviewer_link(&h.teamviewer_link).is_some() && ui.button(t!("TeamViewer: Sitzungslink öffnen", "TeamViewer: open session link")).clicked() {
                 *act = Some(Act::TeamViewerLink(h.id));
                 ui.close();
             }
-            if !h.mac.trim().is_empty() && ui.button("Aufwecken (Wake-on-LAN)").clicked() {
+            if !h.mac.trim().is_empty() && ui.button(t!("Aufwecken (Wake-on-LAN)", "Wake (Wake-on-LAN)")).clicked() {
                 *act = Some(Act::Wake(h.id));
                 ui.close();
             }
             if h.ssh {
-                ui.menu_button("Schlüssel auf dem Server eintragen", |ui| {
+                ui.menu_button(t!("Schlüssel auf dem Server eintragen", "Add key to the server"), |ui| {
                     if keys.is_empty() {
-                        ui.label(RichText::new("Keine Schlüssel im Schlüsselbund").color(theme::TEXT_DIM()));
+                        ui.label(RichText::new(t!("Keine Schlüssel im Schlüsselbund", "No keys in the keychain")).color(theme::TEXT_DIM()));
                     }
                     for (name, public) in keys {
-                        if ui.button(name).on_hover_text("Nur eintragen, wenn er fehlt").clicked() {
+                        if ui.button(name).on_hover_text(t!("Nur eintragen, wenn er fehlt", "Only add if missing")).clicked() {
                             *act = Some(Act::InstallKey(h.id, public.clone()));
                             ui.close();
                         }
@@ -887,19 +887,19 @@ impl App {
                 });
             }
             ui.separator();
-            if ui.button(if h.favorite { "Aus den Favoriten nehmen" } else { "Zu den Favoriten" }).clicked() {
+            if ui.button(if h.favorite { t!("Aus den Favoriten nehmen", "Remove from favorites") } else { t!("Zu den Favoriten", "Add to favorites") }).clicked() {
                 *act = Some(Act::Favorite(h.id));
                 ui.close();
             }
-            if ui.button("Bearbeiten").clicked() {
+            if ui.button(t!("Bearbeiten", "Edit")).clicked() {
                 *act = Some(Act::Edit(h.id));
                 ui.close();
             }
-            if ui.button("Duplizieren").clicked() {
+            if ui.button(t!("Duplizieren", "Duplicate")).clicked() {
                 *act = Some(Act::Duplicate(h.id));
                 ui.close();
             }
-            if ui.button(RichText::new("Löschen").color(theme::DANGER())).clicked() {
+            if ui.button(RichText::new(t!("Löschen", "Delete")).color(theme::DANGER())).clicked() {
                 *act = Some(Act::Delete(h.id));
                 ui.close();
             }
@@ -926,14 +926,14 @@ impl App {
                         ui.label(RichText::new(h.display_name()).size(17.0).strong());
                         ui.label(RichText::new(where_line(h)).monospace().size(12.0).color(theme::TEXT_DIM()));
                         let (t, c) = match online {
-                            Some(true) => ("● erreichbar", theme::ONLINE()),
-                            Some(false) => ("● antwortet nicht", theme::DANGER()),
-                            None => ("○ nicht geprüft", theme::TEXT_DIM()),
+                            Some(true) => (t!("● erreichbar", "● reachable"), theme::ONLINE()),
+                            Some(false) => (t!("● antwortet nicht", "● not responding"), theme::DANGER()),
+                            None => (t!("○ nicht geprüft", "○ not checked"), theme::TEXT_DIM()),
                         };
                         ui.label(RichText::new(t).size(11.5).color(c));
                     });
                     ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
-                        let b = kit::icon_button(ui, "Bereich schließen", |p, c, col| {
+                        let b = kit::icon_button(ui, t!("Bereich schließen", "Close pane"), |p, c, col| {
                             let s = Stroke::new(1.4, col);
                             p.line_segment([c + Vec2::new(-4.0, -4.0), c + Vec2::new(4.0, 4.0)], s);
                             p.line_segment([c + Vec2::new(-4.0, 4.0), c + Vec2::new(4.0, -4.0)], s);
@@ -945,13 +945,13 @@ impl App {
                 });
                 ui.add_space(10.0);
                 ui.horizontal(|ui| {
-                    if accent_button(ui, "Bearbeiten").clicked() {
+                    if accent_button(ui, t!("Bearbeiten", "Edit")).clicked() {
                         *act = Some(Act::Edit(h.id));
                     }
-                    if ui.button("Duplizieren").clicked() {
+                    if ui.button(t!("Duplizieren", "Duplicate")).clicked() {
                         *act = Some(Act::Duplicate(h.id));
                     }
-                    if ui.button(RichText::new("Löschen").color(theme::DANGER())).clicked() {
+                    if ui.button(RichText::new(t!("Löschen", "Delete")).color(theme::DANGER())).clicked() {
                         *act = Some(Act::Delete(h.id));
                     }
                 });
@@ -960,26 +960,26 @@ impl App {
                 // one scrolled down – its heading and first ways out of sight (seen on Windows,
                 // where the panel is lower).
                 egui::ScrollArea::vertical().id_salt(("host_detail", h.id)).auto_shrink([false, false]).show(ui, |ui| {
-                    kit::eyebrow(ui, "verbindungen");
+                    kit::eyebrow(ui, t!("verbindungen", "connections"));
                     ui.add_space(4.0);
                     if h.protocols().is_empty() {
-                        ui.label(RichText::new("Noch keine eingerichtet – unter „Bearbeiten“ einschalten.").color(theme::TEXT_DIM()));
+                        ui.label(RichText::new(t!("Noch keine eingerichtet – unter „Bearbeiten“ einschalten.", "None set up yet – turn them on under “Edit”.")).color(theme::TEXT_DIM()));
                     }
                     for p in h.protocols() {
                         if p == Protocol::Web {
                             for (n, w) in h.web.iter().enumerate() {
-                                let signin = if w.fill && (!w.username.is_empty() || !w.password.is_empty()) { "Anmeldung wird ausgefüllt" } else { "ohne Anmeldung" };
-                                if let Some(alt) = connection_row(ui, (h.id, p as u8, n), p, &w.display_name(), &format!("{}  ·  {signin}", w.origin()), "Im Browser") {
+                                let signin = if w.fill && (!w.username.is_empty() || !w.password.is_empty()) { t!("Anmeldung wird ausgefüllt", "Login is filled in") } else { t!("ohne Anmeldung", "no login") };
+                                if let Some(alt) = connection_row(ui, (h.id, p as u8, n), p, &w.display_name(), &format!("{}  ·  {signin}", w.origin()), t!("Im Browser", "In browser")) {
                                     *act = Some(Act::OpenWeb(h.id, n, alt));
                                 }
                             }
                             continue;
                         }
                         let alt_label = match p {
-                            Protocol::Rdp => "Vollbild",
+                            Protocol::Rdp => t!("Vollbild", "Full screen"),
                             Protocol::Vnc => "UltraVNC",
-                            Protocol::Smb => "Öffnen",
-                            _ => "Fenster",
+                            Protocol::Smb => t!("Öffnen", "Open"),
+                            _ => t!("Fenster", "Window"),
                         };
                         if let Some(alt) = connection_row(ui, (h.id, p as u8, 0), p, p.name(), &target_of(h, p), alt_label) {
                             *act = Some(Act::Open(h.id, p, alt));
@@ -987,24 +987,24 @@ impl App {
                     }
                     let mut extras: Vec<(&str, Act)> = Vec::new();
                     if !h.address.trim().is_empty() || !h.web.is_empty() {
-                        extras.push(("Verbindung prüfen", Act::Check(h.id)));
+                        extras.push((t!("Verbindung prüfen", "Check connection"), Act::Check(h.id)));
                     }
                     if h.ssh {
-                        extras.push(("Dateien (SFTP)", Act::Files(h.id, Protocol::Ssh)));
+                        extras.push((t!("Dateien (SFTP)", "Files (SFTP)"), Act::Files(h.id, Protocol::Ssh)));
                     }
                     if h.rustdesk {
                         extras.push(("RustDesk-Dateien", Act::Files(h.id, Protocol::RustDesk)));
-                        extras.push(("RustDesk prüfen", Act::CheckRustDesk(h.id)));
+                        extras.push((t!("RustDesk prüfen", "Check RustDesk"), Act::CheckRustDesk(h.id)));
                     }
                     if h.teamviewer {
                         extras.push(("TeamViewer-Dateien", Act::Files(h.id, Protocol::TeamViewer)));
                         extras.push(("TeamViewer Web", Act::TeamViewerWeb(h.id)));
                         if model::teamviewer_link(&h.teamviewer_link).is_some() {
-                            extras.push(("TeamViewer-Sitzungslink", Act::TeamViewerLink(h.id)));
+                            extras.push((t!("TeamViewer-Sitzungslink", "TeamViewer session link"), Act::TeamViewerLink(h.id)));
                         }
                     }
                     if !h.mac.trim().is_empty() {
-                        extras.push(("Aufwecken", Act::Wake(h.id)));
+                        extras.push((t!("Aufwecken", "Wake"), Act::Wake(h.id)));
                     }
                     if !extras.is_empty() {
                         ui.add_space(8.0);
@@ -1019,7 +1019,7 @@ impl App {
                     let report = self.check.as_ref().map(|c| c.lock().unwrap().clone()).filter(|r| r.host_id == h.id);
                     if let Some(r) = report {
                         ui.add_space(16.0);
-                        kit::eyebrow(ui, "verbindungscheck");
+                        kit::eyebrow(ui, t!("verbindungscheck", "connection check"));
                         ui.add_space(4.0);
                         for l in &r.lines {
                             check_line(ui, l);
@@ -1027,12 +1027,12 @@ impl App {
                         if !r.done {
                             ui.horizontal(|ui| {
                                 ui.spinner();
-                                ui.label(RichText::new("prüft …").size(12.0).color(theme::TEXT_DIM()));
+                                ui.label(RichText::new(t!("prüft …", "checking …")).size(12.0).color(theme::TEXT_DIM()));
                             });
                         }
                     }
                     ui.add_space(16.0);
-                    kit::eyebrow(ui, "angaben");
+                    kit::eyebrow(ui, t!("angaben", "details"));
                     ui.add_space(4.0);
                     let fact = |ui: &mut egui::Ui, k: &str, v: String| {
                         if v.trim().is_empty() {
@@ -1044,26 +1044,26 @@ impl App {
                             ui.label(RichText::new(v).size(12.5));
                         });
                     };
-                    fact(ui, "Art", kit::KINDS.iter().find(|k| k.0 == h.kind).map(|k| k.1).unwrap_or("Server").to_string());
-                    fact(ui, "Gruppe", h.group.clone());
+                    fact(ui, t!("Art", "Type"), kit::KINDS.iter().find(|k| k.0 == h.kind).map(|k| crate::i18n::tr(k.1)).unwrap_or("Server").to_string());
+                    fact(ui, t!("Gruppe", "Group"), h.group.clone());
                     fact(ui, "Tags", h.tag_list().join(", "));
-                    fact(ui, "Sprung-Host", h.jump_host.clone());
-                    fact(ui, "MAC-Adresse", h.mac.clone());
-                    fact(ui, "Schlüssel", model::key_name(&h.identity_file));
-                    fact(ui, "Zweite Adresse", h.address2.clone());
+                    fact(ui, t!("Sprung-Host", "Jump host"), h.jump_host.clone());
+                    fact(ui, t!("MAC-Adresse", "MAC address"), h.mac.clone());
+                    fact(ui, t!("Schlüssel", "Key"), model::key_name(&h.identity_file));
+                    fact(ui, t!("Zweite Adresse", "Second address"), h.address2.clone());
                     // An attempt is not a session: both are told apart.
                     let (attempt, session) = last_lines(h, model::now());
-                    fact(ui, "Letzte Sitzung", session);
-                    fact(ui, "Letzter Versuch", attempt);
+                    fact(ui, t!("Letzte Sitzung", "Last session"), session);
+                    fact(ui, t!("Letzter Versuch", "Last attempt"), attempt);
                     if !h.notes.trim().is_empty() {
                         ui.add_space(16.0);
-                        kit::eyebrow(ui, "notizen");
+                        kit::eyebrow(ui, t!("notizen", "notes"));
                         ui.add_space(4.0);
                         ui.label(RichText::new(h.notes.trim()).size(13.0));
                     }
                     ui.add_space(16.0);
                     ui.label(
-                        RichText::new("Klick auf ein Zeichen öffnet die Verbindung im Tab, Rechtsklick im Vollbild oder im eigenen Fenster.")
+                        RichText::new(t!("Klick auf ein Zeichen öffnet die Verbindung im Tab, Rechtsklick im Vollbild oder im eigenen Fenster.", "Clicking an icon opens the connection in the tab, right-click in full screen or its own window."))
                             .size(11.5)
                             .color(theme::TEXT_DIM()),
                     );
@@ -1077,13 +1077,13 @@ impl App {
 fn last_lines(h: &Host, now: u64) -> (String, String) {
     let session = if h.last_ok > 0 { model::ago(h.last_ok) } else { String::new() };
     let attempt = if h.last_connected == 0 {
-        "noch nie".to_string()
+        t!("noch nie", "never").to_string()
     } else if h.last_ok >= h.last_connected {
         String::new()
     } else if now.saturating_sub(h.last_connected) < 15 {
-        format!("{} – wird aufgebaut", model::ago(h.last_connected))
+        tf!("{} – wird aufgebaut", "{} – connecting", model::ago(h.last_connected))
     } else {
-        format!("{} – ohne Sitzung", model::ago(h.last_connected))
+        tf!("{} – ohne Sitzung", "{} – no session", model::ago(h.last_connected))
     };
     (attempt, session)
 }
@@ -1134,7 +1134,7 @@ fn connection_row(ui: &mut egui::Ui, key: (u64, u8, usize), p: Protocol, name: &
     painter.rect_stroke(ar, 6.0, Stroke::new(1.0, theme::BORDER()), StrokeKind::Inside);
     painter.text(ar.center(), Align2::CENTER_CENTER, alt_label, FontId::proportional(11.5), if alt.hovered() { theme::TEXT() } else { theme::TEXT_DIM() });
     let alt = alt.on_hover_cursor(egui::CursorIcon::PointingHand);
-    let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text("Im Tab öffnen");
+    let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(t!("Im Tab öffnen", "Open in tab"));
     if alt.clicked() || resp.secondary_clicked() {
         Some(true)
     } else if resp.clicked() {

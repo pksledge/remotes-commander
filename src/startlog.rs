@@ -19,7 +19,7 @@ pub fn init(preview: bool) {
         note(&text);
         // The window's thread ending takes the app with it: say so instead of vanishing.
         if !preview && std::thread::current().name() == Some("main") {
-            show(&format!("Remotes! Commander wurde unerwartet beendet.\n\n{text}"));
+            show(&tf!("Remotes! Commander wurde unerwartet beendet.\n\n{text}", "Remotes! Commander quit unexpectedly.\n\n{text}"));
         }
         usual(info);
     }));
@@ -75,7 +75,7 @@ pub fn tell(text: &str) {
         use windows::Win32::UI::WindowsAndMessaging::{MB_ICONINFORMATION, MB_OK, MessageBoxW};
         use windows::core::HSTRING;
         unsafe {
-            MessageBoxW(None, &HSTRING::from(text), &HSTRING::from("Remotes! Commander – Tresorprüfung"), MB_OK | MB_ICONINFORMATION);
+            MessageBoxW(None, &HSTRING::from(text), &HSTRING::from(t!("Remotes! Commander – Tresorprüfung", "Remotes! Commander – vault check")), MB_OK | MB_ICONINFORMATION);
         }
     }
 }

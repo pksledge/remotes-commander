@@ -24,7 +24,7 @@ pub fn authenticate<S: Read + Write>(stream: &mut S, user: &str, password: &str)
     let generator = u16::from_be_bytes([head[0], head[1]]);
     let n = u16::from_be_bytes([head[2], head[3]]) as usize;
     if n == 0 || n > 1024 {
-        return Err(io::Error::new(io::ErrorKind::InvalidData, "Ungültige Schlüssellänge vom Mac"));
+        return Err(io::Error::new(io::ErrorKind::InvalidData, t!("Ungültige Schlüssellänge vom Mac", "Invalid key length from the Mac")));
     }
     let mut prime = vec![0u8; n];
     stream.read_exact(&mut prime)?;
@@ -58,7 +58,7 @@ pub fn respond(generator: u16, prime: &[u8], server_pub: &[u8], user: &str, pass
 fn put(slot: &mut [u8], text: &str) -> io::Result<()> {
     let b = text.as_bytes();
     if b.len() >= slot.len() {
-        return Err(io::Error::new(io::ErrorKind::InvalidInput, "Benutzername oder Kennwort ist zu lang (höchstens 63 Zeichen)"));
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, t!("Benutzername oder Kennwort ist zu lang (höchstens 63 Zeichen)", "Username or password is too long (at most 63 characters)")));
     }
     slot[..b.len()].copy_from_slice(b);
     slot[b.len()] = 0;

@@ -203,6 +203,7 @@ impl App {
                 ui.painter().text(m.center(), Align2::CENTER_CENTER, ">_", FontId::monospace(13.0), theme::ON_ACCENT());
                 ui.add_space(8.0);
                 for (s, name) in RAIL {
+                    let name = crate::i18n::tr(name);
                     let badge = match s {
                         Section::Forwarding => self.tunnels.len(),
                         _ => 0,
@@ -215,11 +216,11 @@ impl App {
                 ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
                     ui.spacing_mut().item_spacing.y = 2.0;
                     let on = self.section == Section::Settings && self.active.is_none();
-                    if kit::rail_item(ui, Section::Settings, "Optionen", on, 0).on_hover_text("Einstellungen").clicked() {
+                    if kit::rail_item(ui, Section::Settings, t!("Optionen", "Options"), on, 0).on_hover_text(t!("Einstellungen", "Settings")).clicked() {
                         self.go(Section::Settings);
                     }
                     let on = self.section == Section::Data && self.active.is_none();
-                    if kit::rail_item(ui, Section::Data, "Sync", on, 0).on_hover_text("Sicherung, Übertragen und Synchronisierung").clicked() {
+                    if kit::rail_item(ui, Section::Data, "Sync", on, 0).on_hover_text(t!("Sicherung, Übertragen und Synchronisierung", "Backup, transfer and sync")).clicked() {
                         self.go(Section::Data);
                     }
                 });
@@ -242,9 +243,9 @@ impl App {
                 .centered_and_justified(|ui| {
                     ui.vertical_centered(|ui| {
                         ui.add_space(ui.available_height() * 0.4);
-                        ui.label(egui::RichText::new("Diese Verbindung läuft im Vollbild.").color(crate::theme::TERM_FG()));
+                        ui.label(egui::RichText::new(t!("Diese Verbindung läuft im Vollbild.", "This connection is running in full screen.")).color(crate::theme::TERM_FG()));
                         ui.add_space(8.0);
-                        ui.button("Zurück in den Tab").clicked()
+                        ui.button(t!("Zurück in den Tab", "Back to the tab")).clicked()
                     })
                     .inner
                 })
@@ -279,7 +280,7 @@ impl App {
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 2.0;
-                    let (r, _) = kit::session_tab(ui, "Übersicht", TabMark::Home, true, !in_session, false);
+                    let (r, _) = kit::session_tab(ui, t!("Übersicht", "Overview"), TabMark::Home, true, !in_session, false);
                     if r.clicked() {
                         self.active = None;
                     }
@@ -314,34 +315,34 @@ impl App {
                                         }
                                         let host = s.host_id;
                                         r.context_menu(|ui| {
-                                            if host.is_some() && ui.button("Noch einmal öffnen").clicked() {
+                                            if host.is_some() && ui.button(t!("Noch einmal öffnen", "Open once more")).clicked() {
                                                 again = Some(i);
                                                 ui.close();
                                             }
                                             if shown_now.len() == 2 && on {
-                                                if host.is_some() && ui.button("Als Arbeitsbereich speichern …").clicked() {
+                                                if host.is_some() && ui.button(t!("Als Arbeitsbereich speichern …", "Save as workspace …")).clicked() {
                                                     save_ws = true;
                                                     ui.close();
                                                 }
-                                                if ui.button("Geteilte Ansicht beenden").clicked() {
+                                                if ui.button(t!("Geteilte Ansicht beenden", "End split view")).clicked() {
                                                     unsplit = true;
                                                     ui.close();
                                                 }
-                                            } else if !on && shown_now.len() == 1 && ui.button("Neben dem gezeigten Tab anzeigen").clicked() {
+                                            } else if !on && shown_now.len() == 1 && ui.button(t!("Neben dem gezeigten Tab anzeigen", "Show next to the displayed tab")).clicked() {
                                                 beside = Some(i);
                                                 ui.close();
                                             }
-                                            if ui.button("Schließen").clicked() {
+                                            if ui.button(t!("Schließen", "Close")).clicked() {
                                                 close = Some(i);
                                                 ui.close();
                                             }
-                                            if ui.button("Alle anderen schließen").clicked() {
+                                            if ui.button(t!("Alle anderen schließen", "Close all others")).clicked() {
                                                 close_others = Some(i);
                                                 ui.close();
                                             }
                                         });
                                     }
-                                    let plus = kit::icon_button(ui, &format!("Neues lokales Terminal ({})", kit::shortcut("L")), |p, c, col| {
+                                    let plus = kit::icon_button(ui, &tf!("Neues lokales Terminal ({})", "New local terminal ({})", kit::shortcut("L")), |p, c, col| {
                                         let s = Stroke::new(1.5, col);
                                         p.line_segment([c + Vec2::new(-5.0, 0.0), c + Vec2::new(5.0, 0.0)], s);
                                         p.line_segment([c + Vec2::new(0.0, -5.0), c + Vec2::new(0.0, 5.0)], s);
@@ -377,7 +378,7 @@ impl App {
                         ui.spacing_mut().item_spacing.x = 6.0;
                         ui.add_space(0.0);
                         if self.lock.active() {
-                            let b = kit::icon_button(ui, "Sperren – entsperren mit Windows Hello", |p, c, col| {
+                            let b = kit::icon_button(ui, t!("Sperren – entsperren mit Windows Hello", "Lock – unlock with Windows Hello"), |p, c, col| {
                                 let s = Stroke::new(1.5, col);
                                 p.rect_stroke(Rect::from_center_size(c + Vec2::new(0.0, 2.5), Vec2::new(11.0, 8.0)), 2.0, s, egui::StrokeKind::Middle);
                                 p.line_segment([c + Vec2::new(-3.5, -1.5), c + Vec2::new(-3.5, -4.0)], s);
@@ -397,14 +398,14 @@ impl App {
                         let p = ui.painter();
                         p.rect_filled(r, 6.0, if resp.hovered() { theme::SURFACE_HI() } else { theme::SURFACE() });
                         p.rect_stroke(r, 6.0, Stroke::new(1.0, theme::BORDER()), egui::StrokeKind::Inside);
-                        p.text(Pos2::new(r.left() + 10.0, r.center().y), Align2::LEFT_CENTER, "Verbinden mit …", FontId::proportional(12.5), theme::TEXT_DIM());
-                        p.text(Pos2::new(r.right() - 8.0, r.center().y), Align2::RIGHT_CENTER, if cfg!(target_os = "macos") { "⌘K" } else { "Strg K" }, FontId::monospace(10.5), theme::TEXT_DIM());
-                        if resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text("Host suchen und verbinden").clicked() {
+                        p.text(Pos2::new(r.left() + 10.0, r.center().y), Align2::LEFT_CENTER, t!("Verbinden mit …", "Connect to …"), FontId::proportional(12.5), theme::TEXT_DIM());
+                        p.text(Pos2::new(r.right() - 8.0, r.center().y), Align2::RIGHT_CENTER, if cfg!(target_os = "macos") { "⌘K" } else { t!("Strg K", "Ctrl K") }, FontId::monospace(10.5), theme::TEXT_DIM());
+                        if resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(t!("Host suchen und verbinden", "Search and connect to a host")).clicked() {
                             self.palette = Some((String::new(), 0));
                         }
                         if in_terminal {
                             let fill = if self.term_panel { theme::ACCENT_DARK() } else { theme::SURFACE() };
-                            let t = format!("Snippet-Leiste {} ({})", if self.term_panel { "ausblenden" } else { "einblenden" }, kit::shortcut("."));
+                            let t = tf!("Snippet-Leiste {} ({})", "{} snippet bar ({})", if self.term_panel { "ausblenden" } else { "einblenden" }, kit::shortcut("."));
                             if ui.add(egui::Button::new(RichText::new("{ } Snippets").size(12.5)).fill(fill)).on_hover_text(t).clicked() {
                                 self.term_panel = !self.term_panel;
                             }
@@ -455,25 +456,25 @@ impl App {
             ui.spacing_mut().item_spacing.y = 8.0;
             match self.update.clone() {
                 State::Ready { version, path } => {
-                    ui.label(RichText::new(format!("Remotes! Commander {version} ist da")).size(19.0).strong());
+                    ui.label(RichText::new(tf!("Remotes! Commander {version} ist da", "Remotes! Commander {version} is here")).size(19.0).strong());
                     ui.add_space(6.0);
-                    ui.label("Die neue Fassung ist geladen und geprüft: Signatur und Prüfsumme stimmen.");
+                    ui.label(t!("Die neue Fassung ist geladen und geprüft: Signatur und Prüfsumme stimmen.", "The new version has been downloaded and verified: signature and checksum match."));
                     ui.label(if cfg!(windows) {
-                        "Beim Aktualisieren schließt sich das Programm und startet gleich darauf neu. Offene Verbindungen werden dabei getrennt."
+                        t!("Beim Aktualisieren schließt sich das Programm und startet gleich darauf neu. Offene Verbindungen werden dabei getrennt.", "When updating, the program closes and restarts right afterwards. Open connections are dropped.")
                     } else if cfg!(target_os = "macos") {
-                        "Beim Aktualisieren schließt sich das Programm, wird ersetzt und startet gleich darauf neu. Offene Verbindungen werden dabei getrennt."
+                        t!("Beim Aktualisieren schließt sich das Programm, wird ersetzt und startet gleich darauf neu. Offene Verbindungen werden dabei getrennt.", "When updating, the program closes, is replaced and restarts right afterwards. Open connections are dropped.")
                     } else {
-                        "Das Einspielen fragt nach dem Kennwort des Rechners; die neue Fassung gilt ab dem nächsten Start."
+                        t!("Das Einspielen fragt nach dem Kennwort des Rechners; die neue Fassung gilt ab dem nächsten Start.", "Installing asks for the computer's password; the new version applies from the next start.")
                     });
                     ui.add_space(10.0);
                     ui.horizontal(|ui| {
-                        if ui.add(crate::widgets::accent_btn("Jetzt aktualisieren")).clicked() {
+                        if ui.add(crate::widgets::accent_btn(t!("Jetzt aktualisieren", "Update now"))).clicked() {
                             match crate::updates::install(&path) {
                                 Ok(msg) => {
                                     self.toast = Some((msg.clone(), ui.input(|i| i.time) + 8.0));
                                     // Mac: only when the package was merely opened does the old
                                     // version run on – then the mark stays.
-                                    let restarts = cfg!(windows) || cfg!(target_os = "macos") && msg.contains("startet gleich neu");
+                                    let restarts = cfg!(windows) || cfg!(target_os = "macos") && (msg.contains("startet gleich neu") || msg.contains("restarts shortly"));
                                     if !cfg!(target_os = "macos") || restarts {
                                         self.update = State::Current;
                                     }
@@ -486,25 +487,25 @@ impl App {
                             }
                             close = true;
                         }
-                        if ui.button("Später").clicked() {
+                        if ui.button(t!("Später", "Later")).clicked() {
                             crate::updates::mark_seen(&version);
                             close = true;
                         }
                     });
                 }
                 State::Hint { version, page } => {
-                    ui.label(RichText::new(format!("Remotes! Commander {version} ist erschienen")).size(19.0).strong());
+                    ui.label(RichText::new(tf!("Remotes! Commander {version} ist erschienen", "Remotes! Commander {version} has been released")).size(19.0).strong());
                     ui.add_space(6.0);
-                    ui.label("Für den Mac liegt in dieser Fassung kein Paket in der Update-Zentrale. Die Seite zeigt, was es dort gibt.");
+                    ui.label(t!("Für den Mac liegt in dieser Fassung kein Paket in der Update-Zentrale. Die Seite zeigt, was es dort gibt.", "There is no Mac package in the update center for this version. The page shows what is available there."));
                     ui.add_space(4.0);
-                    ui.label(RichText::new("Ein im Browser geladenes Paket ist nicht von Apple notarisiert: Meldet macOS beim Start, es könne die App nicht überprüfen, unter Systemeinstellungen › Datenschutz & Sicherheit auf „Dennoch öffnen“ klicken.").small().weak());
+                    ui.label(RichText::new(t!("Ein im Browser geladenes Paket ist nicht von Apple notarisiert: Meldet macOS beim Start, es könne die App nicht überprüfen, unter Systemeinstellungen › Datenschutz & Sicherheit auf „Dennoch öffnen“ klicken.", "A package downloaded in the browser isn't notarized by Apple: if macOS says at launch that it can't check the app, click “Open Anyway” under System Settings › Privacy & Security.")).small().weak());
                     ui.add_space(10.0);
                     ui.horizontal(|ui| {
-                        if ui.add(crate::widgets::accent_btn("Seite öffnen")).clicked() {
+                        if ui.add(crate::widgets::accent_btn(t!("Seite öffnen", "Open page"))).clicked() {
                             let _ = crate::web::open_in_browser(&page);
                             close = true;
                         }
-                        if ui.button("Später").clicked() {
+                        if ui.button(t!("Später", "Later")).clicked() {
                             crate::updates::mark_seen(&version);
                             close = true;
                         }
@@ -526,7 +527,7 @@ impl App {
         };
         let b = ui
             .add(egui::Button::new(RichText::new(format!("⬆ {version}")).size(12.0).color(theme::ACCENT())).fill(theme::ACCENT_DARK()))
-            .on_hover_text("Eine neue Fassung von Remotes! Commander ist da");
+            .on_hover_text(t!("Eine neue Fassung von Remotes! Commander ist da", "A new version of Remotes! Commander is available"));
         if b.clicked() {
             self.update_ask = true;
         }
@@ -537,13 +538,13 @@ impl App {
     fn sync_light(&mut self, ui: &mut egui::Ui) {
         let (enabled, offline, running, status) = if self.demo { (true, false, false, None) } else { crate::sync::light() };
         let (col, text) = if !enabled {
-            (theme::BORDER(), "Synchronisierung ist nicht eingerichtet".to_string())
+            (theme::BORDER(), t!("Synchronisierung ist nicht eingerichtet", "Sync is not set up").to_string())
         } else if offline {
-            (theme::DANGER(), "Speicherort nicht erreichbar – es wird mit der Kopie auf diesem Gerät gearbeitet".to_string())
+            (theme::DANGER(), t!("Speicherort nicht erreichbar – es wird mit der Kopie auf diesem Gerät gearbeitet", "Storage location not reachable – working with the copy on this device").to_string())
         } else if running {
-            (theme::WARN(), "Synchronisiert …".to_string())
+            (theme::WARN(), t!("Synchronisiert …", "Syncing …").to_string())
         } else {
-            (theme::ONLINE(), "Synchronisiert".to_string())
+            (theme::ONLINE(), t!("Synchronisiert", "Synced").to_string())
         };
         let text = match status {
             Some(s) if !s.is_empty() => format!("{text}\n{s}"),
@@ -580,11 +581,11 @@ impl App {
     pub(crate) fn connect_web(&mut self, ctx: &egui::Context, host_id: u64, index: usize, browser: bool) {
         let Some(host) = self.vault.host(host_id).cloned() else { return };
         let Some(login) = host.web.get(index).cloned() else {
-            self.toast(ctx, "Für diesen Host ist keine Weboberfläche eingetragen");
+            self.toast(ctx, t!("Für diesen Host ist keine Weboberfläche eingetragen", "No web interface is set for this host"));
             return;
         };
         if login.url.trim().is_empty() {
-            self.toast(ctx, "Die Adresse der Weboberfläche fehlt (Host bearbeiten › Web)");
+            self.toast(ctx, t!("Die Adresse der Weboberfläche fehlt (Host bearbeiten › Web)", "The web interface address is missing (Edit host › Web)"));
             return;
         }
         if self.not_in_preview(ctx) {
@@ -597,8 +598,8 @@ impl App {
         self.dirty = true;
         if browser || !crate::web::IN_TAB {
             match crate::web::open_in_browser(&login.full_url()) {
-                Ok(_) => self.toast(ctx, "Im Browser geöffnet"),
-                Err(e) => self.toast(ctx, format!("Der Browser konnte nicht geöffnet werden: {e}")),
+                Ok(_) => self.toast(ctx, t!("Im Browser geöffnet", "Opened in browser")),
+                Err(e) => self.toast(ctx, tf!("Der Browser konnte nicht geöffnet werden: {e}", "The browser could not be opened: {e}")),
             }
             return;
         }
@@ -625,11 +626,11 @@ impl App {
         if let Some(fp) = cert_new {
             self.vault.web_certs.insert(origin.clone(), fp);
             self.dirty = true;
-            self.toast(&ctx, format!("Zertifikat von {} gemerkt – ändert es sich, fragt die App nach", origin.split("://").nth(1).unwrap_or(&origin)));
+            self.toast(&ctx, tf!("Zertifikat von {} gemerkt – ändert es sich, fragt die App nach", "Certificate of {} remembered – if it changes, the app will ask", origin.split("://").nth(1).unwrap_or(&origin)));
         }
         let own_tip = match &cert_known {
-            Some(fp) => format!("Verschlüsselt mit dem eigenen Zertifikat der Seite – dem, das dieses Gerät sich gemerkt hat (SHA-256 {} …)", crate::web::fingerprint_groups(&fp[..fp.len().min(16)])),
-            None => "Verschlüsselt mit dem eigenen Zertifikat der Seite (nicht von einer Stelle bestätigt)".to_string(),
+            Some(fp) => tf!("Verschlüsselt mit dem eigenen Zertifikat der Seite – dem, das dieses Gerät sich gemerkt hat (SHA-256 {} …)", "Encrypted with the site's own certificate – the one this device has remembered (SHA-256 {} …)", crate::web::fingerprint_groups(&fp[..fp.len().min(16)])),
+            None => t!("Verschlüsselt mit dem eigenen Zertifikat der Seite (nicht von einer Stelle bestätigt)", "Encrypted with the site's own certificate (not confirmed by any authority)").to_string(),
         };
         let (mut accept_cert, mut close_tab) = (false, false);
         let (mut back, mut fwd, mut reload, mut home, mut fill, mut browser) = (false, false, false, false, false, false);
@@ -645,9 +646,9 @@ impl App {
                         p.line_segment([c + Vec2::new(-5.0 * dir, 0.0), c + Vec2::new(-1.0 * dir, -4.0)], s);
                         p.line_segment([c + Vec2::new(-5.0 * dir, 0.0), c + Vec2::new(-1.0 * dir, 4.0)], s);
                     };
-                    back = kit::icon_button(ui, "Zurück", |p, c, col| arrow(p, c, col, 1.0)).clicked();
-                    fwd = kit::icon_button(ui, "Vor", |p, c, col| arrow(p, c, col, -1.0)).clicked();
-                    reload = kit::icon_button(ui, "Neu laden", |p, c, col| {
+                    back = kit::icon_button(ui, t!("Zurück", "Back"), |p, c, col| arrow(p, c, col, 1.0)).clicked();
+                    fwd = kit::icon_button(ui, t!("Vor", "Forward"), |p, c, col| arrow(p, c, col, -1.0)).clicked();
+                    reload = kit::icon_button(ui, t!("Neu laden", "Reload"), |p, c, col| {
                         let s = Stroke::new(1.6, col);
                         let pts: Vec<Pos2> = (0..=14).map(|k| {
                             let a = 0.6 + k as f32 / 14.0 * 5.0;
@@ -658,7 +659,7 @@ impl App {
                         p.line_segment([end, end + Vec2::new(-4.0, -0.5)], s);
                         p.line_segment([end, end + Vec2::new(0.5, -4.0)], s);
                     }).clicked();
-                    home = kit::icon_button(ui, "Zur gespeicherten Adresse", |p, c, col| {
+                    home = kit::icon_button(ui, t!("Zur gespeicherten Adresse", "To the saved address"), |p, c, col| {
                         let s = Stroke::new(1.6, col);
                         p.line_segment([c + Vec2::new(-6.0, 0.0), c + Vec2::new(0.0, -6.0)], s);
                         p.line_segment([c + Vec2::new(6.0, 0.0), c + Vec2::new(0.0, -6.0)], s);
@@ -667,25 +668,25 @@ impl App {
                     ui.add_space(8.0);
                     let secure = url.starts_with("https://");
                     let (dot, tip) = if error.is_some() {
-                        (theme::DANGER(), "Die Seite konnte nicht geöffnet werden")
+                        (theme::DANGER(), t!("Die Seite konnte nicht geöffnet werden", "The page could not be opened"))
                     } else if cert_changed.is_some() {
-                        (theme::DANGER(), "Das Zertifikat der Seite hat sich geändert – nichts wurde geladen")
+                        (theme::DANGER(), t!("Das Zertifikat der Seite hat sich geändert – nichts wurde geladen", "The site's certificate has changed – nothing was loaded"))
                     } else if loading {
-                        (theme::WARN(), "Lädt …")
+                        (theme::WARN(), t!("Lädt …", "Loading …"))
                     } else if secure && own_cert {
                         (theme::WARN(), own_tip.as_str())
                     } else if secure {
-                        (theme::ONLINE(), "Verschlüsselt (https)")
+                        (theme::ONLINE(), t!("Verschlüsselt (https)", "Encrypted (https)"))
                     } else {
-                        (theme::TEXT_DIM(), "Unverschlüsselt (http) – nur im eigenen Netz verwenden")
+                        (theme::TEXT_DIM(), t!("Unverschlüsselt (http) – nur im eigenen Netz verwenden", "Unencrypted (http) – use only on your own network"))
                     };
                     ui.label(RichText::new("●").color(dot)).on_hover_text(tip);
                     ui.add_space(4.0);
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         ui.spacing_mut().item_spacing.x = 6.0;
-                        browser = ui.button("Im Browser").on_hover_text("Diese Adresse im Browser des Systems öffnen").clicked();
+                        browser = ui.button(t!("Im Browser", "In browser")).on_hover_text(t!("Diese Adresse im Browser des Systems öffnen", "Open this address in the system browser")).clicked();
                         if can_fill {
-                            fill = ui.button("Anmeldung ausfüllen").on_hover_text("Trägt Benutzer und Kennwort in das Anmeldeformular ein").clicked();
+                            fill = ui.button(t!("Anmeldung ausfüllen", "Fill in login")).on_hover_text(t!("Trägt Benutzer und Kennwort in das Anmeldeformular ein", "Fills in the user name and password in the login form")).clicked();
                         }
                         let w = ui.available_width();
                         ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
@@ -703,27 +704,27 @@ impl App {
                     // The page itself is hidden while this is asked (see below).
                     ui.vertical_centered(|ui| {
                         ui.add_space((r.height() * 0.22).max(24.0));
-                        ui.label(RichText::new("Das Zertifikat dieser Seite hat sich geändert").size(18.0).strong().color(theme::DANGER()));
+                        ui.label(RichText::new(t!("Das Zertifikat dieser Seite hat sich geändert", "This site's certificate has changed")).size(18.0).strong().color(theme::DANGER()));
                         ui.add_space(8.0);
-                        ui.label(RichText::new(format!(
-                            "{origin} zeigt ein anderes Zertifikat als das, das dieses Gerät sich gemerkt hat.\nDas kommt nach einer Neuinstallation oder Erneuerung des Zertifikats vor – oder wenn sich etwas\nzwischen dieses Gerät und die Seite geschoben hat. Die Seite wurde nicht geladen, die Anmeldung nicht ausgefüllt."
+                        ui.label(RichText::new(tf!(
+                            "{origin} zeigt ein anderes Zertifikat als das, das dieses Gerät sich gemerkt hat.\nDas kommt nach einer Neuinstallation oder Erneuerung des Zertifikats vor – oder wenn sich etwas\nzwischen dieses Gerät und die Seite geschoben hat. Die Seite wurde nicht geladen, die Anmeldung nicht ausgefüllt.", "{origin} presents a different certificate than the one this device remembered.\nThis happens after a reinstall or renewal of the certificate – or when something has\ncome between this device and the site. The page was not loaded, the sign-in was not filled in."
                         )).color(theme::TEXT_DIM()));
                         ui.add_space(12.0);
-                        ui.label(RichText::new(format!("Gemerkt:        {}", crate::web::fingerprint_groups(known))).monospace().size(12.0));
-                        ui.label(RichText::new(format!("Jetzt gezeigt:  {}", crate::web::fingerprint_groups(shown))).monospace().size(12.0));
+                        ui.label(RichText::new(tf!("Gemerkt:        {}", "Remembered:     {}", crate::web::fingerprint_groups(known))).monospace().size(12.0));
+                        ui.label(RichText::new(tf!("Jetzt gezeigt:  {}", "Shown now:      {}", crate::web::fingerprint_groups(shown))).monospace().size(12.0));
                         ui.add_space(16.0);
                         ui.horizontal(|ui| {
                             ui.add_space((ui.available_width() - 330.0).max(0.0) / 2.0);
-                            close_tab = ui.button("Tab schließen").clicked();
+                            close_tab = ui.button(t!("Tab schließen", "Close tab")).clicked();
                             ui.add_space(8.0);
-                            accept_cert = ui.button("Neues Zertifikat annehmen und laden").clicked();
+                            accept_cert = ui.button(t!("Neues Zertifikat annehmen und laden", "Accept new certificate and load")).clicked();
                         });
                     });
                 } else {
                     ui.centered_and_justified(|ui| {
                         let text = match &error {
                             Some(e) => e.clone(),
-                            None => "Die Seite wird geöffnet …".to_string(),
+                            None => t!("Die Seite wird geöffnet …", "Opening the page …").to_string(),
                         };
                         ui.label(RichText::new(text).color(theme::TEXT_DIM()));
                     });
@@ -796,7 +797,7 @@ impl App {
                 let id = self.vault.new_id();
                 self.vault.hosts.push(model::Host {
                     id,
-                    label: "Fokustest".into(),
+                    label: t!("Fokustest", "Focus test").into(),
                     address: "127.0.0.1".into(),
                     ssh: false,
                     web: vec![model::WebLogin { label: "Test".into(), url: url.into(), ..Default::default() }],
@@ -818,7 +819,7 @@ impl App {
                 None
             }
             300 => {
-                self.focus_note = format!("auf der Webseite: unser Fenster hat die Tastatur = {:?}", crate::web::main_window_has_focus());
+                self.focus_note = tf!("auf der Webseite: unser Fenster hat die Tastatur = {:?}", "on the web page: our window has the keyboard = {:?}", crate::web::main_window_has_focus());
                 if std::env::var_os("RC_FOCUS_TRACE").is_some() {
                     eprintln!("[fokus] gate={} pal={} conf={} pend={} tabs={} web={} aktiv={:?} shown_child={:?} {}", self.lock.active(), self.palette.is_some(), self.confirm.is_some(), self.pending_run.is_some(), self.sessions.len(), self.sessions.iter().filter(|s| s.web.is_some()).count(), self.active, self.shown_child, crate::web::focus_state());
                 }
@@ -828,8 +829,8 @@ impl App {
                 self.focus_terminal = true;
                 None
             }
-            360 => Some(format!(
-                "{} | zurück im Terminal: unser Fenster hat die Tastatur = {:?}",
+            360 => Some(tf!(
+                "{} | zurück im Terminal: unser Fenster hat die Tastatur = {:?}", "{} | back in the terminal: our window has the keyboard = {:?}",
                 self.focus_note,
                 crate::web::main_window_has_focus()
             )),
@@ -849,7 +850,7 @@ impl App {
                     address: "127.0.0.1".into(),
                     ssh: false,
                     web: vec![
-                        model::WebLogin { label: "Andere".into(), url: "http://127.0.0.1:9/".into(), ..Default::default() },
+                        model::WebLogin { label: t!("Andere", "Other").into(), url: "http://127.0.0.1:9/".into(), ..Default::default() },
                         model::WebLogin { label: "Test".into(), url: url.into(), ..Default::default() },
                     ],
                     ..Default::default()
@@ -964,7 +965,7 @@ impl App {
                     .and_then(|v| v.hosts.into_iter().find(|h| h.rdp && h.address.trim().eq_ignore_ascii_case(addr)));
                 match found {
                     Some(h) => {
-                        println!("Host im Tresor gefunden: Benutzer {}, Kennwort {}", if h.windows_login().is_empty() { "fehlt" } else { "gesetzt" }, if h.windows_password.is_empty() { "fehlt" } else { "gesetzt" });
+                        println!("Host im Tresor gefunden: Benutzer {}, Kennwort {}", if h.windows_login().is_empty() { t!("fehlt", "missing") } else { "gesetzt" }, if h.windows_password.is_empty() { t!("fehlt", "missing") } else { "gesetzt" });
                         host = h;
                         if port != 0 {
                             host.rdp_port = port;
@@ -1007,7 +1008,7 @@ impl App {
             return Some(if tab.native.is_some() { "VERBUNDEN (eigener Kern, Bild da)".into() } else { "VERBUNDEN".into() });
         }
         if let Some(a) = &tab.ask {
-            return Some(format!("ANMELDUNG GEFRAGT: {}", a.message.clone().unwrap_or_else(|| "kein Kennwort gespeichert".into())));
+            return Some(format!("ANMELDUNG GEFRAGT: {}", a.message.clone().unwrap_or_else(|| t!("kein Kennwort gespeichert", "no password saved").into())));
         }
         if !tab.is_live() {
             return Some(format!("GETRENNT: {}", tab.error.clone().unwrap_or_default()));
@@ -1114,7 +1115,7 @@ impl App {
                 let before = text.clone();
                 let r = ui.add(
                     egui::TextEdit::singleline(&mut text)
-                        .hint_text("Host suchen – oder benutzer@adresse für eine Schnellverbindung")
+                        .hint_text(t!("Host suchen – oder benutzer@adresse für eine Schnellverbindung", "Search hosts – or user@address for a quick connect"))
                         .font(FontId::proportional(16.0))
                         .desired_width(f32::INFINITY)
                         .margin(Margin::symmetric(10, 8)),
@@ -1127,13 +1128,13 @@ impl App {
                 if can_quick {
                     ui.horizontal(|ui| {
                         kit::chip(ui, "SSH", theme::PROTO(Protocol::Ssh));
-                        ui.label(format!("Schnellverbindung zu {}", quick.title()));
+                        ui.label(tf!("Schnellverbindung zu {}", "Quick connect to {}", quick.title()));
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             ui.label(RichText::new("Enter").monospace().small().color(theme::TEXT_DIM()));
                         });
                     });
                 } else if rows.is_empty() {
-                    ui.label(RichText::new("Kein Host passt dazu.").color(theme::TEXT_DIM()));
+                    ui.label(RichText::new(t!("Kein Host passt dazu.", "No host matches.")).color(theme::TEXT_DIM()));
                 }
                 egui::ScrollArea::vertical().max_height((rows.len().clamp(1, 10) as f32) * 37.0).auto_shrink([false, false]).show(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = 3.0;
@@ -1169,7 +1170,7 @@ impl App {
                 });
                 ui.add_space(4.0);
                 ui.label(
-                    RichText::new("↑ ↓ wählen   ·   Enter im Tab öffnen   ·   Umschalt+Enter Vollbild / eigenes Fenster   ·   Esc schließen")
+                    RichText::new(t!("↑ ↓ wählen   ·   Enter im Tab öffnen   ·   Umschalt+Enter Vollbild / eigenes Fenster   ·   Esc schließen", "↑ ↓ choose   ·   Enter open in tab   ·   Shift+Enter full screen / separate window   ·   Esc close"))
                         .small()
                         .color(theme::TEXT_DIM()),
                 );

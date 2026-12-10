@@ -481,22 +481,22 @@ pub fn is_sign_in_reason(code: i32) -> bool {
 /// What a disconnect reason of the control means, for the ones a person can act on.
 pub fn reason_text(code: i32) -> Option<&'static str> {
     Some(match code {
-        1 | 2 => "Die Sitzung wurde beendet.",
-        3 => "Der entfernte Rechner hat die Sitzung beendet.",
-        260 | 520 => "Der Name des Rechners wurde nicht gefunden (DNS).",
-        264 | 516 | 772 | 1028 => "Der Rechner antwortet nicht auf dem Remotedesktop-Port. Ist Remotedesktop dort eingeschaltet und die Adresse richtig?",
-        262 | 518 | 774 => "Zu wenig Arbeitsspeicher.",
-        1030 | 2056 | 3334 => "Sicherheitsfehler beim Aufbau der Verbindung (Verschlüsselung).",
-        2055 | 2567 | 2823 | 3335 | 3591 | 3847 | 7943 => "Benutzername oder Kennwort wurden nicht angenommen.",
-        1800 | 2311 => "Das Konto ist gesperrt, abgelaufen oder darf sich zu dieser Zeit nicht anmelden.",
-        2308 | 3080 => "Die Verbindung ist abgerissen.",
-        2825 => "Der Rechner verlangt die Anmeldung auf Netzwerkebene (NLA), die nicht zustande kam – meist stimmen Benutzer oder Kennwort nicht, oder der Benutzer fehlt (lokales Konto: RECHNERNAME\\benutzer).",
-        3078 | 3079 => "Verschlüsselungsfehler in der laufenden Sitzung.",
-        4360 | 4615 => "Das Kennwort ist abgelaufen oder muss geändert werden.",
-        5639 | 5895 | 6151 | 7175 => "Das Zertifikat des Rechners wurde nicht angenommen.",
-        6919 => "Das Zertifikat des Rechners ist abgelaufen oder ungültig.",
-        7431 => "Die Uhren beider Rechner weichen zu stark voneinander ab.",
-        8455 | 9479 | 9732 => "Das Konto darf sich nicht anmelden (leeres Kennwort oder Richtlinie).",
+        1 | 2 => t!("Die Sitzung wurde beendet.", "The session has ended."),
+        3 => t!("Der entfernte Rechner hat die Sitzung beendet.", "The remote computer ended the session."),
+        260 | 520 => t!("Der Name des Rechners wurde nicht gefunden (DNS).", "The computer's name was not found (DNS)."),
+        264 | 516 | 772 | 1028 => t!("Der Rechner antwortet nicht auf dem Remotedesktop-Port. Ist Remotedesktop dort eingeschaltet und die Adresse richtig?", "The computer does not respond on the Remote Desktop port. Is Remote Desktop enabled there and the address correct?"),
+        262 | 518 | 774 => t!("Zu wenig Arbeitsspeicher.", "Not enough memory."),
+        1030 | 2056 | 3334 => t!("Sicherheitsfehler beim Aufbau der Verbindung (Verschlüsselung).", "Security error while establishing the connection (encryption)."),
+        2055 | 2567 | 2823 | 3335 | 3591 | 3847 | 7943 => t!("Benutzername oder Kennwort wurden nicht angenommen.", "Username or password was not accepted."),
+        1800 | 2311 => t!("Das Konto ist gesperrt, abgelaufen oder darf sich zu dieser Zeit nicht anmelden.", "The account is locked, expired or not allowed to sign in at this time."),
+        2308 | 3080 => t!("Die Verbindung ist abgerissen.", "The connection was lost."),
+        2825 => t!("Der Rechner verlangt die Anmeldung auf Netzwerkebene (NLA), die nicht zustande kam – meist stimmen Benutzer oder Kennwort nicht, oder der Benutzer fehlt (lokales Konto: RECHNERNAME\\benutzer).", "The computer requires Network Level Authentication (NLA), which failed – usually the user or password is wrong, or the user is missing (local account: COMPUTERNAME\\user)."),
+        3078 | 3079 => t!("Verschlüsselungsfehler in der laufenden Sitzung.", "Encryption error in the running session."),
+        4360 | 4615 => t!("Das Kennwort ist abgelaufen oder muss geändert werden.", "The password has expired or must be changed."),
+        5639 | 5895 | 6151 | 7175 => t!("Das Zertifikat des Rechners wurde nicht angenommen.", "The computer's certificate was not accepted."),
+        6919 => t!("Das Zertifikat des Rechners ist abgelaufen oder ungültig.", "The computer's certificate has expired or is invalid."),
+        7431 => t!("Die Uhren beider Rechner weichen zu stark voneinander ab.", "The clocks of the two computers differ too much."),
+        8455 | 9479 | 9732 => t!("Das Konto darf sich nicht anmelden (leeres Kennwort oder Richtlinie).", "The account is not allowed to sign in (empty password or policy)."),
         _ => return None,
     })
 }
@@ -542,7 +542,7 @@ unsafe fn ns_get_bool(this: *mut c_void, n: usize) -> Option<bool> {
 /// Returns what was done, for the log.
 unsafe fn settle_dialogs(control: *mut c_void, top: HWND, ask_sign_in: bool) -> String {
     unsafe {
-        let Some(ns) = query(control, &IID_NON_SCRIPTABLE3) else { return "Dialog-Schnittstelle fehlt".into() };
+        let Some(ns) = query(control, &IID_NON_SCRIPTABLE3) else { return t!("Dialog-Schnittstelle fehlt", "Dialog interface missing").into() };
         // The two getters first: they only answer sensibly if the method numbers are right.
         let get_parent: unsafe extern "system" fn(*mut c_void, *mut isize) -> Hr = std::mem::transmute(slot(ns, NS_GET_UI_PARENT));
         let mut before: isize = -1;
@@ -551,7 +551,7 @@ unsafe fn settle_dialogs(control: *mut c_void, top: HWND, ask_sign_in: bool) -> 
         let prompt = ns_get_bool(ns, NS_GET_PROMPT_FOR_CREDENTIALS);
         if hr_parent < 0 || warn.is_none() || prompt.is_none() {
             release(ns);
-            return format!("Dialog-Schnittstelle antwortet unerwartet (0x{:08X}, {warn:?}, {prompt:?}) – nichts geändert", hr_parent as u32);
+            return tf!("Dialog-Schnittstelle antwortet unerwartet (0x{:08X}, {warn:?}, {prompt:?}) – nichts geändert", "Dialog interface responds unexpectedly (0x{:08X}, {warn:?}, {prompt:?}) – nothing changed", hr_parent as u32);
         }
         let put_parent: unsafe extern "system" fn(*mut c_void, isize) -> Hr = std::mem::transmute(slot(ns, NS_PUT_UI_PARENT));
         let a = put_parent(ns, top.0 as isize);
@@ -560,8 +560,8 @@ unsafe fn settle_dialogs(control: *mut c_void, top: HWND, ask_sign_in: bool) -> 
         let d = ns_put_bool(ns, NS_PUT_WARN_SENDING_CREDENTIALS, false);
         let e = ns_put_bool(ns, NS_PUT_WARN_CLIPBOARD, false);
         release(ns);
-        format!(
-            "Dialoge: Fenster 0x{:x} (vorher 0x{before:x}), Umleitungswarnung {warn:?}→aus, Anmeldeabfrage {prompt:?}→{ask_sign_in}; Ergebnisse {:08X} {:08X} {:08X} {:08X} {:08X}",
+        tf!(
+            "Dialoge: Fenster 0x{:x} (vorher 0x{before:x}), Umleitungswarnung {warn:?}→aus, Anmeldeabfrage {prompt:?}→{ask_sign_in}; Ergebnisse {:08X} {:08X} {:08X} {:08X} {:08X}", "Dialogs: window 0x{:x} (before 0x{before:x}), redirect warning {warn:?}→off, sign-in prompt {prompt:?}→{ask_sign_in}; results {:08X} {:08X} {:08X} {:08X} {:08X}",
             top.0 as isize, a as u32, b as u32, c as u32, d as u32, e as u32
         )
     }
@@ -623,7 +623,7 @@ pub struct EmbeddedSession {
 impl EmbeddedSession {
     /// Creates the control inside `parent` (hidden until placed).
     pub fn create(parent: isize) -> Result<Self, String> {
-        let atl = atl().ok_or("Die Windows-Komponente zum Einbetten (atl.dll) fehlt.")?;
+        let atl = atl().ok_or(t!("Die Windows-Komponente zum Einbetten (atl.dll) fehlt.", "The Windows component for embedding (atl.dll) is missing."))?;
         let parent = HWND(parent as *mut c_void);
         let instance = unsafe { GetModuleHandleW(PCWSTR::null()) }.map_err(|e| e.to_string())?;
         for (name, clsid) in CONTROLS {
@@ -660,7 +660,7 @@ impl EmbeddedSession {
                 if let Some(disp) = disp {
                     let events: Shared = Default::default();
                     let listening = unsafe { listen(disp, events.clone()) };
-                    crate::embed::log_line(&format!("RDP-Steuerelement {name} erstellt, Ereignisse: {}", if listening { "ja" } else { "nein" }));
+                    crate::embed::log_line(&tf!("RDP-Steuerelement {name} erstellt, Ereignisse: {}", "RDP control {name} created, events: {}", if listening { "ja" } else { "nein" }));
                     return Ok(Self {
                         events,
                         listening,
@@ -679,7 +679,7 @@ impl EmbeddedSession {
                 let _ = DestroyWindow(hwnd);
             }
         }
-        Err("Der Windows-Remotedesktop-Baustein konnte nicht erstellt werden.".into())
+        Err(t!("Der Windows-Remotedesktop-Baustein konnte nicht erstellt werden.", "The Windows Remote Desktop component could not be created.").into())
     }
 
     /// Applies the connection's settings to the control.
@@ -714,8 +714,8 @@ impl EmbeddedSession {
         c.put("DesktopWidth", Var::i4(w));
         c.put("DesktopHeight", Var::i4(h));
         c.put("ColorDepth", Var::i4(s.snapped_color_depth() as i32));
-        c.put("ConnectingText", Var::str(&format!("Verbinde mit {name} …")));
-        c.put("DisconnectedText", Var::str("Getrennt"));
+        c.put("ConnectingText", Var::str(&tf!("Verbinde mit {name} …", "Connecting to {name} …")));
+        c.put("DisconnectedText", Var::str(t!("Getrennt", "Disconnected")));
         c.put("ConnectedStatusText", Var::str(name));
 
         if step < 2 {
@@ -845,7 +845,7 @@ impl EmbeddedSession {
         let mut out = vec![format!("Steuerelement {} Version {}", self.control_name, self.version().unwrap_or_default())];
         if let Some(a) = self.control.newest(&["AdvancedSettings9", "AdvancedSettings8", "AdvancedSettings7", "AdvancedSettings6", "AdvancedSettings5", "AdvancedSettings4", "AdvancedSettings3", "AdvancedSettings2"]) {
             for name in ["RedirectClipboard", "RedirectDrives", "RedirectSmartCards", "RedirectPrinters", "RedirectDevices", "RedirectPorts", "EnableCredSspSupport", "SmartSizing", "AuthenticationLevel", "RDPPort"] {
-                let v = a.get_i32(name).map(|v| v.to_string()).unwrap_or_else(|| "nicht lesbar".into());
+                let v = a.get_i32(name).map(|v| v.to_string()).unwrap_or_else(|| t!("nicht lesbar", "not readable").into());
                 out.push(format!("  {name} = {v}"));
             }
         }
@@ -890,7 +890,7 @@ impl EmbeddedSession {
             let e = self.events.lock().unwrap();
             (e.disconnected, e.fatal, e.logon_error)
         };
-        crate::embed::log_line(&format!("RDP getrennt: Grund {disc:?}, erweitert {code}, schwerer Fehler {fatal:?}, Anmeldefehler {logon:?}"));
+        crate::embed::log_line(&tf!("RDP getrennt: Grund {disc:?}, erweitert {code}, schwerer Fehler {fatal:?}, Anmeldefehler {logon:?}", "RDP disconnected: reason {disc:?}, extended {code}, fatal error {fatal:?}, logon error {logon:?}"));
         self.last_code = disc;
         if let Some(d) = disc.filter(|d| !matches!(d, 0 | 1 | 2) || !self.ever_connected) {
             // The control's own words for the reason, when it has some.
@@ -908,9 +908,9 @@ impl EmbeddedSession {
                 })
                 .filter(|s| !s.trim().is_empty());
             let text = match (reason_text(d), own) {
-                (Some(t), _) => format!("{t} (Grund {d})"),
-                (None, Some(o)) => format!("{} (Grund {d})", o.trim()),
-                (None, None) => format!("Die Verbindung wurde getrennt (Grund {d})."),
+                (Some(t), _) => tf!("{t} (Grund {d})", "{t} (reason {d})"),
+                (None, Some(o)) => tf!("{} (Grund {d})", "{} (reason {d})", o.trim()),
+                (None, None) => tf!("Die Verbindung wurde getrennt (Grund {d}).", "The connection was disconnected (reason {d})."),
             };
             self.last_reason = Some(text.clone());
             return Some(text);
@@ -919,7 +919,7 @@ impl EmbeddedSession {
         // isn't listened to here; with 0 it only ever says "an error occurred". The extended
         // reason has a documented meaning of its own, so that is shown instead.
         let known = extended_reason_text(code);
-        crate::embed::log_line(&format!("RDP-Steuerelement getrennt, ExtendedDisconnectReason {code}"));
+        crate::embed::log_line(&tf!("RDP-Steuerelement getrennt, ExtendedDisconnectReason {code}", "RDP control disconnected, ExtendedDisconnectReason {code}"));
         if let Some(t) = known {
             self.last_reason = Some(t.clone());
             return Some(t);
@@ -1002,16 +1002,16 @@ impl Drop for EmbeddedSession {
 /// What ExtendedDisconnectReason codes mean (Microsoft's ExtendedDisconnectReasonCode list).
 fn extended_reason_text(code: i32) -> Option<String> {
     let t = match code {
-        1 => "Die Sitzung wurde vom Programm getrennt.",
-        2 => "Abgemeldet.",
-        3 => "Die Sitzung war zu lange untätig.",
-        4 => "Die Anmeldung hat zu lange gedauert.",
-        5 => "Eine andere Verbindung hat diese Sitzung übernommen.",
-        6 => "Dem entfernten Rechner fehlt Arbeitsspeicher.",
-        7 => "Der entfernte Rechner hat die Verbindung abgelehnt.",
-        9 => "Diesem Konto fehlt die Berechtigung für Remotedesktop (Gruppe „Remotedesktopbenutzer“).",
-        11 => "Vom Benutzer abgemeldet.",
-        12..=15 | 256..=279 => "Lizenzproblem auf dem entfernten Rechner (Remotedesktop-Lizenzen).",
+        1 => t!("Die Sitzung wurde vom Programm getrennt.", "The session was disconnected by the program."),
+        2 => t!("Abgemeldet.", "Signed out."),
+        3 => t!("Die Sitzung war zu lange untätig.", "The session was idle for too long."),
+        4 => t!("Die Anmeldung hat zu lange gedauert.", "Login took too long."),
+        5 => t!("Eine andere Verbindung hat diese Sitzung übernommen.", "Another connection has taken over this session."),
+        6 => t!("Dem entfernten Rechner fehlt Arbeitsspeicher.", "The remote computer is out of memory."),
+        7 => t!("Der entfernte Rechner hat die Verbindung abgelehnt.", "The remote computer rejected the connection."),
+        9 => t!("Diesem Konto fehlt die Berechtigung für Remotedesktop (Gruppe „Remotedesktopbenutzer“).", "This account lacks permission for Remote Desktop (group “Remote Desktop Users”)."),
+        11 => t!("Vom Benutzer abgemeldet.", "Logged off by the user."),
+        12..=15 | 256..=279 => t!("Lizenzproblem auf dem entfernten Rechner (Remotedesktop-Lizenzen).", "Licensing problem on the remote computer (Remote Desktop licenses)."),
         _ => return None,
     };
     Some(format!("{t} (Code {code})"))

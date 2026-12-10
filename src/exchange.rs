@@ -41,7 +41,7 @@ impl App {
             .filter(|d| d.is_dir())
             .unwrap_or_else(model::backup_dir);
         let Some(path) = rfd::FileDialog::new()
-            .set_title("Backup öffnen")
+            .set_title(t!("Backup öffnen", "Open backup"))
             .set_directory(&start)
             .add_filter("Remotes-Commander-Backup", &[crypto::EXTENSION])
             .pick_file()
@@ -53,7 +53,7 @@ impl App {
                 model::remember_backup(&path);
                 self.exchange.dialog = Some(Dialog::Import { path, text, pw: String::new(), replace: false })
             }
-            Err(e) => self.toast(ctx, format!("Datei konnte nicht gelesen werden: {e}")),
+            Err(e) => self.toast(ctx, tf!("Datei konnte nicht gelesen werden: {e}", "File could not be read: {e}")),
         }
     }
 
@@ -368,7 +368,7 @@ impl App {
             Done::Exported(path) => {
                 self.exchange.dialog = None;
                 model::remember_backup(&path);
-                self.toast(ctx, format!("Backup gespeichert: {}", path.display()));
+                self.toast(ctx, tf!("Backup gespeichert: {}", "Backup saved: {}", path.display()));
             }
             Done::Failed(e) => self.toast(ctx, e),
             Done::Decrypted(contents, replace) => {
@@ -377,7 +377,7 @@ impl App {
                 let (cfg, known) = self.import_ssh_files(contents.ssh_config.as_deref(), contents.known_hosts.as_deref());
                 let ssh_note = match (cfg, known) {
                     (0, 0) => String::new(),
-                    (c, k) => format!(", {c} Einträge in der SSH-Konfiguration, {k} bekannte Server"),
+                    (c, k) => tf!(", {c} Einträge in der SSH-Konfiguration, {k} bekannte Server", ", {c} entries in the SSH config, {k} known servers"),
                 };
                 let msg = if replace {
                     let mut v = contents.vault;
@@ -390,10 +390,10 @@ impl App {
                     let (h, s) = (v.hosts.len(), v.snippets.len());
                     self.vault = v;
                     self.apply_settings(ctx);
-                    format!("Backup eingelesen und ersetzt: {h} Hosts, {s} Snippets, {keys} Schlüssel{ssh_note}")
+                    tf!("Backup eingelesen und ersetzt: {h} Hosts, {s} Snippets, {keys} Schlüssel{ssh_note}", "Backup imported and replaced: {h} hosts, {s} snippets, {keys} keys{ssh_note}")
                 } else {
                     let (h, s, f) = self.merge_vault(contents.vault);
-                    format!("Backup eingelesen: {h} Hosts, {s} Snippets, {f} Regeln, {keys} Schlüssel neu{ssh_note}")
+                    tf!("Backup eingelesen: {h} Hosts, {s} Snippets, {f} Regeln, {keys} Schlüssel neu{ssh_note}", "Backup imported: {h} hosts, {s} snippets, {f} rules, {keys} new keys{ssh_note}")
                 };
                 self.selected = None;
                 self.editor = None;
@@ -416,63 +416,63 @@ impl App {
             ui.set_width(440.0);
             match dialog {
                 Dialog::Export { pw1, pw2, with_keys, with_config } => {
-                    ui.heading("Verschlüsseltes Backup erstellen");
+                    ui.heading(t!("Verschlüsseltes Backup erstellen", "Create encrypted backup"));
                     ui.label(
-                        RichText::new("Hosts, Snippets, Portweiterleitungen, Einstellungen und der Verbindungsverlauf kommen in eine Datei, die nur mit diesem Passwort zu öffnen ist. Ein anderer SSH Commander liest sie unter Einstellungen › Daten wieder ein.")
+                        RichText::new(t!("Hosts, Snippets, Portweiterleitungen, Einstellungen und der Verbindungsverlauf kommen in eine Datei, die nur mit diesem Passwort zu öffnen ist. Ein anderer SSH Commander liest sie unter Einstellungen › Daten wieder ein.", "Hosts, snippets, port forwarding, settings and connection history go into a file that can only be opened with this password. Another SSH Commander reads it back in under Settings › Data."))
                             .color(theme::TEXT_DIM()),
                     );
                     ui.add_space(8.0);
-                    ui.label("Passwort");
+                    ui.label(t!("Passwort", "Password"));
                     ui.add(egui::TextEdit::singleline(pw1).password(true).desired_width(f32::INFINITY));
-                    ui.label("Passwort wiederholen");
+                    ui.label(t!("Passwort wiederholen", "Repeat password"));
                     ui.add(egui::TextEdit::singleline(pw2).password(true).desired_width(f32::INFINITY));
                     ui.add_space(4.0);
-                    ui.checkbox(with_keys, "SSH-Schlüssel einschließen (auch die privaten)");
-                    ui.checkbox(with_config, "SSH-Konfiguration und bekannte Server einschließen (.ssh/config, known_hosts)");
+                    ui.checkbox(with_keys, t!("SSH-Schlüssel einschließen (auch die privaten)", "Include SSH keys (including private ones)"));
+                    ui.checkbox(with_config, t!("SSH-Konfiguration und bekannte Server einschließen (.ssh/config, known_hosts)", "Include SSH configuration and known servers (.ssh/config, known_hosts)"));
                     let short = pw1.chars().count() < 8;
                     let differ = pw1 != pw2;
                     let hint = if short {
-                        "Mindestens 8 Zeichen."
+                        t!("Mindestens 8 Zeichen.", "At least 8 characters.")
                     } else if differ {
-                        "Die Passwörter stimmen nicht überein."
+                        t!("Die Passwörter stimmen nicht überein.", "The passwords do not match.")
                     } else {
-                        "Ohne dieses Passwort lässt sich die Datei nicht mehr öffnen – gut aufbewahren."
+                        t!("Ohne dieses Passwort lässt sich die Datei nicht mehr öffnen – gut aufbewahren.", "Without this password the file can no longer be opened – keep it safe.")
                     };
                     ui.label(RichText::new(hint).small().color(if short || differ { theme::WARN() } else { theme::TEXT_DIM() }));
                     ui.add_space(10.0);
                     ui.horizontal(|ui| {
-                        if busy.is_none() && ui.add_enabled(!short && !differ, accent_btn("Speichern unter …")).clicked() {
+                        if busy.is_none() && ui.add_enabled(!short && !differ, accent_btn(t!("Speichern unter …", "Save as …"))).clicked() {
                             go = true;
                         }
-                        if busy.is_none() && ui.button("Abbrechen").clicked() {
+                        if busy.is_none() && ui.button(t!("Abbrechen", "Cancel")).clicked() {
                             close = true;
                         }
                     });
                 }
                 Dialog::Import { path, pw, replace, .. } => {
-                    ui.heading("Backup einlesen");
+                    ui.heading(t!("Backup einlesen", "Import backup"));
                     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
                     ui.label(RichText::new(name).monospace().color(theme::TEXT_DIM()));
                     ui.add_space(8.0);
-                    ui.label("Passwort der Datei");
+                    ui.label(t!("Passwort der Datei", "File password"));
                     let r = ui.add(egui::TextEdit::singleline(pw).password(true).desired_width(f32::INFINITY));
                     if r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) && !pw.is_empty() {
                         go = true;
                     }
                     ui.add_space(6.0);
-                    ui.radio_value(replace, false, "Zusammenführen – nur Neues hinzufügen");
-                    ui.radio_value(replace, true, "Ersetzen – die jetzigen Daten durch die der Datei ersetzen");
+                    ui.radio_value(replace, false, t!("Zusammenführen – nur Neues hinzufügen", "Merge – add only what is new"));
+                    ui.radio_value(replace, true, t!("Ersetzen – die jetzigen Daten durch die der Datei ersetzen", "Replace – replace the current data with the file's"));
                     ui.label(
-                        RichText::new("Schlüssel, SSH-Konfiguration und bekannte Server werden in den Ordner .ssh übernommen – Vorhandenes wird nie überschrieben, nur ergänzt.")
+                        RichText::new(t!("Schlüssel, SSH-Konfiguration und bekannte Server werden in den Ordner .ssh übernommen – Vorhandenes wird nie überschrieben, nur ergänzt.", "Keys, SSH configuration and known servers are imported into the .ssh folder – existing items are never overwritten, only added to."))
                             .small()
                             .color(theme::TEXT_DIM()),
                     );
                     ui.add_space(10.0);
                     ui.horizontal(|ui| {
-                        if busy.is_none() && ui.add_enabled(!pw.is_empty(), accent_btn("Einlesen")).clicked() {
+                        if busy.is_none() && ui.add_enabled(!pw.is_empty(), accent_btn(t!("Einlesen", "Import"))).clicked() {
                             go = true;
                         }
-                        if busy.is_none() && ui.button("Abbrechen").clicked() {
+                        if busy.is_none() && ui.button(t!("Abbrechen", "Cancel")).clicked() {
                             close = true;
                         }
                     });
@@ -495,13 +495,13 @@ impl App {
         match self.exchange.dialog.as_ref() {
             Some(Dialog::Export { pw1, with_keys, with_config, .. }) => {
                 if self.demo {
-                    self.toast(ctx, "In der Vorschau nicht verfügbar");
+                    self.toast(ctx, t!("In der Vorschau nicht verfügbar", "Not available in demo mode"));
                     return;
                 }
                 let dir = model::backup_dir();
                 let _ = std::fs::create_dir_all(&dir);
                 let Some(path) = rfd::FileDialog::new()
-                    .set_title("Verschlüsseltes Backup speichern")
+                    .set_title(t!("Verschlüsseltes Backup speichern", "Save encrypted backup"))
                     .set_directory(&dir)
                     .add_filter("Remotes-Commander-Backup", &[crypto::EXTENSION])
                     .set_file_name(format!("Remotes-Commander-Backup-{}.{}", today(), crypto::EXTENSION))
@@ -520,16 +520,16 @@ impl App {
                     sync: None,
                 };
                 let pw = pw1.clone();
-                self.exchange_job(ctx, "Wird verschlüsselt …", move || {
+                self.exchange_job(ctx, t!("Wird verschlüsselt …", "Encrypting …"), move || {
                     match crypto::encrypt(&contents, &pw).and_then(|t| std::fs::write(&path, t).map_err(|e| e.to_string())) {
                         Ok(()) => Done::Exported(path),
-                        Err(e) => Done::Failed(format!("Export fehlgeschlagen: {e}")),
+                        Err(e) => Done::Failed(tf!("Export fehlgeschlagen: {e}", "Export failed: {e}")),
                     }
                 });
             }
             Some(Dialog::Import { text, pw, replace, .. }) => {
                 let (text, pw, replace) = (text.clone(), pw.clone(), *replace);
-                self.exchange_job(ctx, "Wird entschlüsselt …", move || match crypto::decrypt(&text, &pw) {
+                self.exchange_job(ctx, t!("Wird entschlüsselt …", "Decrypting …"), move || match crypto::decrypt(&text, &pw) {
                     Ok(c) => Done::Decrypted(Box::new(c), replace),
                     Err(e) => Done::Failed(e),
                 });
@@ -586,7 +586,7 @@ pub(crate) fn merge_config(existing: &str, incoming: &str) -> (String, usize) {
     if !out.is_empty() && !out.ends_with('\n') {
         out.push('\n');
     }
-    out.push_str("\n# Aus SSH-Commander-Backup übernommen\n");
+    out.push_str(t!("\n# Aus SSH-Commander-Backup übernommen\n", "\n# Imported from SSH Commander backup\n"));
     out.push_str(&extra);
     (out, added)
 }

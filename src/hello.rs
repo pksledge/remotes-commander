@@ -33,16 +33,16 @@ mod win {
     }
 
     fn text(e: windows::core::Error) -> String {
-        format!("Windows Hello nicht erreichbar: {}", e.message())
+        tf!("Windows Hello nicht erreichbar: {}", "Windows Hello not reachable: {}", e.message())
     }
 
     fn refused(status: S) -> String {
         match status {
-            S::UserCanceled => CANCELED.into(),
-            S::NotFound => GONE.into(),
-            S::UserPrefersPassword => "Windows Hello verlangt hier das Kennwort – bitte in Windows mit PIN, Gesicht oder Finger bestätigen.".into(),
-            S::SecurityDeviceLocked => "Das Sicherheitsgerät (TPM) ist gesperrt – zu viele Fehlversuche. Bitte warten und erneut versuchen.".into(),
-            other => format!("Windows Hello hat abgelehnt (Status {}).", other.0),
+            S::UserCanceled => crate::i18n::tr(CANCELED).into(),
+            S::NotFound => crate::i18n::tr(GONE).into(),
+            S::UserPrefersPassword => t!("Windows Hello verlangt hier das Kennwort – bitte in Windows mit PIN, Gesicht oder Finger bestätigen.", "Windows Hello asks for the password here – please confirm in Windows with PIN, face or fingerprint.").into(),
+            S::SecurityDeviceLocked => t!("Das Sicherheitsgerät (TPM) ist gesperrt – zu viele Fehlversuche. Bitte warten und erneut versuchen.", "The security device (TPM) is locked – too many failed attempts. Please wait and try again.").into(),
+            other => tf!("Windows Hello hat abgelehnt (Status {}).", "Windows Hello declined (status {}).", other.0),
         }
     }
 
@@ -86,7 +86,7 @@ mod win {
         if !supported()? {
             return Err(super::missing().into());
         }
-        let key = open(name)?.ok_or_else(|| GONE.to_string())?;
+        let key = open(name)?.ok_or_else(|| crate::i18n::tr(GONE).to_string())?;
         let data = CryptographicBuffer::CreateFromByteArray(challenge).map_err(text)?;
         bring_prompt_forward();
         let signed = key.RequestSignAsync(&data).and_then(|op| op.join()).map_err(text)?;
@@ -140,7 +140,7 @@ pub const REMOTE: &str = "Windows Hello geht nicht über Remotedesktop. Am PC se
 /// Why Windows Hello has nothing to offer: the session, or the setup.
 #[allow(dead_code)]
 pub fn missing() -> &'static str {
-    if remote_session() { REMOTE } else { NOT_SET_UP }
+    if remote_session() { crate::i18n::tr(REMOTE) } else { crate::i18n::tr(NOT_SET_UP) }
 }
 
 /// This is a Remote Desktop session (RDP). `RC_FERNSITZUNG=1` says so for a check at
@@ -171,13 +171,13 @@ pub fn supported() -> Result<bool, String> {
 #[cfg(not(windows))]
 #[allow(dead_code)]
 pub fn ensure(_name: &str) -> Result<(), String> {
-    Err(ELSEWHERE.into())
+    Err(crate::i18n::tr(ELSEWHERE).into())
 }
 
 #[cfg(not(windows))]
 #[allow(dead_code)]
 pub fn sign(_name: &str, _challenge: &[u8]) -> Result<Vec<u8>, String> {
-    Err(ELSEWHERE.into())
+    Err(crate::i18n::tr(ELSEWHERE).into())
 }
 
 #[cfg(not(windows))]

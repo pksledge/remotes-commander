@@ -103,22 +103,22 @@ fn pick(v: &Vault, s: &Sel) -> Result<usize, String> {
         .map(|(i, _)| i)
         .collect();
     let who = match &s.benutzer {
-        Some(u) => format!("„{}“ ({}, Benutzer {u})", s.name, s.adresse),
+        Some(u) => tf!("„{}“ ({}, Benutzer {u})", "“{}” ({}, user {u})", s.name, s.adresse),
         None => format!("„{}“ ({})", s.name, s.adresse),
     };
     match hits.len() {
         1 => Ok(hits[0]),
-        0 => Err(format!("{who}: kein solcher Eintrag")),
-        n => Err(format!("{who}: {n} Einträge passen – den SSH-Benutzer dazu nennen")),
+        0 => Err(tf!("{who}: kein solcher Eintrag", "{who}: no such entry")),
+        n => Err(tf!("{who}: {n} Einträge passen – den SSH-Benutzer dazu nennen", "{who}: {n} entries match – also specify the SSH user")),
     }
 }
 
 fn new_host(v: &mut Vault, n: &Neu) -> Result<Host, String> {
     if n.name.trim().is_empty() {
-        return Err("Ein neuer Host braucht einen Namen".into());
+        return Err(t!("Ein neuer Host braucht einen Namen", "A new host needs a name").into());
     }
     if v.hosts.iter().any(|h| h.display_name() == n.name.trim() && h.address.trim() == n.adresse.trim()) {
-        return Err(format!("„{}“ ({}) gibt es schon", n.name, n.adresse));
+        return Err(tf!("„{}“ ({}) gibt es schon", "“{}” ({}) already exists", n.name, n.adresse));
     }
     let id = v.new_id();
     Ok(Host {
@@ -149,24 +149,24 @@ pub fn apply(v: &mut Vault, plan: &Plan) -> Result<Vec<String>, Vec<String>> {
                 let i = pick(v, s)?;
                 let id = v.hosts[i].id;
                 if let Some(f) = v.forwards.iter().find(|f| f.host_id == id) {
-                    return Err(format!("„{}“ ({}) wird noch von der Portweiterleitung „{}“ gebraucht", s.name, s.adresse, f.label));
+                    return Err(tf!("„{}“ ({}) wird noch von der Portweiterleitung „{}“ gebraucht", "“{}” ({}) is still used by the port forwarding “{}”", s.name, s.adresse, f.label));
                 }
                 if let Some(w) = v.workspaces.iter().find(|w| w.left.host_id == id || w.right.host_id == id) {
-                    return Err(format!("„{}“ ({}) wird noch vom Arbeitsbereich „{}“ gebraucht", s.name, s.adresse, w.name));
+                    return Err(tf!("„{}“ ({}) wird noch vom Arbeitsbereich „{}“ gebraucht", "“{}” ({}) is still used by the workspace “{}”", s.name, s.adresse, w.name));
                 }
                 v.hosts.remove(i);
                 Ok(match &s.benutzer {
-                    Some(u) => format!("gelöscht: „{}“ ({}, Benutzer {u})", s.name, s.adresse),
-                    None => format!("gelöscht: „{}“ ({})", s.name, s.adresse),
+                    Some(u) => tf!("gelöscht: „{}“ ({}, Benutzer {u})", "deleted: “{}” ({}, user {u})", s.name, s.adresse),
+                    None => tf!("gelöscht: „{}“ ({})", "deleted: “{}” ({})", s.name, s.adresse),
                 })
             }
             Step::VncUebernehmen { von, nach } => {
                 let (a, b) = (pick(v, von)?, pick(v, nach)?);
                 if a == b {
-                    return Err(format!("„{}“: VNC von sich selbst übernehmen geht nicht", von.name));
+                    return Err(tf!("„{}“: VNC von sich selbst übernehmen geht nicht", "“{}”: copying VNC from itself is not possible", von.name));
                 }
                 if !v.hosts[a].vnc {
-                    return Err(format!("„{}“ ({}) hat kein VNC eingerichtet", von.name, von.adresse));
+                    return Err(tf!("„{}“ ({}) hat kein VNC eingerichtet", "“{}” ({}) has no VNC set up", von.name, von.adresse));
                 }
                 let from = v.hosts[a].clone();
                 let to = &mut v.hosts[b];
@@ -176,7 +176,7 @@ pub fn apply(v: &mut Vault, plan: &Plan) -> Result<Vec<String>, Vec<String>> {
                 to.vnc_password = from.vnc_password;
                 to.vnc_view_only = from.vnc_view_only;
                 to.vnc_scaling = from.vnc_scaling;
-                Ok(format!("VNC von „{}“ ({}) nach „{}“ ({}) übernommen", von.name, von.adresse, nach.name, nach.adresse))
+                Ok(tf!("VNC von „{}“ ({}) nach „{}“ ({}) übernommen", "VNC copied from “{}” ({}) to “{}” ({})", von.name, von.adresse, nach.name, nach.adresse))
             }
             Step::Aendern { host, adresse, benutzer, schluessel, tags, gruppe, zweite_adresse, webseiten_dazu, rustdesk, rustdesk_id, rdp } => {
                 let i = pick(v, host)?;
@@ -190,17 +190,17 @@ pub fn apply(v: &mut Vault, plan: &Plan) -> Result<Vec<String>, Vec<String>> {
                         }
                     }
                 };
-                set(&mut h.address, adresse, "Adresse");
-                set(&mut h.username, benutzer, "Benutzer");
-                set(&mut h.identity_file, schluessel, "Schlüssel");
+                set(&mut h.address, adresse, t!("Adresse", "Address"));
+                set(&mut h.username, benutzer, t!("Benutzer", "User"));
+                set(&mut h.identity_file, schluessel, t!("Schlüssel", "Key"));
                 set(&mut h.tags, tags, "Tags");
-                set(&mut h.group, gruppe, "Gruppe");
-                set(&mut h.address2, zweite_adresse, "Zweite Adresse");
+                set(&mut h.group, gruppe, t!("Gruppe", "Group"));
+                set(&mut h.address2, zweite_adresse, t!("Zweite Adresse", "Second address"));
                 set(&mut h.rustdesk_id, rustdesk_id, "RustDesk-ID");
-                for (field, new, label) in [(&mut h.rustdesk, rustdesk, "RustDesk"), (&mut h.rdp, rdp, "Remotedesktop")] {
+                for (field, new, label) in [(&mut h.rustdesk, rustdesk, "RustDesk"), (&mut h.rdp, rdp, t!("Remotedesktop", "Remote Desktop"))] {
                     if let Some(n) = new {
                         if *field != *n {
-                            what.push(format!("{label}: {}", if *n { "an" } else { "aus" }));
+                            what.push(format!("{label}: {}", if *n { "an" } else { t!("aus", "off") }));
                             *field = *n;
                         }
                     }
@@ -210,29 +210,29 @@ pub fn apply(v: &mut Vault, plan: &Plan) -> Result<Vec<String>, Vec<String>> {
                     if h.web.iter().any(|w| w.origin() == page.origin()) {
                         continue;
                     }
-                    what.push(format!("Webseite dazu: {}", page.origin()));
+                    what.push(tf!("Webseite dazu: {}", "Related web page: {}", page.origin()));
                     h.web.push(page);
                 }
                 if what.is_empty() {
-                    return Ok(format!("unverändert: „{}“ ({}) – steht schon so da", host.name, host.adresse));
+                    return Ok(tf!("unverändert: „{}“ ({}) – steht schon so da", "unchanged: “{}” ({}) – already set that way", host.name, host.adresse));
                 }
-                Ok(format!("geändert: „{}“ ({}) – {}", host.name, host.adresse, what.join("; ")))
+                Ok(tf!("geändert: „{}“ ({}) – {}", "changed: “{}” ({}) – {}", host.name, host.adresse, what.join("; ")))
             }
             Step::WebseiteVerschieben { von, adresse, nach_neu } => {
                 let i = pick(v, von)?;
                 let want = adresse.trim().trim_end_matches('/').to_lowercase();
                 let pages: Vec<usize> = v.hosts[i].web.iter().enumerate().filter(|(_, w)| w.origin() == want).map(|(n, _)| n).collect();
                 if pages.len() != 1 {
-                    return Err(format!("„{}“ ({}): {} Webseiten unter {adresse}, genau eine erwartet", von.name, von.adresse, pages.len()));
+                    return Err(tf!("„{}“ ({}): {} Webseiten unter {adresse}, genau eine erwartet", "“{}” ({}): {} web pages at {adresse}, exactly one expected", von.name, von.adresse, pages.len()));
                 }
                 let id = v.hosts[i].id;
                 if v.workspaces.iter().any(|w| [&w.left, &w.right].iter().any(|p| p.host_id == id && p.kind == "web")) {
-                    return Err(format!("„{}“ ({}): ein Arbeitsbereich zeigt eine Webseite dieses Hosts – bitte in der App verschieben", von.name, von.adresse));
+                    return Err(tf!("„{}“ ({}): ein Arbeitsbereich zeigt eine Webseite dieses Hosts – bitte in der App verschieben", "“{}” ({}): a workspace shows a web page of this host – please move it in the app", von.name, von.adresse));
                 }
                 let mut host = new_host(v, nach_neu)?;
                 let page = v.hosts[i].web.remove(pages[0]);
                 host.web.insert(0, page);
-                let line = format!("Webseite {adresse} von „{}“ ({}) zum neuen Host „{}“ ({}) verschoben", von.name, von.adresse, host.label, host.address);
+                let line = tf!("Webseite {adresse} von „{}“ ({}) zum neuen Host „{}“ ({}) verschoben", "Web page {adresse} moved from “{}” ({}) to the new host “{}” ({})", von.name, von.adresse, host.label, host.address);
                 v.hosts.push(host);
                 Ok(line)
             }
@@ -243,10 +243,10 @@ pub fn apply(v: &mut Vault, plan: &Plan) -> Result<Vec<String>, Vec<String>> {
                     kinds.push("SSH".to_string());
                 }
                 if host.rdp {
-                    kinds.push("Remotedesktop".to_string());
+                    kinds.push(t!("Remotedesktop", "Remote Desktop").to_string());
                 }
                 kinds.extend(host.web.iter().map(|w| format!("Web {}", w.origin())));
-                let line = format!("angelegt: „{}“ ({}){}", host.label, host.address, if kinds.is_empty() { String::new() } else { format!(" – {}", kinds.join(", ")) });
+                let line = tf!("angelegt: „{}“ ({}){}", "created: “{}” ({}){}", host.label, host.address, if kinds.is_empty() { String::new() } else { format!(" – {}", kinds.join(", ")) });
                 v.hosts.push(host);
                 Ok(line)
             }
@@ -262,19 +262,19 @@ pub fn apply(v: &mut Vault, plan: &Plan) -> Result<Vec<String>, Vec<String>> {
 /// Copies the files the plan changes aside, as they are, into a folder of their own
 /// in the data folder; returns that folder.
 fn backup() -> Result<std::path::PathBuf, String> {
-    let dir = crate::model::data_dir().ok_or("Kein Datenordner")?;
+    let dir = crate::model::data_dir().ok_or(t!("Kein Datenordner", "No data folder"))?;
     let target = dir.join(format!("sicherung-vor-hostplan-{}", crate::model::now()));
-    std::fs::create_dir_all(&target).map_err(|e| format!("Sicherungsordner ließ sich nicht anlegen: {e}"))?;
+    std::fs::create_dir_all(&target).map_err(|e| tf!("Sicherungsordner ließ sich nicht anlegen: {e}", "Backup folder could not be created: {e}"))?;
     let mut copied = 0;
     for f in ["vault.json", "sync_base.json"] {
         let from = dir.join(f);
         if from.exists() {
-            std::fs::copy(&from, target.join(f)).map_err(|e| format!("{f} ließ sich nicht sichern: {e}"))?;
+            std::fs::copy(&from, target.join(f)).map_err(|e| tf!("{f} ließ sich nicht sichern: {e}", "{f} could not be backed up: {e}"))?;
             copied += 1;
         }
     }
     if copied == 0 {
-        return Err("Nichts zu sichern gefunden (vault.json fehlt)".into());
+        return Err(t!("Nichts zu sichern gefunden (vault.json fehlt)", "Nothing to back up found (vault.json is missing)").into());
     }
     Ok(target)
 }

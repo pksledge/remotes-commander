@@ -124,7 +124,7 @@ impl RdpTab {
         match status {
             Status::Failed(Failure::SignIn(why)) => {
                 // Refused: ask again in the tab, with the reason.
-                self.ask = Some(Ask { user: n_user(n), remember: true, message: Some(format!("Anmeldung abgelehnt: {why}")), ..Default::default() });
+                self.ask = Some(Ask { user: n_user(n), remember: true, message: Some(tf!("Anmeldung abgelehnt: {why}", "Login rejected: {why}")), ..Default::default() });
                 n.stop();
             }
             Status::Failed(f) => {
@@ -208,7 +208,7 @@ impl RdpTab {
                         self.area = (r.2, r.3);
                     } else {
                         self.connecting = false;
-                        self.error = Some("Die Verbindung konnte nicht gestartet werden.".into());
+                        self.error = Some(t!("Die Verbindung konnte nicht gestartet werden.", "The connection could not be started.").into());
                     }
                     self.session = Some(s);
                 }
@@ -242,7 +242,7 @@ impl RdpTab {
                     self.ask = Some(Ask {
                         user: self.cred.username.clone(),
                         remember: true,
-                        message: reason.clone().or(Some("Die Anmeldung wurde nicht angenommen.".into())),
+                        message: reason.clone().or(Some(t!("Die Anmeldung wurde nicht angenommen.", "The login was not accepted.").into())),
                         ..Default::default()
                     });
                     s.place((0, 0, 1, 1), false);
@@ -252,8 +252,8 @@ impl RdpTab {
                 }
                 self.error = Some(match (reason, s.ever_connected) {
                     (Some(r), _) => r,
-                    (None, true) => "Die Sitzung wurde beendet.".into(),
-                    (None, false) => "Die Verbindung konnte nicht hergestellt werden. Einzelheiten stehen in %TEMP%\\remotes-commander-embed.log.".into(),
+                    (None, true) => t!("Die Sitzung wurde beendet.", "The session has ended.").into(),
+                    (None, false) => t!("Die Verbindung konnte nicht hergestellt werden. Einzelheiten stehen in %TEMP%\\remotes-commander-embed.log.", "The connection could not be established. Details are in %TEMP%\\remotes-commander-embed.log.").into(),
                 });
             }
         }
@@ -330,15 +330,15 @@ impl App {
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     let (txt, col) = if asking {
-                        ("Anmeldung".to_string(), crate::theme::WARN())
+                        (t!("Anmeldung", "Login").to_string(), crate::theme::WARN())
                     } else if connected && !logged_in {
-                        ("Verbunden – Anmeldung läuft …".to_string(), crate::theme::WARN())
+                        (t!("Verbunden – Anmeldung läuft …", "Connected – logging in …").to_string(), crate::theme::WARN())
                     } else if connected {
-                        ("Verbunden".to_string(), crate::theme::ACCENT())
+                        (t!("Verbunden", "Connected").to_string(), crate::theme::ACCENT())
                     } else if live {
-                        ("Verbindet …".to_string(), crate::theme::TERM_DIM())
+                        (t!("Verbindet …", "Connecting …").to_string(), crate::theme::TERM_DIM())
                     } else {
-                        (error.clone().unwrap_or_else(|| "Getrennt".into()), crate::theme::TERM_DIM())
+                        (error.clone().unwrap_or_else(|| t!("Getrennt", "Disconnected").into()), crate::theme::TERM_DIM())
                     };
                     ui.label(RichText::new("●").color(col));
                     ui.label(RichText::new(txt).color(crate::theme::TERM_FG()));
@@ -348,32 +348,32 @@ impl App {
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if failed_early {
                             use_mstsc = ui
-                                .button("Mit Windows-Remotedesktop im Tab öffnen")
-                                .on_hover_text("mstsc mit Verbindungsdatei (Zwischenablage, Laufwerke, Smartcards) in diesem Tab")
+                                .button(t!("Mit Windows-Remotedesktop im Tab öffnen", "Open in a tab with Windows Remote Desktop"))
+                                .on_hover_text(t!("mstsc mit Verbindungsdatei (Zwischenablage, Laufwerke, Smartcards) in diesem Tab", "mstsc with connection file (clipboard, drives, smart cards) in this tab"))
                                 .clicked();
                         }
                         if !live {
-                            reconnect = ui.button("Neu verbinden").clicked();
+                            reconnect = ui.button(t!("Neu verbinden", "Reconnect")).clicked();
                         }
                         if !asking && !(connected && logged_in) {
-                            ask_again = ui.button("Anmeldung …").on_hover_text("Benutzer und Kennwort hier eingeben und im Tresor speichern, damit sie auf allen Geräten da sind").clicked();
+                            ask_again = ui.button(t!("Anmeldung …", "Login …")).on_hover_text(t!("Benutzer und Kennwort hier eingeben und im Tresor speichern, damit sie auf allen Geräten da sind", "Enter user and password here and save them in the vault so they are available on all devices")).clicked();
                         }
                         else if connected && native {
                             if in_full {
-                                back_to_tab = ui.button("Vollbild beenden").on_hover_text("Zurück in den Tab (auch: Fenster schließen)").clicked();
+                                back_to_tab = ui.button(t!("Vollbild beenden", "Exit full screen")).on_hover_text(t!("Zurück in den Tab (auch: Fenster schließen)", "Back to the tab (also: close the window)")).clicked();
                             } else {
-                                full = ui.button("Vollbild").on_hover_text("Der entfernte Desktop über den ganzen Bildschirm, in einem Fenster für sich").clicked();
+                                full = ui.button(t!("Vollbild", "Full screen")).on_hover_text(t!("Der entfernte Desktop über den ganzen Bildschirm, in einem Fenster für sich", "The remote desktop across the whole screen, in a window of its own")).clicked();
                             }
-                            cad = ui.button("Strg+Alt+Entf").clicked();
+                            cad = ui.button(t!("Strg+Alt+Entf", "Ctrl+Alt+Del")).clicked();
                             ui.label(
-                                RichText::new("Einfügen: ⌘V / Strg+V schickt die Zwischenablage mit")
+                                RichText::new(t!("Einfügen: ⌘V / Strg+V schickt die Zwischenablage mit", "Paste: ⌘V / Ctrl+V sends the clipboard along"))
                                     .small()
                                     .color(crate::theme::TERM_DIM()),
                             );
                         } else if connected {
                             full = ui
-                                .button("Vollbild")
-                                .on_hover_text("Ganzer Bildschirm; über die Verbindungsleiste oben zurück")
+                                .button(t!("Vollbild", "Full screen"))
+                                .on_hover_text(t!("Ganzer Bildschirm; über die Verbindungsleiste oben zurück", "Full screen; use the connection bar at the top to go back"))
                                 .clicked();
                         }
                     });
@@ -393,30 +393,30 @@ impl App {
                     ui.vertical_centered(|ui| {
                         ui.add_space((r.height() * 0.22).max(20.0));
                         ui.set_max_width(380.0);
-                        ui.label(RichText::new("Anmeldung am entfernten Rechner").size(17.0).strong().color(crate::theme::TERM_FG()));
+                        ui.label(RichText::new(t!("Anmeldung am entfernten Rechner", "Login to the remote computer")).size(17.0).strong().color(crate::theme::TERM_FG()));
                         ui.add_space(4.0);
                         if let Some(m) = &a.message {
                             ui.label(RichText::new(m).color(crate::theme::WARN()));
                         }
                         ui.add_space(10.0);
-                        ui.add(egui::TextEdit::singleline(&mut a.user).hint_text("Benutzer, z. B. RECHNERNAME\\benutzer").desired_width(360.0));
+                        ui.add(egui::TextEdit::singleline(&mut a.user).hint_text(t!("Benutzer, z. B. RECHNERNAME\\benutzer", "User, e.g. COMPUTERNAME\\user")).desired_width(360.0));
                         ui.add_space(4.0);
-                        let pw = ui.add(egui::TextEdit::singleline(&mut a.password).password(true).hint_text("Kennwort").desired_width(360.0));
+                        let pw = ui.add(egui::TextEdit::singleline(&mut a.password).password(true).hint_text(t!("Kennwort", "Password")).desired_width(360.0));
                         if a.password.is_empty() && !a.user.is_empty() && !pw.has_focus() && ui.memory(|m| m.focused().is_none()) {
                             pw.request_focus();
                         }
                         let enter = pw.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
                         ui.add_space(6.0);
-                        ui.checkbox(&mut a.remember, "Im Tresor speichern (verschlüsselt, wird mit synchronisiert)");
+                        ui.checkbox(&mut a.remember, t!("Im Tresor speichern (verschlüsselt, wird mit synchronisiert)", "Save in vault (encrypted, synced too)"));
                         ui.add_space(10.0);
                         let ok = !a.user.trim().is_empty() && !a.password.is_empty();
-                        if (ui.add_enabled(ok, crate::widgets::accent_btn("Verbinden")).clicked() || enter) && ok {
+                        if (ui.add_enabled(ok, crate::widgets::accent_btn(t!("Verbinden", "Connect"))).clicked() || enter) && ok {
                             sign_in = true;
                         }
                     });
                 } else if !live {
                     ui.centered_and_justified(|ui| {
-                        ui.label(RichText::new(error.clone().unwrap_or_else(|| "Getrennt".into())).color(crate::theme::TERM_FG()));
+                        ui.label(RichText::new(error.clone().unwrap_or_else(|| t!("Getrennt", "Disconnected").into())).color(crate::theme::TERM_FG()));
                     });
                 }
                 r
@@ -519,7 +519,7 @@ impl App {
             let builder = egui::ViewportBuilder::default().with_title(title.as_str()).with_inner_size([1280.0, 800.0]).with_fullscreen(true);
             let back = ctx.show_viewport_immediate(id, builder, |ui, _| {
                 if locked {
-                    ui.centered_and_justified(|ui| ui.label("Remotes! Commander ist gesperrt"));
+                    ui.centered_and_justified(|ui| ui.label(t!("Remotes! Commander ist gesperrt", "Remotes! Commander is locked")));
                 } else {
                     self.rdp_view(ui, i);
                 }

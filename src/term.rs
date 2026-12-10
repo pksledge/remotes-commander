@@ -52,16 +52,16 @@ pub struct Session {
 /// closing line.
 fn failure_hint(screen: &str) -> &'static str {
     if screen.contains("Permission denied (publickey") {
-        "\x1b[33mDer Server hat keinen angebotenen Schlüssel angenommen. Häufige Ursache: Der Schlüssel steht in \
+        t!("\x1b[33mDer Server hat keinen angebotenen Schlüssel angenommen. Häufige Ursache: Der Schlüssel steht in \
          authorized_keys mit from=\"IP\" und ist damit an einen anderen Rechner gebunden (im Server-Protokoll \
          „Refused by key options“). Im Host unter „Schlüssel“ einen anderen Schlüssel wählen – dann wird nur \
-         dieser angeboten.\x1b[0m\r\n"
+         dieser angeboten.\x1b[0m\r\n", "\u{1b}[33mThe server accepted none of the offered keys. Common cause: the key is listed in authorized_keys with from=\"IP\" and is therefore bound to a different computer (in the server log “Refused by key options”). In the host, choose a different key under “Key” – then only that one is offered.\u{1b}[0m\r\n")
     } else if screen.contains("REMOTE HOST IDENTIFICATION HAS CHANGED") {
-        "\x1b[33mDer Server meldet sich mit einem anderen Host-Schlüssel als beim letzten Mal. Ist er neu \
-         aufgesetzt, unter „Bekannte Hosts“ den alten Eintrag löschen.\x1b[0m\r\n"
+        t!("\x1b[33mDer Server meldet sich mit einem anderen Host-Schlüssel als beim letzten Mal. Ist er neu \
+         aufgesetzt, unter „Bekannte Hosts“ den alten Eintrag löschen.\x1b[0m\r\n", "\u{1b}[33mThe server presents a different host key than last time. If it was set up anew, delete the old entry under “Known hosts”.\u{1b}[0m\r\n")
     } else if screen.contains("Too many authentication failures") {
-        "\x1b[33mZu viele Schlüssel angeboten. Im Host einen bestimmten Schlüssel wählen, dann wird nur \
-         dieser verwendet.\x1b[0m\r\n"
+        t!("\x1b[33mZu viele Schlüssel angeboten. Im Host einen bestimmten Schlüssel wählen, dann wird nur \
+         dieser verwendet.\x1b[0m\r\n", "\u{1b}[33mToo many keys offered. Choose a specific key in the host, then only that one is used.\u{1b}[0m\r\n")
     } else {
         ""
     }
@@ -385,7 +385,7 @@ impl Session {
         let made = std::thread::spawn(move || {
             let pair = native_pty_system()
                 .openpty(PtySize { rows: size.0, cols: size.1, pixel_width: 0, pixel_height: 0 })
-                .map_err(|e| format!("Terminal konnte nicht geöffnet werden: {e}"))?;
+                .map_err(|e| tf!("Terminal konnte nicht geöffnet werden: {e}", "Terminal could not be opened: {e}"))?;
             let mut cmd = CommandBuilder::new(&program);
             cmd.args(&args);
             if let Some(home) = dirs::home_dir() {
@@ -398,12 +398,12 @@ impl Session {
             let child = pair
                 .slave
                 .spawn_command(cmd)
-                .map_err(|e| format!("{program} konnte nicht gestartet werden: {e}"))?;
+                .map_err(|e| tf!("{program} konnte nicht gestartet werden: {e}", "{program} could not be started: {e}"))?;
             drop(pair.slave);
             Ok::<_, String>((pair.master, child))
         })
         .join()
-        .unwrap_or_else(|_| Err("Das Terminal konnte nicht gestartet werden".into()));
+        .unwrap_or_else(|_| Err(t!("Das Terminal konnte nicht gestartet werden", "The terminal could not be started").into()));
         let (master, child) = match made {
             Ok(m) => m,
             Err(e) => {
@@ -512,11 +512,11 @@ impl Session {
             if let Ok(Some(status)) = child.try_wait() {
                 self.exited = true;
                 let msg = if status.success() {
-                    "\r\n\x1b[90m── Sitzung beendet. Enter drücken zum Neuverbinden. ──\x1b[0m\r\n".to_string()
+                    t!("\r\n\x1b[90m── Sitzung beendet. Enter drücken zum Neuverbinden. ──\x1b[0m\r\n", "\r\n\u{1b}[90m── Session ended. Press Enter to reconnect. ──\u{1b}[0m\r\n").to_string()
                 } else {
                     let shown = self.parser.lock().unwrap().screen().contents();
-                    format!(
-                        "\r\n\x1b[33m── Verbindung geschlossen (Code {}). Enter drücken zum Neuverbinden. ──\x1b[0m\r\n{}",
+                    tf!(
+                        "\r\n\x1b[33m── Verbindung geschlossen (Code {}). Enter drücken zum Neuverbinden. ──\x1b[0m\r\n{}", "\r\n\u{1b}[33m── Connection closed (code {}). Press Enter to reconnect. ──\u{1b}[0m\r\n{}",
                         status.exit_code(),
                         failure_hint(&shown)
                     )
@@ -830,7 +830,7 @@ impl Session {
             painter.rect_filled(g.thumb, 3.0, if active { theme::ACCENT() } else { theme::TEXT_DIM() });
         }
         if scrolled {
-            let label = format!("↑ {} Zeilen zurück – tippen oder nach unten scrollen", screen.scrollback());
+            let label = tf!("↑ {} Zeilen zurück – tippen oder nach unten scrollen", "↑ {} lines back – type or scroll down", screen.scrollback());
             let pos = Pos2::new(rect.right() - 12.0 - BAR_WIDTH, rect.top() + 10.0);
             let g = painter.layout_no_wrap(label, FontId::proportional(12.0), theme::TEXT());
             let bg = Rect::from_min_size(pos - Vec2::new(g.size().x + 10.0, 4.0), g.size() + Vec2::new(16.0, 8.0));

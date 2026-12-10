@@ -109,22 +109,22 @@ pub fn check_rustdesk(peer: String) -> std::sync::mpsc::Receiver<String> {
         let cfg = rd_core::Config::from_rustdesk().unwrap_or_default();
         let probes = rd_core::probe_servers(&cfg);
         if let Some(bad) = probes.iter().find(|r| !r.ok) {
-            let _ = tx.send(format!("RustDesk-Server nicht erreichbar – {}: {}", bad.role, bad.detail));
+            let _ = tx.send(tf!("RustDesk-Server nicht erreichbar – {}: {}", "RustDesk server not reachable – {}: {}", bad.role, bad.detail));
             return;
         }
         if probes.is_empty() {
-            let _ = tx.send("In RustDesk ist kein Server eingestellt.".into());
+            let _ = tx.send(t!("In RustDesk ist kein Server eingestellt.", "No server is set in RustDesk.").into());
             return;
         }
         let mut log = |_l: String| {};
         let result = rd_core::reach_peer(&cfg, &peer, rd_core::messages::ConnType::Default, rd_core::rendezvous::PEER_HELLO_WAIT, &mut log);
         let _ = tx.send(match result {
-            Ok((link, h)) => format!(
-                "RustDesk {peer}: erreichbar{}{}{}{}",
-                if link.direct { " (direkt)" } else { " (über das Relay)" },
-                if h.verified { ", Identität geprüft" } else { "" },
-                if h.encrypted { ", verschlüsselt" } else { "" },
-                if h.login_challenge.is_some() { ", wartet auf das Kennwort" } else { "" }
+            Ok((link, h)) => tf!(
+                "RustDesk {peer}: erreichbar{}{}{}{}", "RustDesk {peer}: reachable{}{}{}{}",
+                if link.direct { t!(" (direkt)", " (direct)") } else { t!(" (über das Relay)", " (via the relay)") },
+                if h.verified { t!(", Identität geprüft", ", identity verified") } else { "" },
+                if h.encrypted { t!(", verschlüsselt", ", encrypted") } else { "" },
+                if h.login_challenge.is_some() { t!(", wartet auf das Kennwort", ", waiting for the password") } else { "" }
             ),
             Err(f) => format!("RustDesk {peer}: {}", f.text()),
         });
@@ -247,7 +247,7 @@ impl App {
         self.take_route(ctx, &mut host, Protocol::Smb);
         let address = crate::reach::real_address(&host.address);
         if address.is_empty() {
-            self.toast(ctx, "Für die Freigabe fehlt die Adresse des Hosts");
+            self.toast(ctx, t!("Für die Freigabe fehlt die Adresse des Hosts", "The host's address is missing for the share"));
             return;
         }
         #[cfg(windows)]
@@ -265,11 +265,11 @@ impl App {
                 if let Some(h) = self.vault.hosts.iter_mut().find(|h| h.id == host_id) {
                     h.last_connected = model::now();
                 }
-                self.vault.log(host.display_name(), &shown, "Freigabe");
+                self.vault.log(host.display_name(), &shown, t!("Freigabe", "Share"));
                 self.dirty = true;
-                self.toast(ctx, format!("{shown} wird geöffnet"));
+                self.toast(ctx, tf!("{shown} wird geöffnet", "{shown} is opening"));
             }
-            Err(e) => self.toast(ctx, format!("Die Freigabe konnte nicht geöffnet werden: {e}")),
+            Err(e) => self.toast(ctx, tf!("Die Freigabe konnte nicht geöffnet werden: {e}", "The share could not be opened: {e}")),
         }
     }
 
@@ -281,9 +281,9 @@ impl App {
         }
         match crate::wol::wake(&host.mac, &host.address) {
             Ok(text) => {
-                self.vault.log(host.display_name(), host.mac.trim(), "Aufwecken");
+                self.vault.log(host.display_name(), host.mac.trim(), t!("Aufwecken", "Wake"));
                 self.dirty = true;
-                self.toast(ctx, format!("{text}. Bis der Rechner antwortet, kann es eine Minute dauern."));
+                self.toast(ctx, tf!("{text}. Bis der Rechner antwortet, kann es eine Minute dauern.", "{text}. It may take a minute until the computer responds."));
             }
             Err(e) => self.toast(ctx, e),
         }
@@ -296,7 +296,7 @@ impl App {
             return;
         }
         let peer = host.rustdesk_target();
-        self.toast(ctx, format!("RustDesk {peer} wird geprüft …"));
+        self.toast(ctx, tf!("RustDesk {peer} wird geprüft …", "Checking RustDesk {peer} …"));
         self.rustdesk_checks.push(check_rustdesk(peer));
     }
 
@@ -332,7 +332,7 @@ impl App {
 
     pub(crate) fn not_in_preview(&mut self, ctx: &egui::Context) -> bool {
         if self.demo {
-            self.toast(ctx, "In der Vorschau nicht verfügbar");
+            self.toast(ctx, t!("In der Vorschau nicht verfügbar", "Not available in demo mode"));
         }
         self.demo
     }
@@ -359,16 +359,16 @@ impl App {
         let embed = cfg!(windows) && !fullscreen;
         let file = std::env::temp_dir().join(format!("remotes-commander-{}.rdp", host.id));
         if let Err(e) = std::fs::write(&file, host.rdp_file(!embed, w, h)) {
-            self.toast(ctx, format!("Verbindungsdatei konnte nicht geschrieben werden: {e}"));
+            self.toast(ctx, tf!("Verbindungsdatei konnte nicht geschrieben werden: {e}", "Connection file could not be written: {e}"));
             return;
         }
         if !host.windows_password.is_empty() {
             if let Err(e) = store_rdp_password(&host) {
-                self.toast(ctx, format!("Kennwort konnte nicht hinterlegt werden: {e}"));
+                self.toast(ctx, tf!("Kennwort konnte nicht hinterlegt werden: {e}", "Couldn't store the password: {e}"));
             }
         }
         let file_arg = file.to_string_lossy().into_owned();
-        let how = if fullscreen { "RDP (Vollbild)" } else { "RDP" };
+        let how = if fullscreen { t!("RDP (Vollbild)", "RDP (full screen)") } else { "RDP" };
         self.vault.log(host.display_name(), host.address.trim(), how);
         self.dirty = true;
         // On the own core (the Mac; Windows with RC_RDP=eigen): no .rdp file, no other
@@ -376,7 +376,7 @@ impl App {
         // screen (the tab stays and takes the session back when full screen ends).
         if control && crate::rdp_native::wanted() {
             let _ = std::fs::remove_file(&file);
-            let title = format!("{} · Remotedesktop", host.display_name());
+            let title = tf!("{} · Remotedesktop", "{} · Remote Desktop", host.display_name());
             let mut tab = crate::rdp_tab::RdpTab::new_native(&host);
             if fullscreen {
                 tab.full_window = Some(egui::ViewportId::from_hash_of(("rdp-vollbild", host.id, crate::model::now())));
@@ -388,17 +388,17 @@ impl App {
         // stored password goes to the control itself.
         #[cfg(windows)]
         if embed && control {
-            let title = format!("{} · Remotedesktop", host.display_name());
+            let title = tf!("{} · Remotedesktop", "{} · Remote Desktop", host.display_name());
             self.open_session(Session::rdp(title, Some(host.id), crate::rdp_tab::RdpTab::new(&host)));
             return;
         }
         if embed {
             match crate::embed::Embedded::launch(&windows_shell_path("mstsc.exe"), &[file_arg], "TscShellContainerClass") {
                 Ok(e) => {
-                    let title = format!("{} · Remotedesktop", host.display_name());
+                    let title = tf!("{} · Remotedesktop", "{} · Remote Desktop", host.display_name());
                     self.open_session(Session::window(title, Some(host.id), e));
                 }
-                Err(e) => self.toast(ctx, format!("Remotedesktop konnte nicht gestartet werden: {e}")),
+                Err(e) => self.toast(ctx, tf!("Remotedesktop konnte nicht gestartet werden: {e}", "Remote Desktop could not be started: {e}")),
             }
             return;
         }
@@ -407,8 +407,8 @@ impl App {
         #[cfg(not(windows))]
         let started = Command::new("open").arg(&file_arg).spawn();
         match started {
-            Ok(_) => self.toast(ctx, "Remotedesktop wird geöffnet"),
-            Err(e) => self.toast(ctx, format!("Remotedesktop konnte nicht gestartet werden: {e}")),
+            Ok(_) => self.toast(ctx, t!("Remotedesktop wird geöffnet", "Remote Desktop is opening")),
+            Err(e) => self.toast(ctx, tf!("Remotedesktop konnte nicht gestartet werden: {e}", "Remote Desktop could not be started: {e}")),
         }
     }
 
@@ -423,7 +423,7 @@ impl App {
         let program = crate::app::rustdesk_program();
         let target = host.rustdesk_target();
         if !host.rustdesk_id.trim().is_empty() && !model::valid_rustdesk_id(&host.rustdesk_id) {
-            self.toast(ctx, "Ungültige RustDesk-ID: 6–16 Zeichen (a–z, 0–9, - oder _), mit einem Buchstaben vorn – oder nur Ziffern");
+            self.toast(ctx, t!("Ungültige RustDesk-ID: 6–16 Zeichen (a–z, 0–9, - oder _), mit einem Buchstaben vorn – oder nur Ziffern", "Invalid RustDesk ID: 6–16 characters (a–z, 0–9, - or _), starting with a letter – or digits only"));
             return;
         }
         // Built in: a tab of our own, no RustDesk needed. The installed RustDesk is only
@@ -437,9 +437,9 @@ impl App {
         }
         if !installed {
             let why = if files {
-                "Die RustDesk-Dateiübertragung braucht noch das installierte RustDesk"
+                t!("Die RustDesk-Dateiübertragung braucht noch das installierte RustDesk", "RustDesk file transfer still needs the installed RustDesk")
             } else {
-                "Ohne RustDesk-ID geht es nur mit dem installierten RustDesk (Host bearbeiten: RustDesk-ID eintragen)"
+                t!("Ohne RustDesk-ID geht es nur mit dem installierten RustDesk (Host bearbeiten: RustDesk-ID eintragen)", "Without a RustDesk ID this only works with the installed RustDesk (edit host: enter RustDesk ID)")
             };
             self.toast(ctx, why);
             return;
@@ -448,7 +448,7 @@ impl App {
         let what = if files { "RustDesk-Dateien" } else { "RustDesk" };
         // One RustDesk window per connection, so each lands in a tab of its own.
         if !own_window && ensure_rustdesk_separate_windows() {
-            self.toast(ctx, "RustDesk ist jetzt auf ein Fenster je Verbindung gestellt. Das gilt, sobald RustDesk einmal ganz beendet und neu gestartet wurde.");
+            self.toast(ctx, t!("RustDesk ist jetzt auf ein Fenster je Verbindung gestellt. Das gilt, sobald RustDesk einmal ganz beendet und neu gestartet wurde.", "RustDesk is now set to one window per connection. This takes effect once RustDesk has been fully quit and restarted."));
         }
         self.vault.log(host.display_name(), &target, what);
         self.dirty = true;
@@ -485,7 +485,7 @@ impl App {
             let builder = egui::ViewportBuilder::default().with_title(title.as_str()).with_inner_size([1280.0, 800.0]).with_maximized(true);
             let close = ctx.show_viewport_immediate(*id, builder, |ui, _| {
                 if locked {
-                    ui.centered_and_justified(|ui| ui.label("Remotes! Commander ist gesperrt"));
+                    ui.centered_and_justified(|ui| ui.label(t!("Remotes! Commander ist gesperrt", "Remotes! Commander is locked")));
                 } else {
                     let _ = tab.ui(ui);
                 }
@@ -540,20 +540,20 @@ impl App {
                 TeamViewerWay::App | TeamViewerWay::Web => {}
                 TeamViewerWay::LinkToApp | TeamViewerWay::LinkInTab => return self.connect_teamviewer_link(ctx, host_id),
                 TeamViewerWay::Nothing => {
-                    self.toast(ctx, "Für TeamViewer fehlt eine gültige Partner-ID oder ein Sitzungslink (Host bearbeiten › TeamViewer)");
+                    self.toast(ctx, t!("Für TeamViewer fehlt eine gültige Partner-ID oder ein Sitzungslink (Host bearbeiten › TeamViewer)", "TeamViewer needs a valid partner ID or session link (Edit host › TeamViewer)"));
                     return;
                 }
             }
         }
         let Some(id) = model::parse_partner_id(&host.teamviewer_id) else {
-            self.toast(ctx, "Ungültige Partner-ID (Host bearbeiten: TeamViewer-ID)");
+            self.toast(ctx, t!("Ungültige Partner-ID (Host bearbeiten: TeamViewer-ID)", "Invalid partner ID (edit host: TeamViewer ID)"));
             return;
         };
         let id = id.to_string();
         // TeamViewer's protocol is closed: without TeamViewer installed the only way is
         // its own web client (sign in with the TeamViewer account the device belongs to).
         if !installed {
-            self.toast(ctx, "TeamViewer ist nicht installiert: Web-Client geöffnet, die Partner-ID liegt in der Zwischenablage");
+            self.toast(ctx, t!("TeamViewer ist nicht installiert: Web-Client geöffnet, die Partner-ID liegt in der Zwischenablage", "TeamViewer is not installed: web client opened, the partner ID is on the clipboard"));
             self.connect_teamviewer_web(ctx, host_id);
             return;
         }
@@ -564,7 +564,7 @@ impl App {
         if !host.teamviewer_password.is_empty() {
             copy_secret(&host.teamviewer_password, SECRET_SECONDS);
             self.toast = Some((
-                format!("{what} startet – das Kennwort liegt {SECRET_SECONDS} Sekunden in der Zwischenablage (im Kennwortfeld einfügen)"),
+                tf!("{what} startet – das Kennwort liegt {SECRET_SECONDS} Sekunden in der Zwischenablage (im Kennwortfeld einfügen)", "{what} is starting – the password is on the clipboard for {SECRET_SECONDS} seconds (paste it into the password field)"),
                 ctx.input(|i| i.time) + 10.0,
             ));
         }
@@ -584,20 +584,20 @@ impl App {
             return;
         }
         let Some(link) = model::teamviewer_link(&host.teamviewer_link) else {
-            self.toast(ctx, "Kein gültiger Sitzungslink (Host bearbeiten › TeamViewer: nur https-Links von teamviewer.com)");
+            self.toast(ctx, t!("Kein gültiger Sitzungslink (Host bearbeiten › TeamViewer: nur https-Links von teamviewer.com)", "Invalid session link (Edit host › TeamViewer: only https links from teamviewer.com)"));
             return;
         };
-        self.vault.log(host.display_name(), "Sitzungslink", "TeamViewer");
+        self.vault.log(host.display_name(), t!("Sitzungslink", "Session link"), "TeamViewer");
         self.dirty = true;
         let installed = std::path::Path::new(&teamviewer_program()).exists();
         if installed && crate::web::open_in_browser(&link).is_ok() {
-            self.toast(ctx, "Sitzungslink im Browser geöffnet – von dort übernimmt das installierte TeamViewer");
+            self.toast(ctx, t!("Sitzungslink im Browser geöffnet – von dort übernimmt das installierte TeamViewer", "Session link opened in the browser – the installed TeamViewer takes over from there"));
             return;
         }
-        let why = if installed { "Der Browser ließ sich nicht starten" } else { "TeamViewer ist nicht installiert" };
-        self.toast(ctx, format!("{why}: Sitzungslink in einem Tab geöffnet (TeamViewer Web, Anmeldung mit dem TeamViewer-Konto)"));
-        let login = model::WebLogin { label: "TeamViewer-Sitzung".into(), url: link, ..Default::default() };
-        let title = format!("{} · TeamViewer-Sitzung", host.display_name());
+        let why = if installed { t!("Der Browser ließ sich nicht starten", "The browser could not be started") } else { t!("TeamViewer ist nicht installiert", "TeamViewer is not installed") };
+        self.toast(ctx, tf!("{why}: Sitzungslink in einem Tab geöffnet (TeamViewer Web, Anmeldung mit dem TeamViewer-Konto)", "{why}: session link opened in a tab (TeamViewer Web, sign in with the TeamViewer account)"));
+        let login = model::WebLogin { label: t!("TeamViewer-Sitzung", "TeamViewer session").into(), url: link, ..Default::default() };
+        let title = tf!("{} · TeamViewer-Sitzung", "{} · TeamViewer session", host.display_name());
         self.open_session(Session::web(title, Some(host.id), crate::web::WebTab::new(&login)));
     }
 
@@ -638,13 +638,13 @@ impl App {
                     let title = format!("{} · {what}", host.display_name());
                     self.open_session(Session::window(title, Some(host.id), e));
                 }
-                Err(e) => self.toast(ctx, format!("{what} konnte nicht gestartet werden ({program}): {e}")),
+                Err(e) => self.toast(ctx, tf!("{what} konnte nicht gestartet werden ({program}): {e}", "{what} could not be started ({program}): {e}")),
             }
             return;
         }
         match Command::new(program).args(args).spawn() {
-            Ok(_) => self.toast(ctx, format!("{what} wird geöffnet")),
-            Err(e) => self.toast(ctx, format!("{what} konnte nicht gestartet werden ({program}): {e}")),
+            Ok(_) => self.toast(ctx, tf!("{what} wird geöffnet", "{what} is opening")),
+            Err(e) => self.toast(ctx, tf!("{what} konnte nicht gestartet werden ({program}): {e}", "{what} could not be started ({program}): {e}")),
         }
     }
 
@@ -673,18 +673,18 @@ impl App {
                 format!("vnc://{user}@{}:{port}", host.address.trim())
             };
             match Command::new("open").arg(url).spawn() {
-                Ok(_) => self.toast(ctx, "Bildschirmfreigabe wird geöffnet"),
-                Err(e) => self.toast(ctx, format!("Bildschirmfreigabe konnte nicht geöffnet werden: {e}")),
+                Ok(_) => self.toast(ctx, t!("Bildschirmfreigabe wird geöffnet", "Opening Screen Sharing")),
+                Err(e) => self.toast(ctx, tf!("Bildschirmfreigabe konnte nicht geöffnet werden: {e}", "Screen Sharing could not be opened: {e}")),
             }
             return;
         }
         if realvnc {
             match crate::vnc::ultravnc::launch(host.address.trim(), &settings) {
                 Ok(_) => {
-                    self.toast(ctx, "UltraVNC Viewer wird geöffnet");
+                    self.toast(ctx, t!("UltraVNC Viewer wird geöffnet", "UltraVNC Viewer is opening"));
                     return;
                 }
-                Err(e) => self.toast(ctx, format!("{e} – der eingebaute Betrachter öffnet stattdessen")),
+                Err(e) => self.toast(ctx, tf!("{e} – der eingebaute Betrachter öffnet stattdessen", "{e} – the built-in viewer opens instead")),
             }
         }
         let shared = crate::vnc::rfb::spawn(host.address.trim().to_string(), settings);
@@ -714,22 +714,22 @@ impl App {
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     let (txt, col) = match &status {
-                        Status::Connected => ("Verbunden".to_string(), crate::theme::ACCENT()),
-                        Status::Connecting => ("Verbindet …".to_string(), crate::theme::TERM_DIM()),
-                        Status::Authenticating => ("Anmeldung …".to_string(), crate::theme::TERM_DIM()),
-                        Status::Closed(m) => (format!("Beendet: {m}"), crate::theme::TERM_DIM()),
-                        Status::Error(m) => (format!("Fehler: {m}"), crate::theme::DANGER()),
+                        Status::Connected => (t!("Verbunden", "Connected").to_string(), crate::theme::ACCENT()),
+                        Status::Connecting => (t!("Verbindet …", "Connecting …").to_string(), crate::theme::TERM_DIM()),
+                        Status::Authenticating => (t!("Anmeldung …", "Login …").to_string(), crate::theme::TERM_DIM()),
+                        Status::Closed(m) => (tf!("Beendet: {m}", "Ended: {m}"), crate::theme::TERM_DIM()),
+                        Status::Error(m) => (tf!("Fehler: {m}", "Error: {m}"), crate::theme::DANGER()),
                     };
                     ui.label(RichText::new("●").color(col));
                     ui.label(RichText::new(txt).color(crate::theme::TERM_FG()));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if matches!(status, Status::Closed(_) | Status::Error(_)) {
-                            if ui.button("Neu verbinden").clicked() {
+                            if ui.button(t!("Neu verbinden", "Reconnect")).clicked() {
                                 reconnect = true;
                             }
                         } else if ui
-                            .button("Strg+Alt+Entf")
-                            .on_hover_text("An den entfernten Rechner senden (Windows fängt die Tasten sonst selbst ab)")
+                            .button(t!("Strg+Alt+Entf", "Ctrl+Alt+Del"))
+                            .on_hover_text(t!("An den entfernten Rechner senden (Windows fängt die Tasten sonst selbst ab)", "Send to the remote computer (Windows otherwise intercepts the keys itself)"))
                             .clicked()
                         {
                             send_cad = true;

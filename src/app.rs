@@ -185,10 +185,10 @@ pub(crate) fn password_field(ui: &mut egui::Ui, value: &mut String) {
         ui.add(
             egui::TextEdit::singleline(value)
                 .password(!show)
-                .hint_text("nicht gespeichert")
+                .hint_text(t!("nicht gespeichert", "not saved"))
                 .desired_width((ui.available_width() - 104.0).max(80.0)),
         );
-        if ui.add(egui::Button::new(if show { "Verbergen" } else { "Zeigen" }).wrap_mode(egui::TextWrapMode::Extend)).clicked() {
+        if ui.add(egui::Button::new(if show { t!("Verbergen", "Hide") } else { t!("Zeigen", "Show") }).wrap_mode(egui::TextWrapMode::Extend)).clicked() {
             show = !show;
         }
     });
@@ -319,10 +319,10 @@ impl App {
         app.apply_settings(ctx);
         if demo {
             app.sessions.push(Session::preview(
-                "Webserver".into(),
+                t!("Webserver", "Web server").into(),
                 "deploy@web:~$ uptime\n 10:42:17 up 41 days,  load average: 0.08, 0.11, 0.09\ndeploy@web:~$ ",
             ));
-            app.sessions.push(Session::preview("Server 1 · Proxmox".into(), "root@server1:~# "));
+            app.sessions.push(Session::preview(t!("Server 1 · Proxmox", "Host 1 · Proxmox").into(), "root@server1:~# "));
             // Example keys for the preview: one protected and loaded, one not.
             app.agent_running = true;
             // Two public keys made for the preview, used nowhere.
@@ -351,7 +351,7 @@ impl App {
                     state: crate::keymarks::RETIRED.into(),
                     home: String::new(),
                     at: 1_795_000_000,
-                    by: "Büro-PC".into(),
+                    by: t!("Büro-PC", "Office PC").into(),
                 },
             );
         } else {
@@ -428,13 +428,13 @@ impl App {
             let mut right = model::Pane { host_id: host.id, kind: model::Protocol::Web.key().into(), ..Default::default() };
             right.point_at_web(&host, 0);
             let left = model::Pane { host_id: host.id, kind: model::Protocol::Ssh.key().into(), ..Default::default() };
-            self.vault.workspaces.push(model::Workspace { id: 1, name: "Server 1 · Proxmox".into(), left, right });
+            self.vault.workspaces.push(model::Workspace { id: 1, name: t!("Server 1 · Proxmox", "Host 1 · Proxmox").into(), left, right });
             // The dialog shows a new one on the Docker host, as its name says.
             let docker = self.vault.hosts.iter().find(|h| h.web.iter().any(|w| w.label == "Portainer")).cloned().unwrap_or(host);
             let mut right = model::Pane { host_id: docker.id, kind: model::Protocol::Web.key().into(), ..Default::default() };
             right.point_at_web(&docker, 0);
             let left = model::Pane { host_id: docker.id, kind: model::Protocol::Ssh.key().into(), ..Default::default() };
-            self.ws_edit = Some(model::Workspace { id: 0, name: "Docker · Terminal und Portainer".into(), left, right });
+            self.ws_edit = Some(model::Workspace { id: 0, name: t!("Docker · Terminal und Portainer", "Docker · Terminal and Portainer").into(), left, right });
             return;
         }
         if name == "workspace-fehlt" || name == "workspace-unklar" {
@@ -455,7 +455,7 @@ impl App {
                 right.web_url = "https://alt:8006".into();
             }
             let left = model::Pane { host_id: host.id, kind: model::Protocol::Ssh.key().into(), ..Default::default() };
-            let ws = model::Workspace { id: 1, name: "Server 1 · Überwachung".into(), left, right };
+            let ws = model::Workspace { id: 1, name: t!("Server 1 · Überwachung", "Host 1 · Monitoring").into(), left, right };
             self.vault.workspaces.push(ws.clone());
             self.ws_edit = Some(ws);
             return;
@@ -564,7 +564,7 @@ impl App {
         }
         let (address, second) = crate::reach::route(host, kind);
         if second {
-            self.toast(ctx, format!("{} antwortet für {} nicht – verbinde über die zweite Adresse {address}", host.address.trim(), kind.name()));
+            self.toast(ctx, tf!("{} antwortet für {} nicht – verbinde über die zweite Adresse {address}", "{} does not respond for {} – connecting via the second address {address}", host.address.trim(), kind.name()));
             host.address = address;
         }
     }
@@ -648,7 +648,7 @@ impl App {
             };
             (shell, vec!["-l".to_string()])
         };
-        let s = Session::spawn(ctx, "Lokales Terminal".into(), None, prog, args);
+        let s = Session::spawn(ctx, t!("Lokales Terminal", "Local terminal").into(), None, prog, args);
         self.open_session(s);
     }
 
@@ -672,8 +672,8 @@ impl App {
                 line.replace('\\', "\\\\").replace('"', "\\\"")
             );
             match Command::new("osascript").arg("-e").arg(script).spawn() {
-                Ok(_) => self.toast(ctx, "Im Terminal geöffnet"),
-                Err(e) => self.toast(ctx, format!("Terminal konnte nicht geöffnet werden: {e}")),
+                Ok(_) => self.toast(ctx, t!("Im Terminal geöffnet", "Opened in terminal")),
+                Err(e) => self.toast(ctx, tf!("Terminal konnte nicht geöffnet werden: {e}", "Terminal could not be opened: {e}")),
             }
             return;
         }
@@ -689,8 +689,8 @@ impl App {
             cmd.creation_flags(0x0000_0010); // its own console window
         }
         match cmd.spawn() {
-            Ok(_) => self.toast(ctx, "In eigenem Fenster geöffnet"),
-            Err(e) => self.toast(ctx, format!("Fenster konnte nicht geöffnet werden: {e}")),
+            Ok(_) => self.toast(ctx, t!("In eigenem Fenster geöffnet", "Opened in its own window")),
+            Err(e) => self.toast(ctx, tf!("Fenster konnte nicht geöffnet werden: {e}", "Couldn't open window: {e}")),
         }
     }
 
@@ -730,7 +730,7 @@ impl App {
         let Some(p) = &mut self.pending_run else { return };
         let mut go = false;
         let mut cancel = false;
-        egui::Window::new("Werte für das Snippet")
+        egui::Window::new(t!("Werte für das Snippet", "Values for the snippet"))
             .collapsible(false)
             .resizable(false)
             .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
@@ -755,12 +755,12 @@ impl App {
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
                     let label = match &p.target {
-                        RunTarget::Terminal => "Ausführen".to_string(),
-                        RunTarget::Hosts(ids) if ids.len() == 1 => "Auf 1 Host ausführen".to_string(),
-                        RunTarget::Hosts(ids) => format!("Auf {} Hosts ausführen", ids.len()),
+                        RunTarget::Terminal => t!("Ausführen", "Run").to_string(),
+                        RunTarget::Hosts(ids) if ids.len() == 1 => t!("Auf 1 Host ausführen", "Run on 1 host").to_string(),
+                        RunTarget::Hosts(ids) => tf!("Auf {} Hosts ausführen", "Run on {} hosts", ids.len()),
                     };
                     go |= ui.add(accent_btn(&label)).clicked();
-                    cancel = ui.button("Abbrechen").clicked();
+                    cancel = ui.button(t!("Abbrechen", "Cancel")).clicked();
                 });
             });
         if cancel {
@@ -784,7 +784,7 @@ impl App {
     /// removes keys that are there twice (a copy of the old file stays beside it).
     pub(crate) fn install_key_on(&mut self, ctx: &egui::Context, host_id: u64, public: &str) {
         let Some(script) = model::key_install_script(public) else {
-            self.toast(ctx, "Das ist kein öffentlicher SSH-Schlüssel");
+            self.toast(ctx, t!("Das ist kein öffentlicher SSH-Schlüssel", "This is not a public SSH key"));
             return;
         };
         let Some(mut h) = self.vault.host(host_id).cloned() else { return };
@@ -793,7 +793,7 @@ impl App {
         }
         self.take_route(ctx, &mut h, model::Protocol::Ssh);
         let args = h.ssh_args_running(&model::as_remote_script(&script));
-        let s = Session::spawn(ctx, format!("Schlüssel eintragen → {}", h.display_name()), Some(h.id), model::ssh_program("ssh"), args);
+        let s = Session::spawn(ctx, tf!("Schlüssel eintragen → {}", "Add key → {}", h.display_name()), Some(h.id), model::ssh_program("ssh"), args);
         self.open_session(s);
     }
 
@@ -814,7 +814,7 @@ impl App {
                 self.active = Some(i);
                 self.focus_terminal = true;
             }
-            None => self.toast(ctx, "Öffnen Sie zuerst ein Terminal – das Snippet läuft darin"),
+            None => self.toast(ctx, t!("Öffnen Sie zuerst ein Terminal – das Snippet läuft darin", "Open a terminal first – the snippet runs in it")),
         }
     }
 
@@ -834,7 +834,7 @@ impl App {
 
     pub(crate) fn start_tunnel(&mut self, ctx: &egui::Context, f: &Forward) {
         let Some(mut args) = self.tunnel_args(ctx, f) else {
-            self.toast(ctx, "Wählen Sie zuerst einen Host für diese Regel");
+            self.toast(ctx, t!("Wählen Sie zuerst einen Host für diese Regel", "Choose a host for this rule first"));
             return;
         };
         args.splice(0..0, ["-o".to_string(), "BatchMode=yes".to_string()]);
@@ -1009,36 +1009,36 @@ impl App {
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     let (txt, col) = if !live {
-                        ("Verbindung beendet", theme::TERM_DIM())
+                        (t!("Verbindung beendet", "Connection ended"), theme::TERM_DIM())
                     } else if attached {
-                        ("Verbunden", theme::ACCENT())
+                        (t!("Verbunden", "Connected"), theme::ACCENT())
                     } else if lost {
-                        ("Das Fenster wurde nicht gefunden – die Verbindung läuft im eigenen Fenster", theme::TERM_DIM())
+                        (t!("Das Fenster wurde nicht gefunden – die Verbindung läuft im eigenen Fenster", "The window was not found – the connection is running in its own window"), theme::TERM_DIM())
                     } else {
-                        ("Verbindet … (Anmeldung erscheint im eigenen Fenster)", theme::TERM_DIM())
+                        (t!("Verbindet … (Anmeldung erscheint im eigenen Fenster)", "Connecting … (login appears in its own window)"), theme::TERM_DIM())
                     };
                     ui.label(RichText::new("●").color(col));
                     ui.label(RichText::new(txt).color(theme::TERM_FG()));
                     if rustdesk && attached {
-                        ui.label(RichText::new("·  mehrere Reiter im Fenster?").small().color(theme::TERM_DIM())).on_hover_text(
-                            "RustDesk legt neue Verbindungen als Reiter in ein Fenster. Für einen eigenen Tab je Verbindung in RustDesk unter                              Einstellungen › Anzeige „Neue Verbindungen in Tabs öffnen“ ausschalten.",
+                        ui.label(RichText::new(t!("·  mehrere Reiter im Fenster?", "·  multiple tabs in the window?")).small().color(theme::TERM_DIM())).on_hover_text(
+                            t!("RustDesk legt neue Verbindungen als Reiter in ein Fenster. Für einen eigenen Tab je Verbindung in RustDesk unter                              Einstellungen › Anzeige „Neue Verbindungen in Tabs öffnen“ ausschalten.", "RustDesk opens new connections as tabs in one window. For a separate tab per connection, turn off “Open new connections in tabs” in RustDesk under Settings › Display."),
                         );
                     }
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if teamviewer
-                            && ui.button("Web-Client").on_hover_text("Notweg: TeamViewers Web-Client in einem Tab (die Partner-ID liegt dann in der Zwischenablage)").clicked()
+                            && ui.button(t!("Web-Client", "Web client")).on_hover_text(t!("Notweg: TeamViewers Web-Client in einem Tab (die Partner-ID liegt dann in der Zwischenablage)", "Fallback: TeamViewer's web client in a tab (the partner ID is then on the clipboard)")).clicked()
                         {
                             web_client = true;
                         }
                         if live {
                             if ui
-                                .button("Vollbild")
-                                .on_hover_text("Aus dem Tab lösen und auf dem ganzen Bildschirm zeigen")
+                                .button(t!("Vollbild", "Full screen"))
+                                .on_hover_text(t!("Aus dem Tab lösen und auf dem ganzen Bildschirm zeigen", "Detach from the tab and show on the whole screen"))
                                 .clicked()
                             {
                                 fullscreen = true;
                             }
-                        } else if ui.button("Neu verbinden").clicked() {
+                        } else if ui.button(t!("Neu verbinden", "Reconnect")).clicked() {
                             reconnect = true;
                         }
                     });
@@ -1050,7 +1050,7 @@ impl App {
                 let r = ui.max_rect();
                 if !live {
                     ui.centered_and_justified(|ui| {
-                        ui.label(RichText::new(if rustdesk { "Die RustDesk-Sitzung wurde beendet." } else { "Die Remotedesktop-Sitzung wurde beendet." }).color(theme::TERM_FG()));
+                        ui.label(RichText::new(if rustdesk { t!("Die RustDesk-Sitzung wurde beendet.", "The RustDesk session has ended.") } else { t!("Die Remotedesktop-Sitzung wurde beendet.", "The Remote Desktop session has ended.") }).color(theme::TERM_FG()));
                     });
                 }
                 r
@@ -1123,11 +1123,11 @@ impl App {
 
                     let s = &self.sessions[i];
                     let (txt, col) = if s.is_live() || s.program.is_empty() {
-                        ("Verbunden", theme::ONLINE())
+                        (t!("Verbunden", "Connected"), theme::ONLINE())
                     } else if s.error.is_some() {
-                        ("Fehlgeschlagen", theme::DANGER())
+                        (t!("Fehlgeschlagen", "Failed"), theme::DANGER())
                     } else {
-                        ("Beendet", theme::TERM_DIM())
+                        (t!("Beendet", "Ended"), theme::TERM_DIM())
                     };
                     ui.horizontal(|ui| {
                         ui.label(RichText::new("●").small().color(col));
@@ -1137,29 +1137,29 @@ impl App {
                     ui.horizontal_wrapped(|ui| {
                         ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
                         let b = |t: &str| egui::Button::new(RichText::new(t).small());
-                        reconnect = ui.add(b("↻ Neu verbinden")).clicked();
+                        reconnect = ui.add(b(t!("↻ Neu verbinden", "↻ Reconnect"))).clicked();
                         popout = ui
-                            .add(b("⇗ Fenster"))
-                            .on_hover_text("Dieselbe Verbindung in einem eigenen Konsolenfenster öffnen")
+                            .add(b(t!("⇗ Fenster", "⇗ Window")))
+                            .on_hover_text(t!("Dieselbe Verbindung in einem eigenen Konsolenfenster öffnen", "Open the same connection in a console window of its own"))
                             .clicked();
                         if let Some(hid) = self.sessions[i].host_id {
-                            if ui.add(b("Dateien")).on_hover_text("Dateien dieses Hosts per SFTP übertragen").clicked() {
+                            if ui.add(b(t!("Dateien", "Files"))).on_hover_text(t!("Dateien dieses Hosts per SFTP übertragen", "Transfer this host's files via SFTP")).clicked() {
                                 files_for = Some(hid);
                             }
                         }
-                        if ui.add(b("Text kopieren")).on_hover_text("Bildschirmtext kopieren").clicked() {
+                        if ui.add(b(t!("Text kopieren", "Copy text"))).on_hover_text(t!("Bildschirmtext kopieren", "Copy screen text")).clicked() {
                             ctx.copy_text(self.sessions[i].screen_text());
-                            self.toast = Some(("Bildschirmtext kopiert".into(), ctx.input(|t| t.time) + 3.0));
+                            self.toast = Some((t!("Bildschirmtext kopiert", "Screen text copied").into(), ctx.input(|t| t.time) + 3.0));
                         }
                     });
                     ui.add_space(10.0);
                     ui.horizontal(|ui| {
                         new_snippet = ui
-                            .add(egui::Button::new(RichText::new("{ }  Neues Snippet").small()))
+                            .add(egui::Button::new(RichText::new(t!("{ }  Neues Snippet", "{ }  New snippet")).small()))
                             .clicked();
                         ui.add(
                             egui::TextEdit::singleline(&mut self.term_search)
-                                .hint_text("Suchen")
+                                .hint_text(t!("Suchen", "Search"))
                                 .desired_width(ui.available_width()),
                         );
                     });
@@ -1197,14 +1197,14 @@ impl App {
                         if (q.is_empty() && wanted(c))
                             || (!q.is_empty() && (n.to_lowercase().contains(&q) || cmd.to_lowercase().contains(&q)))
                         {
-                            rows.push((n.to_string(), cmd.to_string()));
+                            rows.push((crate::i18n::tr(n).to_string(), cmd.to_string()));
                         }
                     }
                     ui.horizontal(|ui| {
                         let title = if !q.is_empty() {
-                            "Suchergebnis".to_string()
+                            t!("Suchergebnis", "Search result").to_string()
                         } else {
-                            self.term_pkg.clone().unwrap_or_else(|| "Meine Snippets".into())
+                            self.term_pkg.as_deref().map(|p| crate::i18n::tr(p).to_string()).unwrap_or_else(|| t!("Meine Snippets", "My snippets").into())
                         };
                         ui.label(RichText::new(title).small().strong());
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -1212,11 +1212,11 @@ impl App {
                                 .selected_text(RichText::new(format!("{} Snippets", rows.len())).small())
                                 .width(110.0)
                                 .show_ui(ui, |ui| {
-                                    if ui.selectable_label(self.term_pkg.is_none(), "Meine Snippets").clicked() {
+                                    if ui.selectable_label(self.term_pkg.is_none(), t!("Meine Snippets", "My snippets")).clicked() {
                                         self.term_pkg = None;
                                     }
                                     for p in &pkgs {
-                                        if ui.selectable_label(self.term_pkg.as_ref() == Some(p), p).clicked() {
+                                        if ui.selectable_label(self.term_pkg.as_ref() == Some(p), crate::i18n::tr(p)).clicked() {
                                             self.term_pkg = Some(p.clone());
                                         }
                                     }
@@ -1226,7 +1226,7 @@ impl App {
                     ui.add_space(4.0);
                     if rows.is_empty() {
                         ui.label(
-                            RichText::new("Noch keine eigenen Snippets. Wählen Sie oben ein Paket aus der Bibliothek.")
+                            RichText::new(t!("Noch keine eigenen Snippets. Wählen Sie oben ein Paket aus der Bibliothek.", "No snippets of your own yet. Choose a package from the library above."))
                                 .small()
                                 .color(theme::TERM_DIM()),
                         );
@@ -1341,7 +1341,7 @@ impl App {
         // Remember what was seen, even when nothing new came.
         self.dirty = true;
         if n > 0 {
-            self.toast(ctx, format!("{n} neue Hosts aus .ssh/config übernommen"));
+            self.toast(ctx, tf!("{n} neue Hosts aus .ssh/config übernommen", "{n} new hosts imported from .ssh/config"));
         }
     }
 }

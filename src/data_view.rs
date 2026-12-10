@@ -14,7 +14,7 @@ impl App {
         ui.heading("Import / Export");
         ui.label(
             RichText::new(
-                "Alles sichern oder auf ein anderes Gerät übertragen – und die Synchronisierung einrichten.",
+                t!("Alles sichern oder auf ein anderes Gerät übertragen – und die Synchronisierung einrichten.", "Back up everything or transfer it to another device – and set up syncing."),
             )
             .color(theme::TEXT_DIM()),
         );
@@ -48,30 +48,30 @@ impl App {
                 ui.add_space(10.0);
             };
 
-            ui.label(RichText::new("ALLES AUF EINMAL").small().strong().color(theme::TEXT_DIM()));
+            ui.label(RichText::new(t!("ALLES AUF EINMAL", "ALL AT ONCE")).small().strong().color(theme::TEXT_DIM()));
             ui.add_space(4.0);
             entry(
                 ui,
                 Section::Data,
-                "Export – verschlüsseltes Backup erstellen",
-                "Hosts mit Gruppen, Snippets, Portweiterleitungen, Einstellungen, Verlauf, SSH-Schlüssel und \
-                 SSH-Konfiguration in einer Datei mit Passwort.",
-                &[("Backup erstellen …", "export", true)],
+                t!("Export – verschlüsseltes Backup erstellen", "Export – create encrypted backup"),
+                t!("Hosts mit Gruppen, Snippets, Portweiterleitungen, Einstellungen, Verlauf, SSH-Schlüssel und \
+                 SSH-Konfiguration in einer Datei mit Passwort.", "Hosts with groups, snippets, port forwarding, settings, history, SSH keys and SSH configuration in one file with a password."),
+                &[(t!("Backup erstellen …", "Create backup …"), "export", true)],
                 &mut act,
             );
             entry(
                 ui,
                 Section::Data,
-                "Import – Backup einlesen",
-                "Eine Backup-Datei von diesem oder einem anderen Gerät öffnen. Vorhandenes wird ergänzt, \
-                 nicht überschrieben – oder auf Wunsch ersetzt.",
-                &[("Backup einlesen …", "import", true)],
+                t!("Import – Backup einlesen", "Import – read backup"),
+                t!("Eine Backup-Datei von diesem oder einem anderen Gerät öffnen. Vorhandenes wird ergänzt, \
+                 nicht überschrieben – oder auf Wunsch ersetzt.", "Open a backup file from this or another device. Existing items are added, not overwritten – or replaced on request."),
+                &[(t!("Backup einlesen …", "Import backup …"), "import", true)],
                 &mut act,
             );
 
             ui.add_space(6.0);
             ui.label(
-                RichText::new("GEMEINSAMER SPEICHERORT – SERVER ODER SYNCTHING-ORDNER (SYNCHRONISIERUNG)")
+                RichText::new(t!("GEMEINSAMER SPEICHERORT – SERVER ODER SYNCTHING-ORDNER (SYNCHRONISIERUNG)", "SHARED STORAGE LOCATION – SERVER OR SYNCTHING FOLDER (SYNC)"))
                     .small()
                     .strong()
                     .color(theme::TEXT_DIM()),
@@ -80,7 +80,7 @@ impl App {
             card(ui, |ui| self.sync_ui(ui));
             ui.add_space(10.0);
             ui.add_space(6.0);
-            ui.label(RichText::new("SPEICHERORTE").small().strong().color(theme::TEXT_DIM()));
+            ui.label(RichText::new(t!("SPEICHERORTE", "STORAGE LOCATIONS")).small().strong().color(theme::TEXT_DIM()));
             ui.add_space(4.0);
             card(ui, |ui| {
                 let ssh = model::ssh_dir().unwrap_or_default();
@@ -94,31 +94,31 @@ impl App {
                     Vault::path().map(|p| p.display().to_string()).unwrap_or_default()
                 };
                 // The preview asks no keychain: describe() would read the real key.
-                let protection = if self.demo { "verschlüsselt (AES-256) – Vorschau, nichts wird gelesen." } else { crate::protect::describe() };
-                let data_hint = format!("Hosts, Gruppen, Snippets, Regeln, Einstellungen und Verlauf (vault.json) – {protection}");
+                let protection = if self.demo { t!("verschlüsselt (AES-256) – Vorschau, nichts wird gelesen.", "encrypted (AES-256) – demo mode, nothing is read.") } else { crate::protect::describe() };
+                let data_hint = tf!("Hosts, Gruppen, Snippets, Regeln, Einstellungen und Verlauf (vault.json) – {protection}", "Hosts, groups, snippets, rules, settings and history (vault.json) – {protection}");
                 let rows: [(&str, &str, String, Option<std::path::PathBuf>); 4] = [
                     (
-                        "Backups (Export)",
-                        "Hier schlägt „Backup erstellen“ das Speichern vor – Sie können im Dialog auch einen anderen Ort wählen.",
+                        t!("Backups (Export)", "Backups (export)"),
+                        t!("Hier schlägt „Backup erstellen“ das Speichern vor – Sie können im Dialog auch einen anderen Ort wählen.", "“Create backup” suggests saving here – you can also choose another location in the dialog."),
                         shown(&model::backup_dir()),
                         Some(model::backup_dir()),
                     ),
                     (
-                        "Letztes Backup",
-                        "Zuletzt auf diesem Gerät erstellt oder eingelesen.",
-                        last.as_ref().map(|p| p.display().to_string()).unwrap_or_else(|| "noch keins".into()),
+                        t!("Letztes Backup", "Last backup"),
+                        t!("Zuletzt auf diesem Gerät erstellt oder eingelesen.", "Last created or imported on this device."),
+                        last.as_ref().map(|p| p.display().to_string()).unwrap_or_else(|| t!("noch keins", "none yet").into()),
                         last.as_ref().and_then(|p| p.parent().map(|d| d.to_path_buf())),
                     ),
                     (
-                        "Daten der App (Import landet hier)",
+                        t!("Daten der App (Import landet hier)", "App data (import ends up here)"),
                         data_hint.as_str(),
                         data_shown,
                         Some(data),
                     ),
                     (
-                        "SSH-Schlüssel und -Konfiguration",
-                        "Normale OpenSSH-Dateien, damit ssh sie nutzen kann. Verschlüsselt nur mit Passphrase – Status \
-                         und „Mit Passphrase schützen“ unter Schlüsselbund.",
+                        t!("SSH-Schlüssel und -Konfiguration", "SSH keys and configuration"),
+                        t!("Normale OpenSSH-Dateien, damit ssh sie nutzen kann. Verschlüsselt nur mit Passphrase – Status \
+                         und „Mit Passphrase schützen“ unter Schlüsselbund.", "Normal OpenSSH files so that ssh can use them. Encrypted only with a passphrase – status and “Protect with passphrase” under Keychain."),
                         shown(&ssh),
                         Some(ssh.clone()),
                     ),
@@ -134,7 +134,7 @@ impl App {
                         });
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             if let Some(f) = folder {
-                                if ui.button("Ordner öffnen").clicked() {
+                                if ui.button(t!("Ordner öffnen", "Open folder")).clicked() {
                                     let _ = std::fs::create_dir_all(&f);
                                     model::open_folder(&f);
                                 }
@@ -145,32 +145,32 @@ impl App {
                 }
             });
             ui.add_space(10.0);
-            ui.label(RichText::new("EINZELNES ÜBERNEHMEN").small().strong().color(theme::TEXT_DIM()));
+            ui.label(RichText::new(t!("EINZELNES ÜBERNEHMEN", "IMPORT INDIVIDUAL ITEMS")).small().strong().color(theme::TEXT_DIM()));
             ui.add_space(4.0);
             entry(
                 ui,
                 Section::Hosts,
-                "Hosts aus der SSH-Konfiguration",
-                "Übernimmt die Einträge aus .ssh/config dieses Geräts – oder aus einer anderen Datei im \
-                 ssh-config-Format. Vorhandene Hosts werden nicht doppelt angelegt.",
-                &[("Übernehmen", "sshconfig", false), ("Aus Datei …", "hostsfile", false)],
+                t!("Hosts aus der SSH-Konfiguration", "Hosts from the SSH configuration"),
+                t!("Übernimmt die Einträge aus .ssh/config dieses Geräts – oder aus einer anderen Datei im \
+                 ssh-config-Format. Vorhandene Hosts werden nicht doppelt angelegt.", "Imports the entries from this device's .ssh/config – or from another file in ssh-config format. Existing hosts are not created twice."),
+                &[(t!("Übernehmen", "Import"), "sshconfig", false), (t!("Aus Datei …", "From file …"), "hostsfile", false)],
                 &mut act,
             );
 
             entry(
                 ui,
                 Section::Snippets,
-                "Snippets exportieren und importieren",
-                "Nur die eigenen Snippets: als lesbare JSON-Datei, als Markdown für die Notizen oder verschlüsselt. \
-                 Beim Import zeigt eine Vorschau, was neu, schon da oder geändert ist.",
-                &[("Exportieren …", "snipexport", false), ("Importieren …", "snipimport", false)],
+                t!("Snippets exportieren und importieren", "Export and import snippets"),
+                t!("Nur die eigenen Snippets: als lesbare JSON-Datei, als Markdown für die Notizen oder verschlüsselt. \
+                 Beim Import zeigt eine Vorschau, was neu, schon da oder geändert ist.", "Only your own snippets: as a readable JSON file, as Markdown for notes, or encrypted. When importing, a preview shows what is new, already present, or changed."),
+                &[(t!("Exportieren …", "Export …"), "snipexport", false), (t!("Importieren …", "Import …"), "snipimport", false)],
                 &mut act,
             );
 
             ui.label(
                 RichText::new(
-                    "Die Backup-Datei (.sshc) ist mit AES-256 verschlüsselt. Ohne das Passwort lässt sie sich nicht öffnen – \
-                     Kennwörter für Server stehen darin wie auf diesem Gerät nur verschlüsselt.",
+                    t!("Die Backup-Datei (.sshc) ist mit AES-256 verschlüsselt. Ohne das Passwort lässt sie sich nicht öffnen – \
+                     Kennwörter für Server stehen darin wie auf diesem Gerät nur verschlüsselt.", "The backup file (.sshc) is encrypted with AES-256. Without the password it cannot be opened – server passwords are stored in it, as on this device, only encrypted."),
                 )
                 .small()
                 .color(theme::TEXT_DIM()),
@@ -186,16 +186,16 @@ impl App {
                 let n = if self.demo { 0 } else { self.vault.import_ssh_config() };
                 self.dirty |= n > 0;
                 let msg = if n == 0 {
-                    "Keine neuen Hosts in .ssh/config gefunden".to_string()
+                    t!("Keine neuen Hosts in .ssh/config gefunden", "No new hosts found in .ssh/config").to_string()
                 } else {
-                    format!("{n} Hosts übernommen")
+                    tf!("{n} Hosts übernommen", "{n} hosts imported")
                 };
                 self.toast(&ctx, msg);
             }
             Some("hostsfile") => {
                 let Some(path) = rfd::FileDialog::new()
-                    .set_title("Hosts-Datei öffnen (ssh-config-Format)")
-                    .add_filter("SSH-Konfiguration", &["config", "conf", "txt"])
+                    .set_title(t!("Hosts-Datei öffnen (ssh-config-Format)", "Open hosts file (ssh-config format)"))
+                    .add_filter(t!("SSH-Konfiguration", "SSH configuration"), &["config", "conf", "txt"])
                     .add_filter("Alle Dateien", &["*"])
                     .pick_file()
                 else {
@@ -205,9 +205,9 @@ impl App {
                     Ok(bytes) => {
                         let n = self.vault.import_hosts_file(&String::from_utf8_lossy(&bytes));
                         self.dirty |= n > 0;
-                        if n == 0 { "Keine neuen Hosts in der Datei".to_string() } else { format!("{n} Hosts übernommen") }
+                        if n == 0 { t!("Keine neuen Hosts in der Datei", "No new hosts in the file").to_string() } else { tf!("{n} Hosts übernommen", "{n} hosts imported") }
                     }
-                    Err(e) => format!("Datei konnte nicht gelesen werden: {e}"),
+                    Err(e) => tf!("Datei konnte nicht gelesen werden: {e}", "File could not be read: {e}"),
                 };
                 self.toast(&ctx, msg);
             }

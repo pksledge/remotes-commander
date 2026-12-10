@@ -100,7 +100,7 @@ impl App {
             let key: Vec<char> = parts.next().unwrap_or("").chars().collect();
             let key_tail = key[key.len().saturating_sub(16)..].iter().collect();
             if hosts.starts_with("|1|") {
-                hosts = "(verschlüsselter Hostname)".into();
+                hosts = t!("(verschlüsselter Hostname)", "(encrypted hostname)").into();
             }
             self.known.push(KnownHost { line_no: i, hosts, kind, key_tail });
         }
@@ -122,12 +122,12 @@ impl App {
         let Some(dir) = model::ssh_dir() else { return };
         let name = self.keygen.name.trim().to_string();
         if name.is_empty() || name.contains(['/', '\\', ':']) {
-            self.toast(ctx, "Geben Sie dem Schlüssel einen einfachen Dateinamen");
+            self.toast(ctx, t!("Geben Sie dem Schlüssel einen einfachen Dateinamen", "Give the key a simple file name"));
             return;
         }
         let path = dir.join(&name);
         if path.exists() {
-            self.toast(ctx, "Ein Schlüssel mit diesem Namen existiert bereits");
+            self.toast(ctx, t!("Ein Schlüssel mit diesem Namen existiert bereits", "A key with this name already exists"));
             return;
         }
         let _ = std::fs::create_dir_all(&dir);
@@ -145,11 +145,11 @@ impl App {
         hidden(&mut cmd);
         match cmd.status() {
             Ok(s) if s.success() => {
-                self.toast(ctx, format!("Schlüssel {name} erstellt"));
+                self.toast(ctx, tf!("Schlüssel {name} erstellt", "Key {name} created"));
                 self.keygen.passphrase.clear();
                 self.reload_keys();
             }
-            _ => self.toast(ctx, "ssh-keygen konnte den Schlüssel nicht erzeugen"),
+            _ => self.toast(ctx, t!("ssh-keygen konnte den Schlüssel nicht erzeugen", "ssh-keygen could not create the key")),
         }
     }
 
@@ -158,32 +158,32 @@ impl App {
     pub(crate) fn keychain_view(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
         ui.horizontal(|ui| {
-            ui.heading("Schlüsselbund");
+            ui.heading(t!("Schlüsselbund", "Keychain"));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if ui.button("↻  Aktualisieren").clicked() {
+                if ui.button(t!("↻  Aktualisieren", "↻  Refresh")).clicked() {
                     self.reload_keys();
                 }
             });
         });
         ui.label(
-            RichText::new("SSH-Schlüssel in Ihrem Ordner .ssh. Nur öffentliche Schlüssel werden angezeigt oder kopiert.")
+            RichText::new(t!("SSH-Schlüssel in Ihrem Ordner .ssh. Nur öffentliche Schlüssel werden angezeigt oder kopiert.", "SSH keys in your .ssh folder. Only public keys are shown or copied."))
                 .color(theme::TEXT_DIM()),
         );
         ui.add_space(12.0);
         let unprotected = self.keys.iter().filter(|k| k.protected == Some(false)).count();
         let mut enable_agent = false;
         card(ui, |ui| {
-            ui.label(RichText::new("Schutz der Schlüssel").strong());
+            ui.label(RichText::new(t!("Schutz der Schlüssel", "Key protection")).strong());
             if unprotected > 0 {
                 ui.label(
-                    RichText::new(format!(
+                    RichText::new(tf!(
                         "{unprotected} Schlüssel ohne Passphrase: Sie liegen unverschlüsselt im Ordner .ssh. Mit einer \
-                         Passphrase sind sie verschlüsselt – „Mit Passphrase schützen“ bei dem jeweiligen Schlüssel."
+                         Passphrase sind sie verschlüsselt – „Mit Passphrase schützen“ bei dem jeweiligen Schlüssel.", "{unprotected} keys without a passphrase: they are stored unencrypted in the .ssh folder. With a passphrase they are encrypted – use “Protect with passphrase” on the respective key."
                     ))
                     .color(theme::WARN()),
                 );
             } else if !self.keys.is_empty() {
-                ui.label(RichText::new("Alle Schlüssel sind mit einer Passphrase verschlüsselt.").color(theme::ACCENT()));
+                ui.label(RichText::new(t!("Alle Schlüssel sind mit einer Passphrase verschlüsselt.", "All keys are encrypted with a passphrase.")).color(theme::ACCENT()));
             }
             if let Some(note) = &self.agent_note {
                 ui.label(RichText::new(note).color(theme::WARN()));
@@ -192,24 +192,24 @@ impl App {
                 if self.agent_running {
                     ui.label(
                         RichText::new(if cfg!(windows) {
-                            "Windows-SSH-Agent läuft: geladene Schlüssel liegen dort verschlüsselt (Windows-Datenschutz) \
-                             und funktionieren ohne Passphrase-Eingabe – auch für Dateien und Tunnel."
+                            t!("Windows-SSH-Agent läuft: geladene Schlüssel liegen dort verschlüsselt (Windows-Datenschutz) \
+                             und funktionieren ohne Passphrase-Eingabe – auch für Dateien und Tunnel.", "Windows SSH agent is running: loaded keys are stored there encrypted (Windows data protection) and work without entering a passphrase – also for files and tunnels.")
                             } else {
-                            "SSH-Agent läuft: geladene Schlüssel funktionieren ohne Passphrase-Eingabe – auch für Dateien und Tunnel."
+                            t!("SSH-Agent läuft: geladene Schlüssel funktionieren ohne Passphrase-Eingabe – auch für Dateien und Tunnel.", "SSH agent is running: loaded keys work without entering a passphrase – also for files and tunnels.")
                             })
                         .small()
                         .color(theme::TEXT_DIM()),
                     );
                 } else {
                     ui.label(
-                        RichText::new(if cfg!(windows) { "Der Windows-SSH-Agent ist aus. Mit ihm muss die Passphrase nicht bei jeder Verbindung eingegeben werden." } else { "Der SSH-Agent ist aus. Mit ihm muss die Passphrase nicht bei jeder Verbindung eingegeben werden." })
+                        RichText::new(if cfg!(windows) { t!("Der Windows-SSH-Agent ist aus. Mit ihm muss die Passphrase nicht bei jeder Verbindung eingegeben werden.", "The Windows SSH agent is off. With it, the passphrase does not have to be entered on every connection.") } else { t!("Der SSH-Agent ist aus. Mit ihm muss die Passphrase nicht bei jeder Verbindung eingegeben werden.", "The SSH agent is off. With it, the passphrase does not have to be entered on every connection.") })
                             .small()
                             .color(theme::TEXT_DIM()),
                     );
                     if cfg!(windows) {
                         enable_agent = ui
-                            .button("SSH-Agent einschalten …")
-                            .on_hover_text("Fragt nach Administratorrechten und startet den Dienst „OpenSSH Authentication Agent“")
+                            .button(t!("SSH-Agent einschalten …", "Turn on SSH agent …"))
+                            .on_hover_text(t!("Fragt nach Administratorrechten und startet den Dienst „OpenSSH Authentication Agent“", "Asks for administrator rights and starts the “OpenSSH Authentication Agent” service"))
                             .clicked();
                     }
                 }
@@ -218,8 +218,8 @@ impl App {
         ui.add_space(12.0);
         if enable_agent {
             match crate::keyguard::enable_agent() {
-                Ok(()) => self.toast(&ctx, "Bitte die Windows-Abfrage bestätigen, dann „Aktualisieren“"),
-                Err(e) => self.toast(&ctx, format!("Konnte nicht gestartet werden: {e}")),
+                Ok(()) => self.toast(&ctx, t!("Bitte die Windows-Abfrage bestätigen, dann „Aktualisieren“", "Please confirm the Windows prompt, then “Refresh”")),
+                Err(e) => self.toast(&ctx, tf!("Konnte nicht gestartet werden: {e}", "Couldn't be started: {e}")),
             }
         }
         let hosts: Vec<(u64, String)> =
@@ -237,12 +237,12 @@ impl App {
         let (device, _) = crate::sync::this_device();
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
             card(ui, |ui| {
-                ui.label(RichText::new("Neuen Schlüssel erzeugen").strong());
+                ui.label(RichText::new(t!("Neuen Schlüssel erzeugen", "Generate new key")).strong());
                 ui.add_space(4.0);
                 ui.horizontal(|ui| {
                     ui.label("Name");
                     ui.add(egui::TextEdit::singleline(&mut self.keygen.name).desired_width(150.0));
-                    ui.label("Typ");
+                    ui.label(t!("Typ", "Type"));
                     egui::ComboBox::from_id_salt("ktype")
                         .selected_text(["Ed25519", "RSA 4096", "ECDSA 521"][self.keygen.kind])
                         .show_ui(ui, |ui| {
@@ -252,7 +252,7 @@ impl App {
                         });
                 });
                 ui.horizontal(|ui| {
-                    ui.label("Kommentar");
+                    ui.label(t!("Kommentar", "Comment"));
                     ui.add(
                         egui::TextEdit::singleline(&mut self.keygen.comment)
                             .hint_text("ich@laptop")
@@ -265,12 +265,12 @@ impl App {
                             .hint_text("optional")
                             .desired_width(150.0),
                     );
-                    generate = accent_button(ui, "Erzeugen").clicked();
+                    generate = accent_button(ui, t!("Erzeugen", "Generate")).clicked();
                 });
             });
             ui.add_space(12.0);
             if self.keys.is_empty() {
-                empty_state(ui, "Keine Schlüssel gefunden", "Erzeugen Sie oben einen oder legen Sie Ihr Schlüsselpaar in den Ordner .ssh.");
+                empty_state(ui, t!("Keine Schlüssel gefunden", "No keys found"), t!("Erzeugen Sie oben einen oder legen Sie Ihr Schlüsselpaar in den Ordner .ssh.", "Generate one above or put your key pair in the .ssh folder."));
             }
             for k in &self.keys {
                 card(ui, |ui| {
@@ -278,28 +278,28 @@ impl App {
                         icon_square(ui, Section::Keychain, theme::HOST_COLORS()[5]);
                         ui.vertical(|ui| {
                             ui.label(RichText::new(&k.name).strong());
-                            let c = if k.comment.is_empty() { "kein Kommentar" } else { &k.comment };
+                            let c = if k.comment.is_empty() { t!("kein Kommentar", "no comment") } else { &k.comment };
                             ui.label(RichText::new(format!("{}  ·  {}", k.kind, c)).small().color(theme::TEXT_DIM()));
                             if !k.fingerprint.is_empty() {
                                 ui.label(RichText::new(&k.fingerprint).small().monospace().color(theme::TEXT_DIM()));
                             }
                             ui.horizontal(|ui| {
                                 match k.protected {
-                                    Some(true) => ui.label(RichText::new("Mit Passphrase verschlüsselt").small().color(theme::ACCENT())),
-                                    Some(false) => ui.label(RichText::new("Ungeschützt – liegt lesbar im Ordner .ssh").small().color(theme::WARN())),
-                                    None => ui.label(RichText::new("Privater Schlüssel nicht lesbar").small().color(theme::TEXT_DIM())),
+                                    Some(true) => ui.label(RichText::new(t!("Mit Passphrase verschlüsselt", "Encrypted with passphrase")).small().color(theme::ACCENT())),
+                                    Some(false) => ui.label(RichText::new(t!("Ungeschützt – liegt lesbar im Ordner .ssh", "Unprotected – readable in the .ssh folder")).small().color(theme::WARN())),
+                                    None => ui.label(RichText::new(t!("Privater Schlüssel nicht lesbar", "Private key not readable")).small().color(theme::TEXT_DIM())),
                                 };
                                 if k.in_agent {
-                                    ui.label(RichText::new("· im SSH-Agent").small().color(theme::ACCENT()));
+                                    ui.label(RichText::new(t!("· im SSH-Agent", "· in SSH agent")).small().color(theme::ACCENT()));
                                 }
                             });
                             let fp = crate::keymarks::fingerprint(&k.public);
                             let (text, color) = match crate::keymarks::verdict(&marks, &fp, &device) {
-                                crate::keymarks::Verdict::HomeHere => ("Bleibt nur auf diesem Gerät – wird nicht geteilt", theme::TEXT_DIM()),
-                                crate::keymarks::Verdict::Retired => ("Veraltet – wird beim nächsten Abgleich entfernt", theme::WARN()),
-                                crate::keymarks::Verdict::Elsewhere => ("Gehört zu einem anderen Gerät – wird beim nächsten Abgleich entfernt", theme::WARN()),
-                                crate::keymarks::Verdict::Free if shared.contains(&fp) => ("Wird mit Ihren Geräten geteilt", theme::ACCENT()),
-                                crate::keymarks::Verdict::Free => ("Nur auf diesem Gerät", theme::TEXT_DIM()),
+                                crate::keymarks::Verdict::HomeHere => (t!("Bleibt nur auf diesem Gerät – wird nicht geteilt", "Stays on this device only – not shared"), theme::TEXT_DIM()),
+                                crate::keymarks::Verdict::Retired => (t!("Veraltet – wird beim nächsten Abgleich entfernt", "Obsolete – will be removed at the next sync"), theme::WARN()),
+                                crate::keymarks::Verdict::Elsewhere => (t!("Gehört zu einem anderen Gerät – wird beim nächsten Abgleich entfernt", "Belongs to another device – will be removed at the next sync"), theme::WARN()),
+                                crate::keymarks::Verdict::Free if shared.contains(&fp) => (t!("Wird mit Ihren Geräten geteilt", "Shared with your devices"), theme::ACCENT()),
+                                crate::keymarks::Verdict::Free => (t!("Nur auf diesem Gerät", "Only on this device"), theme::TEXT_DIM()),
                             };
                             ui.label(RichText::new(text).small().color(color));
                         });
@@ -308,21 +308,21 @@ impl App {
                     ui.add_space(6.0);
                     ui.horizontal_wrapped(|ui| {
                         {
-                            if k.protected == Some(false) && accent_button(ui, "Mit Passphrase schützen …").clicked() {
+                            if k.protected == Some(false) && accent_button(ui, t!("Mit Passphrase schützen …", "Protect with passphrase …")).clicked() {
                                 protect = Some((k.name.clone(), k.path.clone()));
                             }
-                            if self.agent_running && !k.in_agent && ui.button("In SSH-Agent laden").clicked() {
+                            if self.agent_running && !k.in_agent && ui.button(t!("In SSH-Agent laden", "Load into SSH agent")).clicked() {
                                 to_agent = Some(k.path.clone());
                             }
-                            if ui.button("Öffentlichen Schlüssel kopieren").clicked() {
+                            if ui.button(t!("Öffentlichen Schlüssel kopieren", "Copy public key")).clicked() {
                                 copied = Some(k.public.clone());
                             }
                             if ui
-                                .button("Schlüssel auf Server eintragen")
+                                .button(t!("Schlüssel auf Server eintragen", "Add key to server"))
                                 .on_hover_text(
-                                    "Trägt diesen öffentlichen Schlüssel in authorized_keys des Hosts ein – nur wenn er \
+                                    t!("Trägt diesen öffentlichen Schlüssel in authorized_keys des Hosts ein – nur wenn er \
                                      dort noch fehlt – und entfernt doppelte Einträge. Die alte Datei bleibt als \
-                                     authorized_keys.vorher liegen.",
+                                     authorized_keys.vorher liegen.", "Adds this public key to the host's authorized_keys – only if it is not there yet – and removes duplicate entries. The old file is kept as authorized_keys.vorher."),
                                 )
                                 .clicked()
                             {
@@ -332,7 +332,7 @@ impl App {
                                 .install_target
                                 .and_then(|id| hosts.iter().find(|h| h.0 == id))
                                 .map(|h| h.1.clone())
-                                .unwrap_or_else(|| "Host wählen".into());
+                                .unwrap_or_else(|| t!("Host wählen", "Choose host").into());
                             egui::ComboBox::from_id_salt(("inst", &k.name)).selected_text(sel).show_ui(ui, |ui| {
                                 for (id, name) in &hosts {
                                     ui.selectable_value(&mut self.install_target, Some(*id), name);
@@ -343,25 +343,25 @@ impl App {
                                 let is_shared = shared.contains(&fp) && crate::keymarks::verdict(&marks, &fp, &device) == crate::keymarks::Verdict::Free;
                                 if is_shared {
                                     if ui
-                                        .button("Nicht mehr teilen")
+                                        .button(t!("Nicht mehr teilen", "Stop sharing"))
                                         .on_hover_text(
-                                            "Der Schlüssel bleibt nur auf diesem Gerät. Die anderen Geräte entfernen ihre Kopie beim \
-                                             nächsten Abgleich. Lässt sich mit „Mit meinen Geräten teilen“ zurücknehmen.",
+                                            t!("Der Schlüssel bleibt nur auf diesem Gerät. Die anderen Geräte entfernen ihre Kopie beim \
+                                             nächsten Abgleich. Lässt sich mit „Mit meinen Geräten teilen“ zurücknehmen.", "The key stays on this device only. The other devices remove their copy at the next sync. Can be undone with “Share with my devices”."),
                                         )
                                         .clicked()
                                     {
                                         share = Some((k.name.clone(), fp.clone(), false));
                                     }
                                 } else if ui
-                                    .button("Mit meinen Geräten teilen")
-                                    .on_hover_text("Gibt den Schlüssel (auch den privaten, verschlüsselt) beim Abgleich an Ihre anderen Geräte.")
+                                    .button(t!("Mit meinen Geräten teilen", "Share with my devices"))
+                                    .on_hover_text(t!("Gibt den Schlüssel (auch den privaten, verschlüsselt) beim Abgleich an Ihre anderen Geräte.", "Passes the key (including the private one, encrypted) to your other devices during sync."))
                                     .clicked()
                                 {
                                     share = Some((k.name.clone(), fp.clone(), true));
                                 }
                                 if ui
-                                    .button("Als veraltet markieren …")
-                                    .on_hover_text("Der Schlüssel wird auf allen Geräten entfernt und von keinem wieder übernommen.")
+                                    .button(t!("Als veraltet markieren …", "Mark as obsolete …"))
+                                    .on_hover_text(t!("Der Schlüssel wird auf allen Geräten entfernt und von keinem wieder übernommen.", "The key is removed on all devices and taken back by none."))
                                     .clicked()
                                 {
                                     retire = Some(vec![(fp, k.name.clone())]);
@@ -375,11 +375,11 @@ impl App {
             // The marks every device follows, and the way to retire a key that is no
             // longer on this device.
             card(ui, |ui| {
-                ui.label(RichText::new("Veraltete Schlüssel").strong());
+                ui.label(RichText::new(t!("Veraltete Schlüssel", "Obsolete keys")).strong());
                 ui.label(
                     RichText::new(
-                        "Ein veralteter Schlüssel wird von keinem Gerät mehr übernommen und überall entfernt – auch von einem \
-                         Gerät, das lange nicht abgeglichen hat. Die Markierung bleibt bestehen.",
+                        t!("Ein veralteter Schlüssel wird von keinem Gerät mehr übernommen und überall entfernt – auch von einem \
+                         Gerät, das lange nicht abgeglichen hat. Die Markierung bleibt bestehen.", "An outdated key is no longer adopted by any device and is removed everywhere – even from a device that hasn't synced in a long time. The mark stays in place."),
                     )
                     .small()
                     .color(theme::TEXT_DIM()),
@@ -387,26 +387,26 @@ impl App {
                 let when = |at: u64| crate::exchange::day_of(at);
                 for m in marks.iter().filter(|m| m.state == crate::keymarks::RETIRED) {
                     ui.horizontal_wrapped(|ui| {
-                        ui.label(RichText::new(if m.name.is_empty() { "ohne Namen" } else { &m.name }).strong());
+                        ui.label(RichText::new(if m.name.is_empty() { t!("ohne Namen", "unnamed") } else { &m.name }).strong());
                         ui.label(RichText::new(&m.fingerprint).small().monospace().color(theme::TEXT_DIM()));
-                        ui.label(RichText::new(format!("· {} · {}", when(m.at), if m.by.is_empty() { "unbekanntes Gerät" } else { &m.by })).small().color(theme::TEXT_DIM()));
+                        ui.label(RichText::new(format!("· {} · {}", when(m.at), if m.by.is_empty() { t!("unbekanntes Gerät", "unknown device") } else { &m.by })).small().color(theme::TEXT_DIM()));
                     });
                 }
                 let elsewhere: Vec<&crate::keymarks::KeyMark> = marks.iter().filter(|m| m.state == crate::keymarks::LOCAL).collect();
                 if !elsewhere.is_empty() {
                     ui.add_space(6.0);
-                    ui.label(RichText::new("Nur auf einem Gerät (nicht geteilt)").strong());
+                    ui.label(RichText::new(t!("Nur auf einem Gerät (nicht geteilt)", "Only on one device (not shared)")).strong());
                     for m in elsewhere {
                         ui.horizontal_wrapped(|ui| {
-                            ui.label(RichText::new(if m.name.is_empty() { "ohne Namen" } else { &m.name }).strong());
+                            ui.label(RichText::new(if m.name.is_empty() { t!("ohne Namen", "unnamed") } else { &m.name }).strong());
                             ui.label(RichText::new(&m.fingerprint).small().monospace().color(theme::TEXT_DIM()));
-                            let place = if m.home == device && !device.is_empty() { "dieses Gerät".to_string() } else if m.by.is_empty() { "ein anderes Gerät".to_string() } else { m.by.clone() };
-                            ui.label(RichText::new(format!("· bleibt auf: {place}")).small().color(theme::TEXT_DIM()));
+                            let place = if m.home == device && !device.is_empty() { t!("dieses Gerät", "this device").to_string() } else if m.by.is_empty() { t!("ein anderes Gerät", "another device").to_string() } else { m.by.clone() };
+                            ui.label(RichText::new(tf!("· bleibt auf: {place}", "· stays on: {place}")).small().color(theme::TEXT_DIM()));
                         });
                     }
                 }
                 ui.add_space(6.0);
-                ui.label(RichText::new("Schlüssel eintragen, die es auf diesem Gerät nicht mehr gibt – eine Zeile je Schlüssel: Fingerabdruck (SHA256:…) und Name.").small());
+                ui.label(RichText::new(t!("Schlüssel eintragen, die es auf diesem Gerät nicht mehr gibt – eine Zeile je Schlüssel: Fingerabdruck (SHA256:…) und Name.", "Add keys that no longer exist on this device – one line per key: fingerprint (SHA256:…) and name.")).small());
                 ui.add(
                     egui::TextEdit::multiline(&mut self.retire_text)
                         .hint_text("SHA256:…  id_ed25519_alt")
@@ -416,9 +416,9 @@ impl App {
                 );
                 let (listed, bad) = crate::keymarks::parse_list(&self.retire_text);
                 if !bad.is_empty() {
-                    ui.label(RichText::new(format!("Keine Fingerabdrücke: {}", bad.join(" · "))).small().color(theme::WARN()));
+                    ui.label(RichText::new(tf!("Keine Fingerabdrücke: {}", "No fingerprints: {}", bad.join(" · "))).small().color(theme::WARN()));
                 }
-                if ui.add_enabled(!listed.is_empty(), egui::Button::new(format!("Als veraltet eintragen … ({})", listed.len()))).clicked() {
+                if ui.add_enabled(!listed.is_empty(), egui::Button::new(tf!("Als veraltet eintragen … ({})", "Mark as outdated … ({})", listed.len()))).clicked() {
                     retire = Some(listed);
                 }
             });
@@ -426,7 +426,7 @@ impl App {
         });
         if let Some((name, fp, on)) = share {
             self.share_key(&name, &fp, on);
-            self.toast(&ctx, if on { format!("„{name}“ wird mit Ihren Geräten geteilt") } else { format!("„{name}“ bleibt nur auf diesem Gerät") });
+            self.toast(&ctx, if on { tf!("„{name}“ wird mit Ihren Geräten geteilt", "“{name}” is shared with your devices") } else { tf!("„{name}“ bleibt nur auf diesem Gerät", "“{name}” stays on this device only") });
         }
         if retire.is_some() {
             self.key_retire = retire;
@@ -434,14 +434,14 @@ impl App {
         self.key_retire_dialog(&ctx);
         if generate {
             if self.demo {
-                self.toast(&ctx, "In der Vorschau nicht verfügbar");
+                self.toast(&ctx, t!("In der Vorschau nicht verfügbar", "Not available in demo mode"));
             } else {
                 self.generate_key(&ctx);
             }
         }
         if let Some(public) = copied {
             ctx.copy_text(public);
-            self.toast(&ctx, "Öffentlicher Schlüssel kopiert");
+            self.toast(&ctx, t!("Öffentlicher Schlüssel kopiert", "Public key copied"));
         }
         if let Some((name, path)) = protect {
             self.key_pass = Some(crate::app::KeyPass { name, path, pw1: String::new(), pw2: String::new(), error: None });
@@ -450,7 +450,7 @@ impl App {
             // In a terminal tab, so ssh-add can ask for the passphrase.
             let s = Session::spawn(
                 &ctx,
-                "Schlüssel in den SSH-Agent laden".into(),
+                t!("Schlüssel in den SSH-Agent laden", "Load key into SSH agent").into(),
                 None,
                 model::ssh_program("ssh-add"),
                 vec![path.to_string_lossy().into_owned()],
@@ -461,7 +461,7 @@ impl App {
         if let Some(public) = install {
             match self.install_target {
                 Some(id) => self.install_key_on(&ctx, id, &public),
-                None => self.toast(&ctx, "Wählen Sie zuerst den Host"),
+                None => self.toast(&ctx, t!("Wählen Sie zuerst den Host", "Choose the host first")),
             }
         }
     }
@@ -471,13 +471,13 @@ impl App {
     pub(crate) fn forwarding_view(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
         ui.horizontal(|ui| {
-            ui.heading("Portweiterleitung");
+            ui.heading(t!("Portweiterleitung", "Port forwarding"));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if accent_button(ui, "+  Neue Regel").clicked() {
+                if accent_button(ui, t!("+  Neue Regel", "+  New rule")).clicked() {
                     let id = self.vault.new_id();
                     self.forward_edit = Some(Forward {
                         id,
-                        label: "Neuer Tunnel".into(),
+                        label: t!("Neuer Tunnel", "New tunnel").into(),
                         host_id: self.vault.hosts.first().map(|h| h.id).unwrap_or(0),
                         kind: ForwardKind::Local,
                         bind_port: 8080,
@@ -489,7 +489,7 @@ impl App {
         });
         ui.label(
             RichText::new(
-                "Tunnel laufen im Hintergrund und brauchen eine Anmeldung per Schlüssel. Nutzen Sie „Im Tab starten“, wenn der Host ein Passwort verlangt.",
+                t!("Tunnel laufen im Hintergrund und brauchen eine Anmeldung per Schlüssel. Nutzen Sie „Im Tab starten“, wenn der Host ein Passwort verlangt.", "Tunnels run in the background and require key-based login. Use “Start in tab” if the host asks for a password."),
             )
             .color(theme::TEXT_DIM()),
         );
@@ -500,22 +500,22 @@ impl App {
         if let Some(f) = &mut self.forward_edit {
             let mut done = None;
             card(ui, |ui| {
-                ui.label(RichText::new("Regel").strong());
+                ui.label(RichText::new(t!("Regel", "Rule")).strong());
                 ui.horizontal(|ui| {
                     ui.label("Name");
                     ui.add(egui::TextEdit::singleline(&mut f.label).desired_width(160.0));
-                    ui.label("Typ");
+                    ui.label(t!("Typ", "Type"));
                     egui::ComboBox::from_id_salt("fkind").selected_text(f.kind.name()).show_ui(ui, |ui| {
                         for k in [ForwardKind::Local, ForwardKind::Remote, ForwardKind::Dynamic] {
                             ui.selectable_value(&mut f.kind, k, k.name());
                         }
                     });
-                    ui.label("Über Host");
+                    ui.label(t!("Über Host", "Via host"));
                     let sel = hosts
                         .iter()
                         .find(|h| h.0 == f.host_id)
                         .map(|h| h.1.clone())
-                        .unwrap_or_else(|| "Auswählen".into());
+                        .unwrap_or_else(|| t!("Auswählen", "Select").into());
                     egui::ComboBox::from_id_salt("fhost").selected_text(sel).show_ui(ui, |ui| {
                         for (id, name) in &hosts {
                             ui.selectable_value(&mut f.host_id, *id, name);
@@ -523,20 +523,20 @@ impl App {
                     });
                 });
                 ui.horizontal(|ui| {
-                    ui.label(if f.kind == ForwardKind::Remote { "Entfernter Port" } else { "Lokaler Port" });
+                    ui.label(if f.kind == ForwardKind::Remote { t!("Entfernter Port", "Remote port") } else { t!("Lokaler Port", "Local port") });
                     ui.add(egui::DragValue::new(&mut f.bind_port).range(1..=65535));
                     if f.kind != ForwardKind::Dynamic {
-                        ui.label("→  Ziel");
+                        ui.label(t!("→  Ziel", "→  Target"));
                         ui.add(egui::TextEdit::singleline(&mut f.dest_host).desired_width(160.0));
                         ui.label(":");
                         ui.add(egui::DragValue::new(&mut f.dest_port).range(1..=65535));
                     }
                 });
                 ui.horizontal(|ui| {
-                    if accent_button(ui, "Regel speichern").clicked() {
+                    if accent_button(ui, t!("Regel speichern", "Save rule")).clicked() {
                         done = Some(true);
                     }
-                    if ui.button("Abbrechen").clicked() {
+                    if ui.button(t!("Abbrechen", "Cancel")).clicked() {
                         done = Some(false);
                     }
                 });
@@ -555,7 +555,7 @@ impl App {
         }
 
         if self.vault.forwards.is_empty() {
-            empty_state(ui, "Noch keine Regeln", "Eine Regel macht einen Port auf einem Rechner über SSH von einem anderen aus erreichbar.");
+            empty_state(ui, t!("Noch keine Regeln", "No rules yet"), t!("Eine Regel macht einen Port auf einem Rechner über SSH von einem anderen aus erreichbar.", "A rule makes a port on one computer reachable from another over SSH."));
             return;
         }
         let mut act: Option<(Forward, &str)> = None;
@@ -567,33 +567,33 @@ impl App {
                         icon_square(ui, Section::Forwarding, if running { theme::ACCENT() } else { theme::HOST_COLORS()[1] });
                         ui.vertical(|ui| {
                             ui.label(RichText::new(&f.label).strong());
-                            let host = hosts.iter().find(|h| h.0 == f.host_id).map(|h| h.1.as_str()).unwrap_or("kein Host");
+                            let host = hosts.iter().find(|h| h.0 == f.host_id).map(|h| h.1.as_str()).unwrap_or(t!("kein Host", "no host"));
                             ui.label(
-                                RichText::new(format!("{}  ·  {}  ·  über {}", f.kind.name(), f.describe(), host))
+                                RichText::new(tf!("{}  ·  {}  ·  über {}", "{}  ·  {}  ·  via {}", f.kind.name(), f.describe(), host))
                                     .small()
                                     .color(theme::TEXT_DIM()),
                             );
                             if running {
-                                ui.label(RichText::new("● Läuft").small().color(theme::ACCENT()));
+                                ui.label(RichText::new(t!("● Läuft", "● Running")).small().color(theme::ACCENT()));
                             } else if let Some(e) = self.tunnel_errors.get(&f.id) {
                                 ui.label(RichText::new(e).small().color(theme::WARN()));
                             }
                         });
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if ui.button(RichText::new("Löschen").color(theme::DANGER())).clicked() {
+                            if ui.button(RichText::new(t!("Löschen", "Delete")).color(theme::DANGER())).clicked() {
                                 act = Some((f.clone(), "delete"));
                             }
-                            if ui.button("Bearbeiten").clicked() {
+                            if ui.button(t!("Bearbeiten", "Edit")).clicked() {
                                 act = Some((f.clone(), "edit"));
                             }
-                            if ui.button("Im Tab starten").clicked() {
+                            if ui.button(t!("Im Tab starten", "Start in tab")).clicked() {
                                 act = Some((f.clone(), "tab"));
                             }
                             if running {
-                                if ui.button("Stoppen").clicked() {
+                                if ui.button(t!("Stoppen", "Stop")).clicked() {
                                     act = Some((f.clone(), "stop"));
                                 }
-                            } else if accent_button(ui, "Starten").clicked() {
+                            } else if accent_button(ui, t!("Starten", "Start")).clicked() {
                                 act = Some((f.clone(), "start"));
                             }
                         });
@@ -604,7 +604,7 @@ impl App {
         });
         if let Some((f, what)) = act {
             match what {
-                "start" | "tab" if self.demo => self.toast(&ctx, "In der Vorschau nicht verfügbar"),
+                "start" | "tab" if self.demo => self.toast(&ctx, t!("In der Vorschau nicht verfügbar", "Not available in demo mode")),
                 "start" => self.start_tunnel(&ctx, &f),
                 "stop" => {
                     if let Some(mut c) = self.tunnels.remove(&f.id) {
@@ -625,7 +625,7 @@ impl App {
                         self.vault.log(&f.label, &f.describe(), "Tunnel");
                         self.dirty = true;
                     }
-                    None => self.toast(&ctx, "Wählen Sie zuerst einen Host für diese Regel"),
+                    None => self.toast(&ctx, t!("Wählen Sie zuerst einen Host für diese Regel", "Choose a host for this rule first")),
                 },
                 "edit" => self.forward_edit = Some(f),
                 "delete" => {
@@ -665,12 +665,12 @@ impl App {
                 let mut delete = false;
                 let is_own = self.vault.snippets.iter().any(|x| x.id == sn.id);
                 ui.horizontal(|ui| {
-                    if ui.add(egui::Button::new("←").frame(false)).on_hover_text("Schließen").clicked() {
+                    if ui.add(egui::Button::new("←").frame(false)).on_hover_text(t!("Schließen", "Close")).clicked() {
                         done = Some(false);
                     }
                     ui.vertical(|ui| {
-                        ui.label(RichText::new(if is_own { "Snippet bearbeiten" } else { "Neues Snippet" }).strong());
-                        ui.label(RichText::new("Eigener Tresor").small().color(theme::TEXT_DIM()));
+                        ui.label(RichText::new(if is_own { t!("Snippet bearbeiten", "Edit snippet") } else { t!("Neues Snippet", "New snippet") }).strong());
+                        ui.label(RichText::new(t!("Eigener Tresor", "Own vault")).small().color(theme::TEXT_DIM()));
                     });
                 });
                 ui.add_space(8.0);
@@ -680,28 +680,28 @@ impl App {
                 ui.label("Name");
                 ui.add(
                     egui::TextEdit::singleline(&mut sn.name)
-                        .hint_text("Webserver neu starten")
+                        .hint_text(t!("Webserver neu starten", "Restart web server"))
                         .desired_width(f32::INFINITY),
                 );
-                ui.label("Kategorie");
+                ui.label(t!("Kategorie", "Category"));
                 ui.horizontal(|ui| {
                     ui.add(
                         egui::TextEdit::singleline(&mut sn.group)
-                            .hint_text("leer = Meine Snippets")
+                            .hint_text(t!("leer = Meine Snippets", "empty = My snippets"))
                             .desired_width((ui.available_width() - 100.0).max(80.0)),
                     );
-                    egui::ComboBox::from_id_salt("snipcat").selected_text("Wählen").width(90.0).show_ui(ui, |ui| {
-                        if ui.selectable_label(sn.group.is_empty(), MINE).clicked() {
+                    egui::ComboBox::from_id_salt("snipcat").selected_text(t!("Wählen", "Choose")).width(90.0).show_ui(ui, |ui| {
+                        if ui.selectable_label(sn.group.is_empty(), crate::i18n::tr(MINE)).clicked() {
                             sn.group.clear();
                         }
                         for c in library::categories() {
-                            if ui.selectable_label(sn.group == c, c).clicked() {
+                            if ui.selectable_label(sn.group == c, crate::i18n::tr(c)).clicked() {
                                 sn.group = c.to_string();
                             }
                         }
                     });
                 });
-                ui.label("Befehl");
+                ui.label(t!("Befehl", "Command"));
                 ui.add(
                     egui::TextEdit::multiline(&mut sn.command)
                         .font(egui::TextStyle::Monospace)
@@ -711,22 +711,22 @@ impl App {
                 );
                 let ph = model::placeholders(&sn.command);
                 let ph_hint = if ph.is_empty() {
-                    "Tipp: {{Dienst}} im Befehl wird beim Ausführen abgefragt.".to_string()
+                    t!("Tipp: {{Dienst}} im Befehl wird beim Ausführen abgefragt.", "Tip: {{Dienst}} in the command is asked for when it runs.").to_string()
                 } else {
-                    format!("Wird beim Ausführen abgefragt: {}", ph.join(", "))
+                    tf!("Wird beim Ausführen abgefragt: {}", "Asked when running: {}", ph.join(", "))
                 };
                 ui.label(RichText::new(ph_hint).small().color(theme::TEXT_DIM()));
                 ui.add_space(12.0);
                 // Targets: groups and hosts to run the command on.
-                ui.label(RichText::new("Ziele").strong());
+                ui.label(RichText::new(t!("Ziele", "Targets")).strong());
                 ui.label(
-                    RichText::new("Jeder gewählte Host bekommt einen eigenen Tab; die Sitzung bleibt nach dem Befehl offen.")
+                    RichText::new(t!("Jeder gewählte Host bekommt einen eigenen Tab; die Sitzung bleibt nach dem Befehl offen.", "Each chosen host gets its own tab; the session stays open after the command."))
                         .small()
                         .color(theme::TEXT_DIM()),
                 );
                 let groups = self.vault.groups();
                 if !groups.is_empty() {
-                    ui.label(RichText::new("Gruppen").small().strong().color(theme::TEXT_DIM()));
+                    ui.label(RichText::new(t!("Gruppen", "Groups")).small().strong().color(theme::TEXT_DIM()));
                     for g in &groups {
                         let ids: Vec<u64> =
                             self.vault.hosts.iter().filter(|h| h.group.trim() == g).map(|h| h.id).collect();
@@ -752,7 +752,7 @@ impl App {
                     let mut on = self.snippet_targets.contains(&id);
                     let mark = match self.reach.status(id) {
                         Some(true) => RichText::new(format!("{name}  ●")).color(theme::TEXT()),
-                        Some(false) => RichText::new(format!("{name}  ● nicht erreichbar")).color(theme::TEXT_DIM()),
+                        Some(false) => RichText::new(tf!("{name}  ● nicht erreichbar", "{name}  ● not reachable")).color(theme::TEXT_DIM()),
                         None => RichText::new(name),
                     };
                     if ui.checkbox(&mut on, mark).changed() {
@@ -768,10 +768,10 @@ impl App {
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
                     let n = self.snippet_targets.len();
-                    let label = if n == 1 { "Auf 1 Host ausführen".to_string() } else { format!("Auf {n} Hosts ausführen") };
+                    let label = if n == 1 { t!("Auf 1 Host ausführen", "Run on 1 host").to_string() } else { tf!("Auf {n} Hosts ausführen", "Run on {n} hosts") };
                     if ui
                         .add_enabled(n > 0 && !sn.command.trim().is_empty(), accent_btn(&label))
-                        .on_hover_text("Öffnet für jeden gewählten Host ein Terminal und führt den Befehl dort aus")
+                        .on_hover_text(t!("Öffnet für jeden gewählten Host ein Terminal und führt den Befehl dort aus", "Opens a terminal for each selected host and runs the command there"))
                         .clicked()
                     {
                         let mut ids: Vec<u64> = self.snippet_targets.iter().copied().collect();
@@ -779,7 +779,7 @@ impl App {
                         store_cmd = Some(sn.command.clone());
                         run_on = Some((ids, sn.command.clone()));
                     }
-                    if ui.add_enabled(!sn.command.trim().is_empty(), egui::Button::new("Speichern")).clicked() {
+                    if ui.add_enabled(!sn.command.trim().is_empty(), egui::Button::new(t!("Speichern", "Save"))).clicked() {
                         done = Some(true);
                     }
                 });
@@ -788,7 +788,7 @@ impl App {
                     let ask_id = egui::Id::unique(("snippet_delete_ask", sn.id));
                     let asking = ui.data(|d| d.get_temp::<bool>(ask_id)).unwrap_or(false);
                     ui.add_space(4.0);
-                    let text = if asking { "Wirklich löschen? Noch einmal klicken" } else { "Snippet löschen" };
+                    let text = if asking { t!("Wirklich löschen? Noch einmal klicken", "Really delete? Click again") } else { t!("Snippet löschen", "Delete snippet") };
                     let b = ui.add(egui::Button::new(RichText::new(text).color(theme::DANGER())).frame(false));
                     if b.clicked() {
                         if asking {
@@ -861,29 +861,29 @@ impl App {
         ui.horizontal(|ui| {
             ui.heading("Snippets");
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if accent_button(ui, "+  Neues Snippet").clicked() {
+                if accent_button(ui, t!("+  Neues Snippet", "+  New snippet")).clicked() {
                     let id = self.vault.new_id();
                     let group = self.snippet_filter.clone().unwrap_or_default();
                     self.snippet_edit = Some(Snippet { id, group, ..Default::default() });
                 }
-                if ui.button("Exportieren …").on_hover_text("Die eigenen Snippets als Datei speichern – JSON, Markdown oder verschlüsselt").clicked() {
+                if ui.button(t!("Exportieren …", "Export …")).on_hover_text(t!("Die eigenen Snippets als Datei speichern – JSON, Markdown oder verschlüsselt", "Save your own snippets as a file – JSON, Markdown or encrypted")).clicked() {
                     self.snippet_export_open();
                 }
-                if ui.button("Importieren …").on_hover_text("Snippets aus einer Datei, einer Liste oder der Zwischenablage übernehmen").clicked() {
+                if ui.button(t!("Importieren …", "Import …")).on_hover_text(t!("Snippets aus einer Datei, einer Liste oder der Zwischenablage übernehmen", "Import snippets from a file, a list, or the clipboard")).clicked() {
                     self.snippet_import_open();
                 }
                 self.host_sort_menu(ui);
                 ui.add(
                     egui::TextEdit::singleline(&mut self.snippet_search)
-                        .hint_text("Befehle suchen, z. B. docker, log")
+                        .hint_text(t!("Befehle suchen, z. B. docker, log", "Search commands, e.g. docker, log"))
                         .desired_width(240.0),
                 );
             });
         });
         ui.label(
             RichText::new(
-                "Doppelklick: Hosts wählen und dort ausführen (Sitzung bleibt offen) · Klick: bearbeiten · \
-                 {{Platzhalter}} werden beim Ausführen abgefragt.",
+                t!("Doppelklick: Hosts wählen und dort ausführen (Sitzung bleibt offen) · Klick: bearbeiten · \
+                 {{Platzhalter}} werden beim Ausführen abgefragt.", "Double-click: choose hosts and run there (session stays open) · Click: edit · {{placeholders}} are asked for when running."),
             )
             .color(theme::TEXT_DIM()),
         );
@@ -908,7 +908,7 @@ impl App {
             entries.push((s.group.trim().to_string(), s.name.clone(), s.command.clone(), Some(s.clone())));
         }
         for (c, n, cmd) in library::LIBRARY {
-            entries.push((c.to_string(), n.to_string(), cmd.to_string(), None));
+            entries.push((c.to_string(), crate::i18n::tr(n).to_string(), cmd.to_string(), None));
         }
         let filter = self.snippet_filter.clone();
         let searching = !q.is_empty();
@@ -969,34 +969,34 @@ impl App {
             if let (Some(f), false) = (&filter, searching) {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 6.0;
-                    if ui.link(RichText::new("Alle Snippets").color(theme::ACCENT())).clicked() {
+                    if ui.link(RichText::new(t!("Alle Snippets", "All snippets")).color(theme::ACCENT())).clicked() {
                         open = Some(None);
                     }
                     ui.label(RichText::new("›").color(theme::TEXT_DIM()));
-                    ui.label(RichText::new(if f.is_empty() { MINE } else { f.as_str() }).strong());
+                    ui.label(RichText::new(crate::i18n::tr(if f.is_empty() { MINE } else { f.as_str() })).strong());
                 });
                 ui.add_space(10.0);
             }
             if !packages.is_empty() {
-                ui.label(RichText::new("Pakete").strong().size(12.5));
+                ui.label(RichText::new(t!("Pakete", "Packages")).strong().size(12.5));
                 ui.add_space(4.0);
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().item_spacing = Vec2::new(GAP, GAP);
                     for (p, n) in &packages {
-                        if group_card(ui, p, &format!("{n} Snippets"), w).on_hover_text("Paket öffnen").clicked() {
+                        if group_card(ui, crate::i18n::tr(p), &format!("{n} Snippets"), w).on_hover_text(t!("Paket öffnen", "Open package")).clicked() {
                             open = Some(Some(p.clone()));
                         }
                     }
                 });
                 ui.add_space(16.0);
             }
-            ui.label(RichText::new(if searching { "Suchergebnis aus allen Kategorien" } else { "Snippets" }).strong().size(12.5));
+            ui.label(RichText::new(if searching { t!("Suchergebnis aus allen Kategorien", "Search results from all categories") } else { "Snippets" }).strong().size(12.5));
             ui.add_space(4.0);
             if entries.is_empty() {
                 let hint = if searching {
-                    "Keine Treffer – versuchen Sie einen anderen Suchbegriff."
+                    t!("Keine Treffer – versuchen Sie einen anderen Suchbegriff.", "No results – try a different search term.")
                 } else {
-                    "Noch keine eigenen Snippets. „+ Neues Snippet“ legt eins an; die Pakete oben bringen fertige Befehle mit."
+                    t!("Noch keine eigenen Snippets. „+ Neues Snippet“ legt eins an; die Pakete oben bringen fertige Befehle mit.", "No snippets of your own yet. “+ New snippet” creates one; the packages above bring ready-made commands.")
                 };
                 ui.label(RichText::new(hint).color(theme::TEXT_DIM()));
                 return;
@@ -1014,38 +1014,38 @@ impl App {
                         act = pick(if own.is_some() { "edit" } else { "adopt" });
                     }
                     r.context_menu(|ui| {
-                        if ui.button("Auf Zielen ausführen").clicked() {
+                        if ui.button(t!("Auf Zielen ausführen", "Run on targets")).clicked() {
                             act = pick("targets");
                             ui.close();
                         }
-                        if ui.button("Im Terminal ausführen").clicked() {
+                        if ui.button(t!("Im Terminal ausführen", "Run in terminal")).clicked() {
                             act = pick("run");
                             ui.close();
                         }
-                        if ui.button("Befehl kopieren").clicked() {
+                        if ui.button(t!("Befehl kopieren", "Copy command")).clicked() {
                             act = pick("copy");
                             ui.close();
                         }
-                        let edit = if own.is_some() { ("Bearbeiten", "edit") } else { ("Als eigenes anpassen", "adopt") };
+                        let edit = if own.is_some() { (t!("Bearbeiten", "Edit"), "edit") } else { (t!("Als eigenes anpassen", "Customize as own"), "adopt") };
                         if ui.button(edit.0).clicked() {
                             act = pick(edit.1);
                             ui.close();
                         }
                         if own.is_some() {
                             // Snippet menu: Run, …, Duplicate, Remove.
-                            if ui.button("Duplizieren").clicked() {
+                            if ui.button(t!("Duplizieren", "Duplicate")).clicked() {
                                 act = pick("duplicate");
                                 ui.close();
                             }
                             ui.separator();
-                            if ui.button(RichText::new("Löschen").color(theme::DANGER())).clicked() {
+                            if ui.button(RichText::new(t!("Löschen", "Delete")).color(theme::DANGER())).clicked() {
                                 act = pick("delete");
                                 ui.close();
                             }
                         }
                     });
                     r.on_hover_text(RichText::new(cmd).monospace())
-                        .on_hover_text("Klick: bearbeiten · Doppelklick: auf den Ziel-Hosts ausführen · Rechtsklick: mehr");
+                        .on_hover_text(t!("Klick: bearbeiten · Doppelklick: auf den Ziel-Hosts ausführen · Rechtsklick: mehr", "Click: edit · Double-click: run on the target hosts · Right-click: more"));
                 }
             });
         });
@@ -1062,11 +1062,11 @@ impl App {
                         Some(s) => Some(s),
                         None => Some(Snippet { id: self.vault.new_id(), name, command: cmd, group: cat }),
                     };
-                    self.toast(&ctx, "Hosts rechts unter „Ziele“ ankreuzen, dann „Ausführen“");
+                    self.toast(&ctx, t!("Hosts rechts unter „Ziele“ ankreuzen, dann „Ausführen“", "Check hosts on the right under “Targets”, then “Run”"));
                 }
                 "copy" => {
                     ctx.copy_text(cmd);
-                    self.toast(&ctx, "Befehl kopiert");
+                    self.toast(&ctx, t!("Befehl kopiert", "Command copied"));
                 }
                 "edit" => self.snippet_edit = own,
                 "duplicate" => {
@@ -1123,8 +1123,8 @@ impl App {
 
     pub(crate) fn settings_view(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
-        ui.heading("Einstellungen");
-        ui.label(RichText::new("Änderungen gelten sofort und werden automatisch gespeichert.").color(theme::TEXT_DIM()));
+        ui.heading(t!("Einstellungen", "Settings"));
+        ui.label(RichText::new(t!("Änderungen gelten sofort und werden automatisch gespeichert.", "Changes take effect immediately and are saved automatically.")).color(theme::TEXT_DIM()));
         ui.add_space(12.0);
         let before = (
             self.vault.terminal_font_size,
@@ -1157,19 +1157,30 @@ impl App {
                 ui.add_space(10.0);
             };
 
-            settings_group(ui, "Darstellung", |ui| {
-                row(ui, "Farben", "Dunkel ist die klassische Darstellung; Automatisch folgt dem System", &mut |ui| {
+            settings_group(ui, t!("Darstellung", "Appearance"), |ui| {
+                // Both words, so that it can be found in either language.
+                row(ui, "Sprache · Language", t!("Gilt nur für dieses Gerät", "Applies to this device only"), &mut |ui| {
+                    ui.horizontal(|ui| {
+                        let now = crate::i18n::choice();
+                        for c in [crate::i18n::Choice::System, crate::i18n::Choice::German, crate::i18n::Choice::English] {
+                            if ui.selectable_label(now == c, c.label()).clicked() && now != c {
+                                crate::i18n::set(c);
+                            }
+                        }
+                    });
+                });
+                row(ui, t!("Farben", "Colors"), t!("Dunkel ist die klassische Darstellung; Automatisch folgt dem System", "Dark is the classic look; Automatic follows the system"), &mut |ui| {
                     ui.horizontal(|ui| {
                         let current = if self.vault.ui_scheme == "dunkel" { "" } else { self.vault.ui_scheme.as_str() };
                         let current = current.to_string();
-                        for (key, label) in [("", "Dunkel (klassisch)"), ("hell", "Hell"), ("auto", "Automatisch")] {
+                        for (key, label) in [("", t!("Dunkel (klassisch)", "Dark (classic)")), ("hell", t!("Hell", "Light")), ("auto", t!("Automatisch", "Automatic"))] {
                             if ui.selectable_label(current == key, label).clicked() {
                                 self.vault.ui_scheme = key.to_string();
                             }
                         }
                     });
                 });
-                row(ui, "Größe der Oberfläche", "Alles im Fenster größer oder kleiner", &mut |ui| {
+                row(ui, t!("Größe der Oberfläche", "Interface size"), t!("Alles im Fenster größer oder kleiner", "Everything in the window larger or smaller"), &mut |ui| {
                     let mut z = if self.vault.ui_zoom < 0.5 { 1.0 } else { self.vault.ui_zoom };
                     egui::ComboBox::from_id_salt("zoom")
                         .selected_text(format!("{:.0} %", z * 100.0))
@@ -1183,7 +1194,7 @@ impl App {
             });
 
             settings_group(ui, "Terminal", |ui| {
-                row(ui, "Schriftgröße", "Größe der Schrift in den Terminal-Tabs", &mut |ui| {
+                row(ui, t!("Schriftgröße", "Font size"), t!("Größe der Schrift in den Terminal-Tabs", "Font size in the terminal tabs"), &mut |ui| {
                     ui.add(
                         egui::Slider::new(&mut self.vault.terminal_font_size, 9.0..=28.0)
                             .step_by(1.0)
@@ -1191,25 +1202,25 @@ impl App {
                             .suffix(" pt"),
                     );
                 });
-                row(ui, "Zeilenpuffer", "Zeilen, die ein Tab zum Zurückscrollen behält; 0 = Maximum (20 000). Gilt für neue Tabs.", &mut |ui| {
+                row(ui, t!("Zeilenpuffer", "Scrollback"), t!("Zeilen, die ein Tab zum Zurückscrollen behält; 0 = Maximum (20 000). Gilt für neue Tabs.", "Lines a tab keeps for scrolling back; 0 = maximum (20,000). Applies to new tabs."), &mut |ui| {
                     let mut rows = self.vault.scrollback_rows.unwrap_or(crate::term::SCROLLBACK_DEFAULT as u32);
                     if ui
-                        .add(egui::DragValue::new(&mut rows).range(0..=crate::term::SCROLLBACK_MAX as u32).speed(100).suffix(" Zeilen"))
+                        .add(egui::DragValue::new(&mut rows).range(0..=crate::term::SCROLLBACK_MAX as u32).speed(100).suffix(t!(" Zeilen", " lines")))
                         .changed()
                     {
                         self.vault.scrollback_rows = Some(rows);
                     }
                 });
-                row(ui, "Lokales Terminal", "Programm für „Lokales Terminal“", &mut |ui| {
+                row(ui, t!("Lokales Terminal", "Local terminal"), t!("Programm für „Lokales Terminal“", "Program for “Local terminal”"), &mut |ui| {
                     let shells: &[(&str, &str)] = if cfg!(windows) {
                         &[
                             ("", "Windows PowerShell"),
                             ("pwsh.exe", "PowerShell 7"),
-                            ("cmd.exe", "Eingabeaufforderung"),
+                            ("cmd.exe", t!("Eingabeaufforderung", "Command Prompt")),
                             ("wsl.exe", "Linux (WSL)"),
                         ]
                     } else {
-                        &[("", "Standard-Shell"), ("/bin/zsh", "zsh"), ("/bin/bash", "bash")]
+                        &[("", t!("Standard-Shell", "Default shell")), ("/bin/zsh", "zsh"), ("/bin/bash", "bash")]
                     };
                     let current = shells
                         .iter()
@@ -1226,19 +1237,19 @@ impl App {
                 });
             });
 
-            settings_group(ui, "Verbindungen", |ui| {
+            settings_group(ui, t!("Verbindungen", "Connections"), |ui| {
                 row(
                     ui,
-                    "Verbindung wach halten",
-                    "Sendet regelmäßig ein Lebenszeichen, damit ruhende Sitzungen nicht getrennt werden",
+                    t!("Verbindung wach halten", "Keep connection alive"),
+                    t!("Sendet regelmäßig ein Lebenszeichen, damit ruhende Sitzungen nicht getrennt werden", "Sends a keepalive at regular intervals so idle sessions are not disconnected"),
                     &mut |ui| {
                         let label = |s: u32| {
                             if s == 0 {
-                                "Aus".to_string()
+                                t!("Aus", "Off").to_string()
                             } else if s == model::DEFAULT_KEEPALIVE_SECS {
-                                format!("alle {s} Sekunden (Vorgabe)")
+                                tf!("alle {s} Sekunden (Vorgabe)", "every {s} seconds (default)")
                             } else {
-                                format!("alle {s} Sekunden")
+                                tf!("alle {s} Sekunden", "every {s} seconds")
                             }
                         };
                         let mut v = self.vault.keepalive();
@@ -1255,35 +1266,35 @@ impl App {
                 );
                 row(
                     ui,
-                    "Hosts aus .ssh/config",
-                    "Neue Einträge der SSH-Konfiguration dieses PCs automatisch als Hosts übernehmen (gelöschte bleiben gelöscht)",
+                    t!("Hosts aus .ssh/config", "Hosts from .ssh/config"),
+                    t!("Neue Einträge der SSH-Konfiguration dieses PCs automatisch als Hosts übernehmen (gelöschte bleiben gelöscht)", "Automatically adopt new entries from this PC's SSH configuration as hosts (deleted ones stay deleted)"),
                     &mut |ui| {
                         let mut on = !self.vault.no_auto_import;
-                        let label = if on { "Automatisch" } else { "Aus" };
+                        let label = if on { t!("Automatisch", "Automatic") } else { t!("Aus", "Off") };
                         ui.checkbox(&mut on, label);
                         self.vault.no_auto_import = !on;
-                        if ui.button("Jetzt übernehmen").on_hover_text("Übernimmt neue Hosts aus .ssh/config sofort").clicked() {
+                        if ui.button(t!("Jetzt übernehmen", "Apply now")).on_hover_text(t!("Übernimmt neue Hosts aus .ssh/config sofort", "Imports new hosts from .ssh/config immediately")).clicked() {
                             ssh_config_now = true;
                         }
                     },
                 );
                 row(
                     ui,
-                    "Markieren kopiert, Rechtsklick fügt ein",
-                    "Im Terminal: Text mit der Maus markieren kopiert ihn, ein Rechtsklick fügt ein",
+                    t!("Markieren kopiert, Rechtsklick fügt ein", "Selecting copies, right-click pastes"),
+                    t!("Im Terminal: Text mit der Maus markieren kopiert ihn, ein Rechtsklick fügt ein", "In the terminal: selecting text with the mouse copies it, a right click pastes"),
                     &mut |ui| {
                         let mut on = !self.vault.no_copy_on_select;
-                        let label = if on { "An" } else { "Aus" };
+                        let label = if on { t!("An", "On") } else { t!("Aus", "Off") };
                         ui.checkbox(&mut on, label);
                         self.vault.no_copy_on_select = !on;
                     },
                 );
-                row(ui, "Verlauf führen", "Geöffnete Verbindungen im Verlauf merken", &mut |ui| {
+                row(ui, t!("Verlauf führen", "Keep history"), t!("Geöffnete Verbindungen im Verlauf merken", "Remember opened connections in History"), &mut |ui| {
                     let mut on = !self.vault.history_off;
-                    let label = if on { "An" } else { "Aus" };
+                    let label = if on { t!("An", "On") } else { t!("Aus", "Off") };
                     ui.checkbox(&mut on, label);
                     self.vault.history_off = !on;
-                    if ui.button("Verlauf leeren").clicked() {
+                    if ui.button(t!("Verlauf leeren", "Clear history")).clicked() {
                         clear_history = true;
                     }
                 });
@@ -1291,42 +1302,42 @@ impl App {
 
             settings_group(ui, "RustDesk", |ui| self.rustdesk_settings(ui));
 
-            settings_group(ui, "Sicherheit", |ui| self.security_settings(ui));
+            settings_group(ui, t!("Sicherheit", "Security"), |ui| self.security_settings(ui));
 
-            settings_group(ui, "Daten", |ui| {
+            settings_group(ui, t!("Daten", "Data"), |ui| {
                 let path = Vault::path().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
-                row(ui, "Speicherort", "Hosts, Snippets, Regeln und Einstellungen", &mut |ui| {
+                row(ui, t!("Speicherort", "Storage location"), t!("Hosts, Snippets, Regeln und Einstellungen", "Hosts, snippets, rules and settings"), &mut |ui| {
                     ui.vertical(|ui| {
                         ui.label(RichText::new(&path).monospace().small().color(theme::TEXT_DIM()));
-                        if ui.button("Ordner öffnen").clicked() {
+                        if ui.button(t!("Ordner öffnen", "Open folder")).clicked() {
                             open_folder = true;
                         }
                     });
                 });
                 row(
                     ui,
-                    "Verschlüsseltes Backup",
-                    "Hosts, Snippets, Einstellungen, Verlauf, SSH-Schlüssel und SSH-Konfiguration in einer passwortgeschützten Datei – zum Sichern und für einen weiteren SSH Commander",
+                    t!("Verschlüsseltes Backup", "Encrypted backup"),
+                    t!("Hosts, Snippets, Einstellungen, Verlauf, SSH-Schlüssel und SSH-Konfiguration in einer passwortgeschützten Datei – zum Sichern und für einen weiteren SSH Commander", "Hosts, snippets, settings, history, SSH keys and SSH configuration in one password-protected file – for backup and for another SSH Commander"),
                     &mut |ui| {
-                        if accent_button(ui, "Backup erstellen …").clicked() {
+                        if accent_button(ui, t!("Backup erstellen …", "Create backup …")).clicked() {
                             exchange_act = Some(true);
                         }
-                        if ui.button("Backup einlesen …").clicked() {
+                        if ui.button(t!("Backup einlesen …", "Import backup …")).clicked() {
                             exchange_act = Some(false);
                         }
                     },
                 );
-                row(ui, "SSH-Programm", "Wird für alle Verbindungen verwendet", &mut |ui| {
+                row(ui, t!("SSH-Programm", "SSH program"), t!("Wird für alle Verbindungen verwendet", "Used for all connections"), &mut |ui| {
                     ui.label(RichText::new(model::ssh_program("ssh")).monospace().small().color(theme::TEXT_DIM()));
                 });
             });
 
-            settings_group(ui, "Über", |ui| {
-                ui.label(RichText::new(format!("Remotes! Commander {} (früher SSH Commander)", env!("CARGO_PKG_VERSION"))).strong());
-                ui.label(RichText::new(format!("Stand {} · {}", env!("RC_COMMIT"), crate::updates::platform())).small().color(theme::TEXT_DIM()))
-                    .on_hover_text("Der Commit, aus dem diese Fassung gebaut ist – auf allen Geräten gleich, wenn sie gleich sind");
+            settings_group(ui, t!("Über", "About"), |ui| {
+                ui.label(RichText::new(tf!("Remotes! Commander {} (früher SSH Commander)", "Remotes! Commander {} (formerly SSH Commander)", env!("CARGO_PKG_VERSION"))).strong());
+                ui.label(RichText::new(tf!("Stand {} · {}", "Build {} · {}", env!("RC_COMMIT"), crate::updates::platform())).small().color(theme::TEXT_DIM()))
+                    .on_hover_text(t!("Der Commit, aus dem diese Fassung gebaut ist – auf allen Geräten gleich, wenn sie gleich sind", "The commit this version was built from – identical on all devices if they match"));
                 ui.label(
-                    RichText::new("Kennwörter für Server speichert die App nur verschlüsselt; Schlüssel bleiben in Ihrem Ordner .ssh.")
+                    RichText::new(t!("Kennwörter für Server speichert die App nur verschlüsselt; Schlüssel bleiben in Ihrem Ordner .ssh.", "The app stores passwords for servers only in encrypted form; keys stay in your .ssh folder."))
                         .color(theme::TEXT_DIM()),
                 );
             });
@@ -1349,13 +1360,13 @@ impl App {
         if ssh_config_now {
             let n = if self.demo { 0 } else { self.vault.import_ssh_config() };
             self.dirty |= n > 0;
-            let msg = if n == 0 { "Keine neuen Hosts in .ssh/config gefunden".to_string() } else { format!("{n} Hosts übernommen") };
+            let msg = if n == 0 { t!("Keine neuen Hosts in .ssh/config gefunden", "No new hosts found in .ssh/config").to_string() } else { tf!("{n} Hosts übernommen", "{n} hosts imported") };
             self.toast(&ctx, msg);
         }
         if clear_history {
             self.vault.clear_history();
             self.dirty = true;
-            self.toast(&ctx, "Verlauf geleert");
+            self.toast(&ctx, t!("Verlauf geleert", "History cleared"));
         }
         match exchange_act {
             Some(true) => self.request_export(&ctx),
@@ -1374,9 +1385,9 @@ impl App {
 
     pub(crate) fn known_view(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
-            ui.heading("Bekannte Hosts");
+            ui.heading(t!("Bekannte Hosts", "Known hosts"));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if ui.button("↻  Aktualisieren").clicked() {
+                if ui.button(t!("↻  Aktualisieren", "↻  Refresh")).clicked() {
                     self.reload_known();
                 }
             });
@@ -1387,7 +1398,7 @@ impl App {
         );
         ui.add_space(12.0);
         if self.known.is_empty() {
-            empty_state(ui, "Keine bekannten Hosts", "Sie erscheinen nach Ihrer ersten Verbindung zu einem Server.");
+            empty_state(ui, t!("Keine bekannten Hosts", "No known hosts"), t!("Sie erscheinen nach Ihrer ersten Verbindung zu einem Server.", "They appear after your first connection to a server."));
             return;
         }
         let mut remove = None;
@@ -1407,8 +1418,8 @@ impl App {
                         });
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             if ui
-                                .button(RichText::new("Vergessen").color(theme::DANGER()))
-                                .on_hover_text("Beim nächsten Mal werden Sie erneut gefragt, ob Sie dem Server vertrauen")
+                                .button(RichText::new(t!("Vergessen", "Forget")).color(theme::DANGER()))
+                                .on_hover_text(t!("Beim nächsten Mal werden Sie erneut gefragt, ob Sie dem Server vertrauen", "Next time you will be asked again whether you trust the server"))
                                 .clicked()
                             {
                                 remove = Some((k.line_no, k.hosts.clone()));
@@ -1429,18 +1440,18 @@ impl App {
     pub(crate) fn history_view(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
         ui.horizontal(|ui| {
-            ui.heading("Verlauf");
+            ui.heading(t!("Verlauf", "History"));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if !self.vault.history.is_empty() && ui.button("Verlauf leeren").clicked() {
+                if !self.vault.history.is_empty() && ui.button(t!("Verlauf leeren", "Clear history")).clicked() {
                     self.vault.clear_history();
                     self.dirty = true;
                 }
             });
         });
-        ui.label(RichText::new("Ihre letzten Verbindungen.").color(theme::TEXT_DIM()));
+        ui.label(RichText::new(t!("Ihre letzten Verbindungen.", "Your most recent connections.")).color(theme::TEXT_DIM()));
         ui.add_space(12.0);
         if self.vault.history.is_empty() {
-            empty_state(ui, "Noch nichts", "Ihre Verbindungen erscheinen hier.");
+            empty_state(ui, t!("Noch nichts", "Nothing yet"), t!("Ihre Verbindungen erscheinen hier.", "Your connections appear here."));
             return;
         }
         let mut again: Option<(String, String)> = None;
@@ -1459,7 +1470,7 @@ impl App {
                         });
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             let can = e.kind.starts_with("SSH") || e.kind == "Schnellverbindung";
-                            if can && ui.button("Erneut verbinden").clicked() {
+                            if can && ui.button(t!("Erneut verbinden", "Reconnect")).clicked() {
                                 again = Some((e.host_label.clone(), e.target.clone()));
                             }
                         });
@@ -1485,17 +1496,17 @@ impl App {
         let Some(c) = &self.confirm else { return };
         let (title, text, yes_label) = match c {
             Confirm::DeleteHost(id) => (
-                "Host löschen?",
-                format!(
-                    "„{}“ wird aus Ihrer Liste entfernt.",
+                t!("Host löschen?", "Delete host?"),
+                tf!(
+                    "„{}“ wird aus Ihrer Liste entfernt.", "“{}” will be removed from your list.",
                     self.vault.host(*id).map(|h| h.display_name().to_string()).unwrap_or_default()
                 ),
-                "Löschen",
+                t!("Löschen", "Delete"),
             ),
             Confirm::DeleteKnown(_, h) => (
-                "Diesen Server vergessen?",
-                format!("{h} wird aus known_hosts entfernt. Eine Sicherungskopie bleibt daneben liegen."),
-                "Vergessen",
+                t!("Diesen Server vergessen?", "Forget this server?"),
+                tf!("{h} wird aus known_hosts entfernt. Eine Sicherungskopie bleibt daneben liegen.", "{h} will be removed from known_hosts. A backup copy is kept next to it."),
+                t!("Vergessen", "Forget"),
             ),
         };
         let mut answer = None;
@@ -1512,7 +1523,7 @@ impl App {
                 {
                     answer = Some(true);
                 }
-                if ui.button("Abbrechen").clicked() {
+                if ui.button(t!("Abbrechen", "Cancel")).clicked() {
                     answer = Some(false);
                 }
             });
@@ -1601,25 +1612,25 @@ impl App {
             ui.add_space(8.0);
         };
         let map = &mut self.vault.rustdesk_server;
-        edit(ui, map, OPT_CUSTOM_RENDEZVOUS, "ID-Server", "z. B. rustdesk.example.de – leer = RustDesks öffentlicher Server", false);
-        edit(ui, map, OPT_RELAY, "Relay-Server", "leer = derselbe Rechner wie der ID-Server", false);
-        edit(ui, map, OPT_KEY, "Schlüssel des Servers", "der öffentliche Schlüssel (id_ed25519.pub auf dem Server)", true);
+        edit(ui, map, OPT_CUSTOM_RENDEZVOUS, "ID-Server", t!("z. B. rustdesk.example.de – leer = RustDesks öffentlicher Server", "e.g. rustdesk.example.de – empty = RustDesk's public server"), false);
+        edit(ui, map, OPT_RELAY, t!("Relay-Server", "Relay server"), t!("leer = derselbe Rechner wie der ID-Server", "empty = same computer as the ID server"), false);
+        edit(ui, map, OPT_KEY, t!("Schlüssel des Servers", "Host key"), t!("der öffentliche Schlüssel (id_ed25519.pub auf dem Server)", "the public key (id_ed25519.pub on the server)"), true);
         let (cfg, _) = crate::rustdesk_tab::server_config(&self.vault.rustdesk_server);
         let server = cfg.rendezvous_servers().first().map(|s| s.to_string()).unwrap_or_default();
-        ui.label(RichText::new(format!("Wird benutzt: {server} · Relay {} · {}", cfg.relay_server(), cfg.key_status())).small().color(theme::TEXT_DIM()));
+        ui.label(RichText::new(tf!("Wird benutzt: {server} · Relay {} · {}", "In use: {server} · Relay {} · {}", cfg.relay_server(), cfg.key_status())).small().color(theme::TEXT_DIM()));
         ui.horizontal(|ui| {
             let installed = rd_core::Config::from_rustdesk().filter(|c| !c.get(OPT_CUSTOM_RENDEZVOUS).is_empty());
             if ui
-                .add_enabled(installed.is_some(), egui::Button::new("Vom installierten RustDesk übernehmen"))
-                .on_hover_text("ID-Server, Relay und Schlüssel aus den Einstellungen des RustDesk auf diesem PC")
-                .on_disabled_hover_text("Das RustDesk auf diesem PC hat keinen eigenen Server eingetragen")
+                .add_enabled(installed.is_some(), egui::Button::new(t!("Vom installierten RustDesk übernehmen", "Import from installed RustDesk")))
+                .on_hover_text(t!("ID-Server, Relay und Schlüssel aus den Einstellungen des RustDesk auf diesem PC", "ID server, relay and key from the settings of RustDesk on this PC"))
+                .on_disabled_hover_text(t!("Das RustDesk auf diesem PC hat keinen eigenen Server eingetragen", "The RustDesk on this PC has no server of its own configured"))
                 .clicked()
             {
                 if let Some(c) = installed {
                     self.vault.rustdesk_server = crate::rustdesk_tab::to_stored(&c);
                 }
             }
-            if ui.button("Öffentlichen Server nutzen").on_hover_text("Eigene Einträge leeren").clicked() {
+            if ui.button(t!("Öffentlichen Server nutzen", "Use public server")).on_hover_text(t!("Eigene Einträge leeren", "Clear custom entries")).clicked() {
                 self.vault.rustdesk_server.clear();
             }
         });
@@ -1643,11 +1654,11 @@ impl App {
         let (mut go, mut close) = (false, false);
         egui::Modal::new(egui::Id::unique("key_retire")).show(ctx, |ui| {
             ui.set_width(520.0);
-            ui.heading(if keys.len() == 1 { "Schlüssel als veraltet markieren".to_string() } else { format!("{} Schlüssel als veraltet markieren", keys.len()) });
+            ui.heading(if keys.len() == 1 { t!("Schlüssel als veraltet markieren", "Mark key as obsolete").to_string() } else { tf!("{} Schlüssel als veraltet markieren", "Mark {} keys as outdated", keys.len()) });
             ui.label(
                 RichText::new(
-                    "Kein Gerät übernimmt diese Schlüssel mehr, und jedes entfernt seine Kopie beim nächsten Abgleich – dieses \
-                     Gerät sofort, aus dem Ordner .ssh. Das lässt sich nicht zurücknehmen.",
+                    t!("Kein Gerät übernimmt diese Schlüssel mehr, und jedes entfernt seine Kopie beim nächsten Abgleich – dieses \
+                     Gerät sofort, aus dem Ordner .ssh. Das lässt sich nicht zurücknehmen.", "No device adopts these keys any more, and each removes its copy at the next sync – this device immediately, from the .ssh folder. This cannot be undone."),
                 )
                 .color(theme::TEXT_DIM()),
             );
@@ -1655,21 +1666,21 @@ impl App {
             egui::ScrollArea::vertical().max_height(220.0).show(ui, |ui| {
                 for (fp, name) in &keys {
                     ui.horizontal_wrapped(|ui| {
-                        ui.label(RichText::new(if name.is_empty() { "ohne Namen" } else { name }).strong());
+                        ui.label(RichText::new(if name.is_empty() { t!("ohne Namen", "unnamed") } else { name }).strong());
                         ui.label(RichText::new(fp).small().monospace().color(theme::TEXT_DIM()));
                     });
                 }
             });
             ui.add_space(6.0);
             ui.label(
-                RichText::new("Auf den Servern bleibt der öffentliche Teil eingetragen, bis er dort ausgetragen wird (authorized_keys).")
+                RichText::new(t!("Auf den Servern bleibt der öffentliche Teil eingetragen, bis er dort ausgetragen wird (authorized_keys).", "The public part stays on the servers until it is removed there (authorized_keys)."))
                     .small()
                     .color(theme::WARN()),
             );
             ui.add_space(8.0);
             ui.horizontal(|ui| {
-                go = ui.button(RichText::new("Als veraltet markieren").color(theme::DANGER())).clicked();
-                close = ui.button("Abbrechen").clicked();
+                go = ui.button(RichText::new(t!("Als veraltet markieren", "Mark as obsolete")).color(theme::DANGER())).clicked();
+                close = ui.button(t!("Abbrechen", "Cancel")).clicked();
             });
         });
         if go {
@@ -1680,9 +1691,9 @@ impl App {
             self.toast(
                 ctx,
                 if removed.is_empty() {
-                    format!("{n} Schlüssel als veraltet markiert")
+                    tf!("{n} Schlüssel als veraltet markiert", "{n} keys marked as outdated")
                 } else {
-                    format!("{n} Schlüssel als veraltet markiert, hier entfernt: {}", removed.join(", "))
+                    tf!("{n} Schlüssel als veraltet markiert, hier entfernt: {}", "{n} keys marked as outdated, removed here: {}", removed.join(", "))
                 },
             );
         } else if close {
@@ -1696,25 +1707,25 @@ impl App {
         let mut go = false;
         egui::Modal::new(egui::Id::unique("key_pass")).show(ctx, |ui| {
             ui.set_width(420.0);
-            ui.heading(format!("„{}“ mit Passphrase schützen", kp.name));
+            ui.heading(tf!("„{}“ mit Passphrase schützen", "Protect “{}” with passphrase", kp.name));
             ui.label(
                 RichText::new(
-                    "Der private Schlüssel wird damit verschlüsselt. Bei jeder Verbindung fragt ssh danach – \
-                     außer der Schlüssel ist im SSH-Agent geladen. Die Passphrase lässt sich nicht wiederherstellen.",
+                    t!("Der private Schlüssel wird damit verschlüsselt. Bei jeder Verbindung fragt ssh danach – \
+                     außer der Schlüssel ist im SSH-Agent geladen. Die Passphrase lässt sich nicht wiederherstellen.", "The private key is encrypted with it. ssh asks for it on every connection – unless the key is loaded in the SSH agent. The passphrase cannot be recovered."),
                 )
                 .color(theme::TEXT_DIM()),
             );
             ui.add_space(8.0);
             ui.label("Passphrase");
             ui.add(egui::TextEdit::singleline(&mut kp.pw1).password(true).desired_width(f32::INFINITY));
-            ui.label("Passphrase wiederholen");
+            ui.label(t!("Passphrase wiederholen", "Repeat passphrase"));
             ui.add(egui::TextEdit::singleline(&mut kp.pw2).password(true).desired_width(f32::INFINITY));
             let short = kp.pw1.chars().count() < 8;
             let differ = kp.pw1 != kp.pw2;
             let hint = if short {
-                "Mindestens 8 Zeichen."
+                t!("Mindestens 8 Zeichen.", "At least 8 characters.")
             } else if differ {
-                "Die Eingaben stimmen nicht überein."
+                t!("Die Eingaben stimmen nicht überein.", "The entries do not match.")
             } else {
                 "Bereit."
             };
@@ -1724,8 +1735,8 @@ impl App {
             }
             ui.add_space(8.0);
             ui.horizontal(|ui| {
-                go = ui.add_enabled(!short && !differ, accent_btn("Verschlüsseln")).clicked();
-                close = ui.button("Abbrechen").clicked();
+                go = ui.add_enabled(!short && !differ, accent_btn(t!("Verschlüsseln", "Encrypt"))).clicked();
+                close = ui.button(t!("Abbrechen", "Cancel")).clicked();
             });
         });
         if close {
@@ -1738,7 +1749,7 @@ impl App {
                 Ok(()) => {
                     self.key_pass = None;
                     self.reload_keys();
-                    self.toast(ctx, "Schlüssel ist jetzt mit Passphrase verschlüsselt");
+                    self.toast(ctx, t!("Schlüssel ist jetzt mit Passphrase verschlüsselt", "Key is now encrypted with a passphrase"));
                 }
                 Err(e) => {
                     if let Some(k) = &mut self.key_pass {

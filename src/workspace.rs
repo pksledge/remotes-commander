@@ -100,7 +100,7 @@ impl App {
                 let name = self.vault.host(left.host_id).map(|h| h.display_name().to_string()).unwrap_or_default();
                 self.ws_edit = Some(Workspace { id: 0, name, left, right });
             }
-            _ => self.toast(ctx, "Nur Verbindungen zu gespeicherten Hosts lassen sich als Arbeitsbereich merken"),
+            _ => self.toast(ctx, t!("Nur Verbindungen zu gespeicherten Hosts lassen sich als Arbeitsbereich merken", "Only connections to saved hosts can be saved as a workspace")),
         }
     }
 
@@ -111,11 +111,11 @@ impl App {
         let mut tabs: [Option<usize>; 2] = [None, None];
         for (n, pane) in [&ws.left, &ws.right].into_iter().enumerate() {
             let Some(host) = self.vault.host(pane.host_id).cloned() else {
-                self.toast(ctx, format!("„{}“: Ein Host dieses Arbeitsbereichs wurde gelöscht – bitte bearbeiten", ws.name));
+                self.toast(ctx, tf!("„{}“: Ein Host dieses Arbeitsbereichs wurde gelöscht – bitte bearbeiten", "“{}”: A host of this workspace was deleted – please edit", ws.name));
                 return;
             };
             let Some(proto) = Protocol::from_key(&pane.kind).filter(|p| host.has(*p)) else {
-                self.toast(ctx, format!("„{}“: {} hat diese Verbindungsart nicht mehr – bitte bearbeiten", ws.name, host.display_name()));
+                self.toast(ctx, tf!("„{}“: {} hat diese Verbindungsart nicht mehr – bitte bearbeiten", "“{}”: {} no longer has this connection type – please edit", ws.name, host.display_name()));
                 return;
             };
             let web = if proto == Protocol::Web {
@@ -125,8 +125,8 @@ impl App {
                         // Never another page in its place: the dialog asks which one.
                         let page = pane.web_hint();
                         self.toast(ctx, match missing {
-                            WebPage::Unclear => format!("„{}“: Die Webseite „{page}“ von {} ist nicht mehr eindeutig – bitte die richtige wählen", ws.name, host.display_name()),
-                            _ => format!("„{}“: Die Webseite „{page}“ von {} gibt es nicht mehr – bitte eine wählen", ws.name, host.display_name()),
+                            WebPage::Unclear => tf!("„{}“: Die Webseite „{page}“ von {} ist nicht mehr eindeutig – bitte die richtige wählen", "“{}”: The web page “{page}” of {} is no longer unambiguous – please choose the right one", ws.name, host.display_name()),
+                            _ => tf!("„{}“: Die Webseite „{page}“ von {} gibt es nicht mehr – bitte eine wählen", "“{}”: The web page “{page}” of {} no longer exists – please choose one", ws.name, host.display_name()),
                         });
                         self.ws_edit = Some(ws.clone());
                         return;
@@ -173,12 +173,12 @@ impl App {
         let (mut save, mut cancel, mut delete) = (false, false, false);
         egui::Modal::new(egui::Id::unique("workspace")).show(ctx, |ui| {
             ui.set_width(460.0);
-            ui.heading(if ws.id == 0 { "Neuer Arbeitsbereich" } else { "Arbeitsbereich bearbeiten" });
-            ui.label(RichText::new("Zwei Verbindungen nebeneinander, mit einem Klick wieder geöffnet. Angemeldet wird wie sonst über den Host; fragt eine Seite nach dem zweiten Faktor, geben Sie ihn dort ein.").small().color(theme::TEXT_DIM()));
+            ui.heading(if ws.id == 0 { t!("Neuer Arbeitsbereich", "New workspace") } else { t!("Arbeitsbereich bearbeiten", "Edit workspace") });
+            ui.label(RichText::new(t!("Zwei Verbindungen nebeneinander, mit einem Klick wieder geöffnet. Angemeldet wird wie sonst über den Host; fragt eine Seite nach dem zweiten Faktor, geben Sie ihn dort ein.", "Two connections side by side, reopened with one click. Sign-in works as usual via the host; if a page asks for the second factor, enter it there.")).small().color(theme::TEXT_DIM()));
             ui.add_space(10.0);
             ui.label("Name");
-            ui.add(egui::TextEdit::singleline(&mut ws.name).hint_text("Server 1 · Proxmox").desired_width(f32::INFINITY));
-            for (n, (title, pane)) in [("Links", &mut ws.left), ("Rechts", &mut ws.right)].into_iter().enumerate() {
+            ui.add(egui::TextEdit::singleline(&mut ws.name).hint_text(t!("Server 1 · Proxmox", "Host machine 1 · Proxmox")).desired_width(f32::INFINITY));
+            for (n, (title, pane)) in [(t!("Links", "Left"), &mut ws.left), (t!("Rechts", "Right"), &mut ws.right)].into_iter().enumerate() {
                 ui.add_space(10.0);
                 ui.label(RichText::new(title).strong());
                 pane_picker(ui, n, pane, &hosts);
@@ -186,22 +186,22 @@ impl App {
             ui.add_space(14.0);
             let ready = !ws.name.trim().is_empty() && pane_ready(&ws.left, &hosts) && pane_ready(&ws.right, &hosts);
             ui.horizontal(|ui| {
-                if ui.add_enabled(ready, egui::Button::new(RichText::new("Speichern").color(theme::ON_ACCENT())).fill(theme::ACCENT())).clicked() {
+                if ui.add_enabled(ready, egui::Button::new(RichText::new(t!("Speichern", "Save")).color(theme::ON_ACCENT())).fill(theme::ACCENT())).clicked() {
                     save = true;
                 }
-                if ui.button("Abbrechen").clicked() {
+                if ui.button(t!("Abbrechen", "Cancel")).clicked() {
                     cancel = true;
                 }
                 if ws.id != 0 {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.button(RichText::new("Löschen").color(theme::DANGER())).clicked() {
+                        if ui.button(RichText::new(t!("Löschen", "Delete")).color(theme::DANGER())).clicked() {
                             delete = true;
                         }
                     });
                 }
             });
             if hosts.is_empty() {
-                ui.label(RichText::new("Noch kein Host mit einer Verbindung, die in einem Tab läuft.").small().color(theme::WARN()));
+                ui.label(RichText::new(t!("Noch kein Host mit einer Verbindung, die in einem Tab läuft.", "No host yet with a connection that runs in a tab.")).small().color(theme::WARN()));
             }
         });
         if save {
@@ -244,7 +244,7 @@ fn pane_picker(ui: &mut egui::Ui, n: usize, pane: &mut Pane, hosts: &[Host]) {
         .data_mut(|d| d.get_temp::<(bool, String)>(list_id))
         .unwrap_or_else(|| (n == 0 && std::env::var("RC_TEST_WS_LISTE").is_ok(), String::new()));
     ui.horizontal_wrapped(|ui| {
-        let label = host.map(|h| h.display_name().to_string()).unwrap_or_else(|| "Host wählen …".into());
+        let label = host.map(|h| h.display_name().to_string()).unwrap_or_else(|| t!("Host wählen …", "Choose host …").into());
         if ui.add_sized([210.0, 22.0], egui::Button::new(format!("{label}  {}", if open { "▴" } else { "▾" }))).clicked() {
             open = !open;
             search.clear();
@@ -261,7 +261,7 @@ fn pane_picker(ui: &mut egui::Ui, n: usize, pane: &mut Pane, hosts: &[Host]) {
     });
     if open {
         egui::Frame::group(ui.style()).show(ui, |ui| {
-            let field = ui.add(egui::TextEdit::singleline(&mut search).hint_text("Suchen …").desired_width(f32::INFINITY));
+            let field = ui.add(egui::TextEdit::singleline(&mut search).hint_text(t!("Suchen …", "Search …")).desired_width(f32::INFINITY));
             if search.is_empty() && !field.has_focus() {
                 field.request_focus();
             }
@@ -282,7 +282,7 @@ fn pane_picker(ui: &mut egui::Ui, n: usize, pane: &mut Pane, hosts: &[Host]) {
                     }
                 }
                 if shown == 0 {
-                    ui.label(RichText::new("Kein Host passt").small().color(theme::TEXT_DIM()));
+                    ui.label(RichText::new(t!("Kein Host passt", "No host matches")).small().color(theme::TEXT_DIM()));
                 }
             });
         });
@@ -299,16 +299,16 @@ fn pane_picker(ui: &mut egui::Ui, n: usize, pane: &mut Pane, hosts: &[Host]) {
     match page {
         WebPage::Found(_) => {}
         WebPage::Gone => {
-            ui.label(RichText::new(format!("Die Webseite „{}“ gibt es bei {} nicht mehr. Bitte wählen Sie eine.", pane.web_hint(), h.display_name())).small().color(theme::WARN()));
+            ui.label(RichText::new(tf!("Die Webseite „{}“ gibt es bei {} nicht mehr. Bitte wählen Sie eine.", "The web page “{}” no longer exists at {}. Please choose one.", pane.web_hint(), h.display_name())).small().color(theme::WARN()));
         }
         WebPage::Unclear => {
-            ui.label(RichText::new(format!("„{}“ passt auf mehrere Webseiten von {}. Bitte wählen Sie die richtige.", pane.web_hint(), h.display_name())).small().color(theme::WARN()));
+            ui.label(RichText::new(tf!("„{}“ passt auf mehrere Webseiten von {}. Bitte wählen Sie die richtige.", "“{}” matches several web pages of {}. Please choose the right one.", pane.web_hint(), h.display_name())).small().color(theme::WARN()));
         }
     }
     if h.web.len() > 1 || !matches!(page, WebPage::Found(_)) {
         // Which page: a short list in the dialog itself (no popup).
         let now = pane.web_index(h);
-        ui.label(RichText::new("Webseite").small().color(theme::TEXT_DIM()));
+        ui.label(RichText::new(t!("Webseite", "Web page")).small().color(theme::TEXT_DIM()));
         egui::ScrollArea::vertical().id_salt(("ws_web", n)).max_height(120.0).auto_shrink([false, true]).show(ui, |ui| {
             for (i, w) in h.web.iter().enumerate() {
                 // Two pages of one name: the address tells them apart.

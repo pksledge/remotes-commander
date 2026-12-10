@@ -133,14 +133,14 @@ pub fn agent_fingerprints() -> Result<Vec<String>, String> {
 /// keeps the agent's sockets in ~/.ssh/agent, and without the right to enter that
 /// folder (a `chmod 600 *` in ~/.ssh takes it away) the agent ends as soon as it starts.
 fn agent_silent_message() -> String {
-    let mut text = format!(
-        "Der SSH-Agent antwortet nicht (ssh-add -l, {} s). Die Schlüssel werden ohne Agent-Status gezeigt; alles andere läuft.",
+    let mut text = tf!(
+        "Der SSH-Agent antwortet nicht (ssh-add -l, {} s). Die Schlüssel werden ohne Agent-Status gezeigt; alles andere läuft.", "The SSH agent is not responding (ssh-add -l, {} s). Keys are shown without agent status; everything else works.",
         AGENT_LIMIT.as_secs()
     );
     if let Some(dir) = model::ssh_dir().map(|d| d.join("agent")) {
         if folder_cannot_be_entered(&dir) {
-            text.push_str(&format!(
-                " Ursache: Der Ordner {} lässt sich nicht betreten – der Agent kann so nicht starten. Abhilfe im Terminal: chmod 700 ~/.ssh/agent",
+            text.push_str(&tf!(
+                " Ursache: Der Ordner {} lässt sich nicht betreten – der Agent kann so nicht starten. Abhilfe im Terminal: chmod 700 ~/.ssh/agent", " Cause: The folder {} cannot be entered – the agent cannot start this way. Fix in the terminal: chmod 700 ~/.ssh/agent",
                 dir.display()
             ));
         }
@@ -168,12 +168,12 @@ pub fn set_passphrase(private: &Path, passphrase: &str) -> Result<(), String> {
     cmd.arg("-p").arg("-f").arg(private).args(["-P", "", "-N", passphrase]);
     cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
     hidden(&mut cmd);
-    let out = cmd.output().map_err(|e| format!("ssh-keygen nicht gefunden: {e}"))?;
+    let out = cmd.output().map_err(|e| tf!("ssh-keygen nicht gefunden: {e}", "ssh-keygen not found: {e}"))?;
     if out.status.success() {
         Ok(())
     } else {
         let e = String::from_utf8_lossy(&out.stderr).trim().to_string();
-        Err(if e.is_empty() { "ssh-keygen konnte die Passphrase nicht setzen.".into() } else { e })
+        Err(if e.is_empty() { t!("ssh-keygen konnte die Passphrase nicht setzen.", "ssh-keygen could not set the passphrase.").into() } else { e })
     }
 }
 

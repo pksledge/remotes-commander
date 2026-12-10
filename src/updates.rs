@@ -159,8 +159,8 @@ fn get(agent: &ureq::Agent, url: &str, most: u64) -> Result<Vec<u8>, String> {
 pub fn check(current: &str) -> Result<Offer, String> {
     let url = format!("{}/api/{PROGRAM}/neueste?plattform={}&seit={current}", base(), platform());
     let body = get(&agent(), &url, 1 << 20)?;
-    let v: serde_json::Value = serde_json::from_slice(&body).map_err(|e| format!("Antwort der Update-Zentrale unlesbar: {e}"))?;
-    let mut offer = parse_offer(&v).ok_or("Antwort der Update-Zentrale unvollständig")?;
+    let v: serde_json::Value = serde_json::from_slice(&body).map_err(|e| tf!("Antwort der Update-Zentrale unlesbar: {e}", "Update center response unreadable: {e}"))?;
+    let mut offer = parse_offer(&v).ok_or(t!("Antwort der Update-Zentrale unvollständig", "Update center response incomplete"))?;
     // Never take an older one, whatever the Zentrale says.
     offer.newer = offer.newer && later(&offer.version, current);
     Ok(offer)
@@ -171,23 +171,23 @@ pub fn check(current: &str) -> Result<Offer, String> {
 pub fn fetch(offer: &Offer, file: &File) -> Result<PathBuf, String> {
     let agent = agent();
     let by_name = |n: &str| offer.files.iter().find(|f| f.name == n).map(|f| f.url.clone());
-    let sums_url = by_name(SUMS).ok_or("Die Fassung ist nicht signiert (SHA256SUMS.txt fehlt) – sie wird nicht eingespielt")?;
-    let sig_url = by_name(&format!("{SUMS}.sig")).ok_or("Die Fassung ist nicht signiert (Signatur fehlt) – sie wird nicht eingespielt")?;
+    let sums_url = by_name(SUMS).ok_or(t!("Die Fassung ist nicht signiert (SHA256SUMS.txt fehlt) – sie wird nicht eingespielt", "The version is not signed (SHA256SUMS.txt missing) – it will not be installed"))?;
+    let sig_url = by_name(&format!("{SUMS}.sig")).ok_or(t!("Die Fassung ist nicht signiert (Signatur fehlt) – sie wird nicht eingespielt", "The version is not signed (signature missing) – it will not be installed"))?;
     let sums = get(&agent, &sums_url, 1 << 20)?;
     let sig = get(&agent, &sig_url, 4096)?;
     if !signature_ok(&sums, &String::from_utf8_lossy(&sig)) {
-        return Err("Die Signatur der Prüfsummen stimmt nicht – nichts eingespielt".into());
+        return Err(t!("Die Signatur der Prüfsummen stimmt nicht – nichts eingespielt", "The signature of the checksums is invalid – nothing installed").into());
     }
-    let want = sum_for(&String::from_utf8_lossy(&sums), &file.name).ok_or_else(|| format!("{} steht nicht in den signierten Prüfsummen", file.name))?;
+    let want = sum_for(&String::from_utf8_lossy(&sums), &file.name).ok_or_else(|| tf!("{} steht nicht in den signierten Prüfsummen", "{} is not in the signed checksums", file.name))?;
     if !file.sha256.is_empty() && file.sha256 != want {
-        return Err("Die Update-Zentrale nennt eine andere Prüfsumme als die signierte – nichts eingespielt".into());
+        return Err(t!("Die Update-Zentrale nennt eine andere Prüfsumme als die signierte – nichts eingespielt", "The update center reports a different checksum than the signed one – nothing installed").into());
     }
     let data = get(&agent, &file.url, 512 << 20)?;
     let got = hex(&Sha256::digest(&data));
     if got != want {
-        return Err(format!("{}: Prüfsumme stimmt nicht – nichts eingespielt", file.name));
+        return Err(tf!("{}: Prüfsumme stimmt nicht – nichts eingespielt", "{}: checksum does not match – nothing installed", file.name));
     }
-    let dir = crate::model::data_dir().ok_or("Kein Datenordner")?.join("updates").join(&offer.version);
+    let dir = crate::model::data_dir().ok_or(t!("Kein Datenordner", "No data folder"))?.join("updates").join(&offer.version);
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let path = dir.join(&file.name);
     std::fs::write(&path, &data).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -256,14 +256,14 @@ pub fn mark_seen(version: &str) {
 /// and starts it again – the caller closes the app right after. Linux: `pkexec`.
 pub fn install(path: &std::path::Path) -> Result<String, String> {
     if cfg!(windows) {
-        std::process::Command::new(path).args(["--still", "--warten", "--starten"]).spawn().map_err(|e| format!("Setup ließ sich nicht starten: {e}"))?;
-        Ok("Das Update wird eingespielt; Remotes! Commander startet gleich neu.".into())
+        std::process::Command::new(path).args(["--still", "--warten", "--starten"]).spawn().map_err(|e| tf!("Setup ließ sich nicht starten: {e}", "Setup could not be started: {e}"))?;
+        Ok(t!("Das Update wird eingespielt; Remotes! Commander startet gleich neu.", "The update is being installed; Remotes! Commander restarts shortly.").into())
     } else if cfg!(target_os = "linux") {
-        let out = std::process::Command::new("pkexec").arg("dpkg").arg("-i").arg(path).output().map_err(|e| format!("pkexec fehlt ({e}) – bitte selbst einspielen: sudo dpkg -i {}", path.display()))?;
+        let out = std::process::Command::new("pkexec").arg("dpkg").arg("-i").arg(path).output().map_err(|e| tf!("pkexec fehlt ({e}) – bitte selbst einspielen: sudo dpkg -i {}", "pkexec is missing ({e}) – please install manually: sudo dpkg -i {}", path.display()))?;
         if out.status.success() {
-            Ok("Update eingespielt – gilt beim nächsten Start.".into())
+            Ok(t!("Update eingespielt – gilt beim nächsten Start.", "Update installed – takes effect at the next start.").into())
         } else {
-            Err(format!("Nicht eingespielt ({}). Von Hand: sudo dpkg -i {}", String::from_utf8_lossy(&out.stderr).trim(), path.display()))
+            Err(tf!("Nicht eingespielt ({}). Von Hand: sudo dpkg -i {}", "Not installed ({}). Manually: sudo dpkg -i {}", String::from_utf8_lossy(&out.stderr).trim(), path.display()))
         }
     } else {
         // The Mac: the app in the checked package takes the place of this one, and a
@@ -274,15 +274,15 @@ pub fn install(path: &std::path::Path) -> Result<String, String> {
         match mac_running_app().and_then(|app| mac_prepare(path, &app, version).map(|staged| (app, staged))) {
             Ok((app, staged)) => {
                 mac_swap_after_exit(&app, &staged, std::process::id(), true)?;
-                return Ok("Das Update wird eingespielt; Remotes! Commander startet gleich neu.".into());
+                return Ok(t!("Das Update wird eingespielt; Remotes! Commander startet gleich neu.", "The update is being installed; Remotes! Commander restarts shortly.").into());
             }
-            Err(e) => crate::startlog::note(&format!("Mac-Update: Austausch nicht möglich ({e}) – das Paket wird geöffnet")),
+            Err(e) => crate::startlog::note(&tf!("Mac-Update: Austausch nicht möglich ({e}) – das Paket wird geöffnet", "Mac update: replacement not possible ({e}) – the package is being opened")),
         }
-        let done = std::process::Command::new("/usr/bin/open").arg(path).status().map_err(|e| format!("Das Paket ließ sich nicht öffnen: {e}"))?;
+        let done = std::process::Command::new("/usr/bin/open").arg(path).status().map_err(|e| tf!("Das Paket ließ sich nicht öffnen: {e}", "The package could not be opened: {e}"))?;
         if done.success() {
-            Ok("Das Paket ist geöffnet: Remotes! Commander beenden und das Programm in „Programme“ ziehen.".into())
+            Ok(t!("Das Paket ist geöffnet: Remotes! Commander beenden und das Programm in „Programme“ ziehen.", "The package is open: quit Remotes! Commander and drag the program into “Applications”.").into())
         } else {
-            Err(format!("Das Paket ließ sich nicht öffnen – es liegt hier: {}", path.display()))
+            Err(tf!("Das Paket ließ sich nicht öffnen – es liegt hier: {}", "The package could not be opened – it is located here: {}", path.display()))
         }
     }
 }
@@ -291,9 +291,9 @@ pub fn install(path: &std::path::Path) -> Result<String, String> {
 #[allow(dead_code)]
 fn mac_running_app() -> Result<PathBuf, String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    let app = exe.ancestors().nth(3).ok_or("Programmordner unbekannt")?.to_path_buf();
+    let app = exe.ancestors().nth(3).ok_or(t!("Programmordner unbekannt", "Program folder unknown"))?.to_path_buf();
     if app.extension().and_then(|e| e.to_str()) != Some("app") {
-        return Err(format!("läuft nicht aus einem .app ({})", app.display()));
+        return Err(tf!("läuft nicht aus einem .app ({})", "not running from an .app ({})", app.display()));
     }
     Ok(app)
 }
@@ -310,8 +310,8 @@ fn plist_value(app: &std::path::Path, key: &str) -> Option<String> {
 #[allow(dead_code)]
 pub fn mac_prepare(dmg: &std::path::Path, current: &std::path::Path, version: Option<&str>) -> Result<PathBuf, String> {
     use std::process::Command;
-    let parent = current.parent().ok_or("kein Ordner")?;
-    let name = current.file_name().and_then(|n| n.to_str()).ok_or("kein Name")?;
+    let parent = current.parent().ok_or(t!("kein Ordner", "no folder"))?;
+    let name = current.file_name().and_then(|n| n.to_str()).ok_or(t!("kein Name", "no name"))?;
     let staged = parent.join(format!(".{name}.neu"));
     let mount = dmg.with_extension("mnt");
     let _ = Command::new("/usr/bin/hdiutil").args(["detach", "-quiet", "-force"]).arg(&mount).status();
@@ -319,28 +319,28 @@ pub fn mac_prepare(dmg: &std::path::Path, current: &std::path::Path, version: Op
     let attached = Command::new("/usr/bin/hdiutil").args(["attach", "-nobrowse", "-readonly", "-noautoopen", "-quiet", "-mountpoint"]).arg(&mount).arg(dmg).status().map_err(|e| e.to_string())?;
     if !attached.success() {
         let _ = std::fs::remove_dir(&mount);
-        return Err("Das Paket ließ sich nicht öffnen".into());
+        return Err(t!("Das Paket ließ sich nicht öffnen", "The package could not be opened").into());
     }
     let result = (|| {
-        let new = std::fs::read_dir(&mount).map_err(|e| e.to_string())?.flatten().map(|e| e.path()).find(|p| p.extension().and_then(|e| e.to_str()) == Some("app")).ok_or("Im Paket liegt kein Programm")?;
+        let new = std::fs::read_dir(&mount).map_err(|e| e.to_string())?.flatten().map(|e| e.path()).find(|p| p.extension().and_then(|e| e.to_str()) == Some("app")).ok_or(t!("Im Paket liegt kein Programm", "There is no program in the package"))?;
         let signed = Command::new("/usr/bin/codesign").args(["--verify", "--deep", "--strict"]).arg(&new).status().map_err(|e| e.to_string())?;
         if !signed.success() {
-            return Err("Die Signatur des Programms im Paket stimmt nicht".to_string());
+            return Err(t!("Die Signatur des Programms im Paket stimmt nicht", "The signature of the program in the package is invalid").to_string());
         }
         let (id_new, id_old) = (plist_value(&new, "CFBundleIdentifier"), plist_value(current, "CFBundleIdentifier"));
         if id_new.is_none() || id_new != id_old {
-            return Err("Das Programm im Paket ist ein anderes als dieses".to_string());
+            return Err(t!("Das Programm im Paket ist ein anderes als dieses", "The program in the package is not the same as this one").to_string());
         }
         if let Some(v) = version {
             if plist_value(&new, "CFBundleShortVersionString").as_deref() != Some(v) {
-                return Err(format!("Das Programm im Paket trägt nicht die Fassung {v}"));
+                return Err(tf!("Das Programm im Paket trägt nicht die Fassung {v}", "The program in the package is not version {v}"));
             }
         }
         let _ = std::fs::remove_dir_all(&staged);
         let copied = Command::new("/usr/bin/ditto").arg(&new).arg(&staged).status().map_err(|e| e.to_string())?;
         if !copied.success() {
             let _ = std::fs::remove_dir_all(&staged);
-            return Err(format!("{} ist nicht beschreibbar", parent.display()));
+            return Err(tf!("{} ist nicht beschreibbar", "{} is not writable", parent.display()));
         }
         let _ = Command::new("/usr/bin/xattr").args(["-dr", "com.apple.quarantine"]).arg(&staged).status();
         Ok(staged.clone())
@@ -378,7 +378,7 @@ exit 0
         .stderr(std::process::Stdio::null())
         .spawn()
         .map(|_| ())
-        .map_err(|e| format!("Der Helfer für das Update ließ sich nicht starten: {e}"))
+        .map_err(|e| tf!("Der Helfer für das Update ließ sich nicht starten: {e}", "The update helper could not be started: {e}"))
 }
 
 /// `--update-probe [fassung]`: asks the Zentrale as the given (or this) version would,
@@ -392,7 +392,7 @@ pub fn probe(current: &str) -> i32 {
             return 2;
         }
     };
-    println!("Neueste Fassung {} – {}", offer.version, if offer.newer { "neuer" } else { "nicht neuer" });
+    println!("Neueste Fassung {} – {}", offer.version, if offer.newer { "neuer" } else { t!("nicht neuer", "not newer") });
     if !offer.newer {
         return 0;
     }
@@ -404,7 +404,7 @@ pub fn probe(current: &str) -> i32 {
     match fetch(&offer, file) {
         Ok(path) => {
             println!("{} geladen, Signatur und Prüfsumme in Ordnung: {}", file.name, path.display());
-            println!("{}", if platform() == "mac" { "Mac: ersetzt würde das Programm mit „Jetzt aktualisieren“ in der App" } else { "Eingespielt würde es mit „Jetzt aktualisieren“ in der App" });
+            println!("{}", if platform() == "mac" { t!("Mac: ersetzt würde das Programm mit „Jetzt aktualisieren“ in der App", "Mac: the program would be replaced with “Update now” in the app") } else { t!("Eingespielt würde es mit „Jetzt aktualisieren“ in der App", "It would be installed with “Update now” in the app") });
             let _ = std::fs::remove_file(&path);
             if let Some(dir) = path.parent() {
                 let _ = std::fs::remove_dir(dir);

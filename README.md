@@ -10,10 +10,11 @@ Ende-zu-Ende-verschlüsselt zwischen allen Geräten ab.
 
 *A connection manager (SSH, SFTP/SMB, RDP, VNC, RustDesk, TeamViewer, PowerShell
 remoting, web consoles) for Windows, macOS, Linux and iOS/iPadOS, with end-to-end
-encrypted sync through a small self-hosted server. The user interface and the
-documentation are in German.*
+encrypted sync through a small self-hosted server. The desktop app (Windows, macOS,
+Linux) speaks German and English – it follows the system language, or pick one under
+Options → Language. The iPhone/iPad app and most of the documentation are in German.*
 
-**Video** (2:43, deutsch gesprochen, Untertitel deutsch und englisch; Animation, Stimme und Musik mit KI erzeugt) –
+**Video** (2:44, deutsch gesprochen, Untertitel deutsch und englisch; Animation, Stimme und Musik mit KI erzeugt) –
 ein Klick auf das Bild öffnet es auf YouTube:
 
 [![Remotes! Commander 2 – Video auf YouTube](docs/bilder/video-vorschau.png)](https://youtu.be/TVoYRrZuJ8I)

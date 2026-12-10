@@ -1,6 +1,6 @@
 [package]
 name = "remotes_commander"
-version = "2.2.16"
+version = "2.2.17"
 license = "AGPL-3.0-only"
 edition = "2024"
 
@@ -34,6 +34,8 @@ sha2 = "0.11.1"
 ureq = { version = "3", default-features = false, features = ["rustls"] }
 ed25519-dalek = "2"
 vt100 = "0.18.1"
+# The system language, for the interface language (src/i18n.rs); egui already uses it.
+sys-locale = "0.3"
 cpal = { version = "0.18", default-features = false }
 
 [profile.release]

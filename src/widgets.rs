@@ -34,14 +34,14 @@ impl Section {
     pub fn name(self) -> &'static str {
         match self {
             Section::Hosts => "Hosts",
-            Section::Files => "Dateien (SFTP)",
-            Section::Keychain => "Schlüsselbund",
-            Section::Forwarding => "Portweiterleitung",
+            Section::Files => t!("Dateien (SFTP)", "Files (SFTP)"),
+            Section::Keychain => t!("Schlüsselbund", "Keychain"),
+            Section::Forwarding => t!("Portweiterleitung", "Port forwarding"),
             Section::Snippets => "Snippets",
-            Section::KnownHosts => "Bekannte Hosts",
-            Section::History => "Verlauf",
-            Section::Data => "Sicherung & Sync",
-            Section::Settings => "Einstellungen",
+            Section::KnownHosts => t!("Bekannte Hosts", "Known hosts"),
+            Section::History => t!("Verlauf", "History"),
+            Section::Data => t!("Sicherung & Sync", "Backup & sync"),
+            Section::Settings => t!("Einstellungen", "Settings"),
         }
     }
 }

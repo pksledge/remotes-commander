@@ -37,7 +37,7 @@ fn run(shared: &Arc<Shared>, host: &str, settings: &VncSettings, rx: Receiver<In
     let (h, port) = settings.endpoint(host)?;
     let addr = if h.contains(':') { format!("[{h}]:{port}") } else { format!("{h}:{port}") };
     let mut stream =
-        TcpStream::connect(&addr).map_err(|e| format!("Keine Verbindung zu {addr}: {e}"))?;
+        TcpStream::connect(&addr).map_err(|e| tf!("Keine Verbindung zu {addr}: {e}", "No connection to {addr}: {e}"))?;
     stream.set_nodelay(true).ok();
 
     handshake(&mut stream, settings, shared).map_err(|e| format!("Handshake: {e}"))?;
@@ -81,7 +81,7 @@ fn run(shared: &Arc<Shared>, host: &str, settings: &VncSettings, rx: Receiver<In
     loop {
         match apply_input(&mut stream, &rx, &mut view_only) {
             Ok(false) => {
-                shared.set_status(Status::Closed("Beendet".into()));
+                shared.set_status(Status::Closed(t!("Beendet", "Ended").into()));
                 return Ok(());
             }
             Ok(true) => {}
@@ -105,9 +105,9 @@ fn run(shared: &Arc<Shared>, host: &str, settings: &VncSettings, rx: Receiver<In
             }
             Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => {
                 let msg = if connected_at.elapsed() < Duration::from_secs(5) {
-                    "Server hat die Verbindung gleich nach der Anmeldung geschlossen"
+                    t!("Server hat die Verbindung gleich nach der Anmeldung geschlossen", "Server closed the connection right after login")
                 } else {
-                    "Server hat die Verbindung geschlossen"
+                    t!("Server hat die Verbindung geschlossen", "Server closed the connection")
                 };
                 shared.set_status(Status::Closed(msg.into()));
                 return Ok(());
@@ -148,17 +148,17 @@ fn handshake(stream: &mut TcpStream, settings: &VncSettings, shared: &Arc<Shared
             ours.push(crate::vnc::ard::SECURITY_TYPE);
         }
         let picked = ours.iter().copied().find(|t| types.contains(t));
-        crate::embed::log_line(&format!("VNC: Server bietet {types:?}, gewählt {picked:?}"));
+        crate::embed::log_line(&tf!("VNC: Server bietet {types:?}, gewählt {picked:?}", "VNC: server offers {types:?}, chosen {picked:?}"));
         if picked == Some(2) && settings.password.is_empty() {
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
-                "Der Server verlangt ein VNC-Kennwort – im Host unter VNC eintragen",
+                t!("Der Server verlangt ein VNC-Kennwort – im Host unter VNC eintragen", "The server requires a VNC password – enter it in the host under VNC"),
             ));
         }
         let Some(pick) = picked else {
             return Err(io::Error::new(
                 io::ErrorKind::Unsupported,
-                "Server verlangt eine Verschlüsselung, die nur RealVNC Connect beherrscht.",
+                t!("Server verlangt eine Verschlüsselung, die nur RealVNC Connect beherrscht.", "Server requires an encryption that only RealVNC Connect supports."),
             ));
         };
         stream.write_all(&[pick])?;
@@ -180,7 +180,7 @@ fn handshake(stream: &mut TcpStream, settings: &VncSettings, shared: &Arc<Shared
         _ => {
             return Err(io::Error::new(
                 io::ErrorKind::Unsupported,
-                "Server verlangt eine Verschlüsselung, die nur RealVNC Connect beherrscht.",
+                t!("Server verlangt eine Verschlüsselung, die nur RealVNC Connect beherrscht.", "Server requires an encryption that only RealVNC Connect supports."),
             ));
         }
     }
@@ -189,7 +189,7 @@ fn handshake(stream: &mut TcpStream, settings: &VncSettings, shared: &Arc<Shared
     if use_minor >= 8 || sec_type == 2 || sec_type == 30 || sec_type == 17 {
         let result = proto::read_u32(stream)?;
         if result != 0 {
-            let reason = if use_minor >= 8 { read_reason(stream)? } else { "Anmeldung abgelehnt".into() };
+            let reason = if use_minor >= 8 { read_reason(stream)? } else { t!("Anmeldung abgelehnt", "Login rejected").into() };
             return Err(io::Error::new(io::ErrorKind::PermissionDenied, reason));
         }
     }

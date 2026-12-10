@@ -57,26 +57,26 @@ impl Viewer {
         match self.status() {
             Status::Connected => {}
             Status::Connecting => {
-                self.centre(ui, "Verbindung wird aufgebaut …", theme::TEXT_DIM());
+                self.centre(ui, t!("Verbindung wird aufgebaut …", "Establishing connection …"), theme::TEXT_DIM());
                 ui.ctx().request_repaint();
                 return;
             }
             Status::Authenticating => {
-                self.centre(ui, "Anmeldung …", theme::TEXT_DIM());
+                self.centre(ui, t!("Anmeldung …", "Login …"), theme::TEXT_DIM());
                 ui.ctx().request_repaint();
                 return;
             }
             Status::Closed(m) => {
-                self.centre(ui, &format!("Verbindung beendet: {m}"), theme::TEXT_DIM());
+                self.centre(ui, &tf!("Verbindung beendet: {m}", "Connection ended: {m}"), theme::TEXT_DIM());
                 return;
             }
             Status::Error(m) => {
-                self.centre(ui, &format!("Fehler: {m}"), theme::DANGER());
+                self.centre(ui, &tf!("Fehler: {m}", "Error: {m}"), theme::DANGER());
                 return;
             }
         }
         let Some(tex) = self.tex.clone() else {
-            self.centre(ui, "Warten auf das erste Bild …", theme::TEXT_DIM());
+            self.centre(ui, t!("Warten auf das erste Bild …", "Waiting for the first image …"), theme::TEXT_DIM());
             ui.ctx().request_repaint();
             return;
         };

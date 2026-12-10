@@ -99,24 +99,24 @@ pub fn file_manager() -> &'static str {
     } else if cfg!(target_os = "macos") {
         "Finder"
     } else {
-        "Dateimanager"
+        t!("Dateimanager", "File manager")
     }
 }
 
 /// A shortcut as the system writes it: "⌘N" on a Mac, "Strg+N" elsewhere.
 pub fn shortcut(key: &str) -> String {
-    if cfg!(target_os = "macos") { format!("⌘{key}") } else { format!("Strg+{key}") }
+    if cfg!(target_os = "macos") { format!("⌘{key}") } else { tf!("Strg+{key}", "Ctrl+{key}") }
 }
 
 /// What the other way of opening a connection is (right click).
 pub fn alt_way(p: Protocol) -> &'static str {
     match p {
-        Protocol::Rdp => "Vollbild",
-        Protocol::Vnc if cfg!(target_os = "macos") => "Bildschirmfreigabe des Mac",
+        Protocol::Rdp => t!("Vollbild", "Full screen"),
+        Protocol::Vnc if cfg!(target_os = "macos") => t!("Bildschirmfreigabe des Mac", "Screen Sharing on the Mac"),
         Protocol::Vnc => "UltraVNC Viewer",
         Protocol::Web => "im Browser",
-        Protocol::Smb => "ebenfalls im Dateimanager",
-        _ => "eigenes Fenster",
+        Protocol::Smb => t!("ebenfalls im Dateimanager", "also in the file manager"),
+        _ => t!("eigenes Fenster", "separate window"),
     }
 }
 
@@ -133,11 +133,11 @@ pub fn proto_button(ui: &mut egui::Ui, id: egui::Id, rect: Rect, proto: Protocol
     }
     protocol_icon(p, proto, rect.center(), col);
     let tip = if proto == Protocol::Smb {
-        format!("{} · {hint}\nKlick: im Dateimanager öffnen", proto.name())
+        tf!("{} · {hint}\nKlick: im Dateimanager öffnen", "{} · {hint}\nClick: open in file manager", proto.name())
     } else if hint.is_empty() {
-        format!("{} im Tab öffnen\nRechtsklick: {}", proto.name(), alt_way(proto))
+        tf!("{} im Tab öffnen\nRechtsklick: {}", "Open {} in tab\nRight-click: {}", proto.name(), alt_way(proto))
     } else {
-        format!("{} · {hint}\nKlick: im Tab öffnen\nRechtsklick: {}", proto.name(), alt_way(proto))
+        tf!("{} · {hint}\nKlick: im Tab öffnen\nRechtsklick: {}", "{} · {hint}\nClick: open in tab\nRight-click: {}", proto.name(), alt_way(proto))
     };
     let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(tip);
     if resp.clicked() {
@@ -290,7 +290,7 @@ pub fn workspace_eyebrow(ui: &mut egui::Ui) {
     let s = Stroke::new(1.2, theme::ACCENT());
     p.rect_stroke(icon, 1.5, s, StrokeKind::Inside);
     p.line_segment([Pos2::new(icon.center().x, icon.top() + 1.0), Pos2::new(icon.center().x, icon.bottom() - 1.0)], s);
-    p.text(Pos2::new(r.left() + 16.0, r.center().y), Align2::LEFT_CENTER, "// arbeitsbereiche", FontId::monospace(11.0), theme::ACCENT());
+    p.text(Pos2::new(r.left() + 16.0, r.center().y), Align2::LEFT_CENTER, t!("// arbeitsbereiche", "// workspaces"), FontId::monospace(11.0), theme::ACCENT());
 }
 
 /// A small heading in capitals, as a section label.
@@ -318,7 +318,7 @@ pub fn star(ui: &mut egui::Ui, rect: Rect, id: egui::Id, on: bool) -> bool {
     } else {
         p.add(egui::Shape::closed_line(pts, Stroke::new(1.3, col)));
     }
-    resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(if on { "Aus den Favoriten nehmen" } else { "Zu den Favoriten" }).clicked()
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(if on { t!("Aus den Favoriten nehmen", "Remove from favorites") } else { t!("Zu den Favoriten", "Add to favorites") }).clicked()
 }
 
 /// A plain button with a pictogram drawn by `draw`, for the bars.

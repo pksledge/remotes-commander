@@ -46,7 +46,7 @@ impl Embedded {
     fn start(program: &str, args: &[String], class: &'static str, title: Option<String>) -> std::io::Result<Self> {
         let before = if title.is_some() && !class.is_empty() { imp::windows_of(class) } else { Vec::new() };
         let child = Command::new(program).args(args).spawn()?;
-        log_line(&format!("Gestartet: {program} {:?}", masked(args)));
+        log_line(&tf!("Gestartet: {program} {:?}", "Started: {program} {:?}", masked(args)));
         Ok(Self {
             child,
             class,
@@ -270,7 +270,7 @@ mod imp {
             }
             if found.found == 0 && !e.logged && e.started.elapsed() > std::time::Duration::from_secs(8) {
                 e.logged = true;
-                log(&format!("Kein Fenster gefunden (Klasse {}, Titel mit {:?}); sichtbar: {:?}", e.class, e.title, found.seen));
+                log(&tf!("Kein Fenster gefunden (Klasse {}, Titel mit {:?}); sichtbar: {:?}", "No window found (class {}, title with {:?}); visible: {:?}", e.class, e.title, found.seen));
             }
             let w = found.found;
             let parent = own_window();
@@ -288,12 +288,12 @@ mod imp {
                 let ps = GetWindowLongPtrW(p, GWL_STYLE);
                 SetWindowLongPtrW(p, GWL_STYLE, ps | WS_CLIPCHILDREN.0 as isize);
                 let done = SetParent(hwnd, Some(p));
-                log(&format!(
-                    "Fenster {w:#x} ({}) übernommen: {}",
+                log(&tf!(
+                    "Fenster {w:#x} ({}) übernommen: {}", "Window {w:#x} ({}) adopted: {}",
                     e.class,
                     match &done {
                         Ok(_) => "ok".to_string(),
-                        Err(err) => format!("SetParent fehlgeschlagen: {err}"),
+                        Err(err) => tf!("SetParent fehlgeschlagen: {err}", "SetParent failed: {err}"),
                     }
                 ));
                 if done.is_err() {

@@ -358,7 +358,7 @@ mod mac_cert {
         unsafe {
             let delegate: *mut AnyObject = msg_send![web_view, navigationDelegate];
             if delegate.is_null() {
-                return Err("die Webansicht hat keinen Navigations-Delegaten".into());
+                return Err(t!("die Webansicht hat keinen Navigations-Delegaten", "the web view has no navigation delegate").into());
             }
             let class: *const AnyClass = (*delegate).class();
             let answer: unsafe extern "C-unwind" fn(*mut AnyObject, Sel, *mut AnyObject, *mut AnyObject, *mut Handler) = challenge;
@@ -615,17 +615,17 @@ impl WebTab {
             b = b.with_initialization_script(script);
         }
         let window = Parent(parent);
-        let view = b.build_as_child(&window).map_err(|e| format!("Die Seite konnte nicht geöffnet werden: {e}"))?;
+        let view = b.build_as_child(&window).map_err(|e| tf!("Die Seite konnte nicht geöffnet werden: {e}", "The page could not be opened: {e}"))?;
         // Before the first answer of the page can arrive: who decides about its certificate.
         #[cfg(windows)]
         if self.login.self_signed {
             watch_certificate(&view, &self.login, self.state.clone(), ctx.clone())
-                .map_err(|e| format!("Das Zertifikat der Seite lässt sich mit diesem WebView2 nicht prüfen ({e}). „Im Browser“ öffnet die Seite im Browser des Systems."))?;
+                .map_err(|e| tf!("Das Zertifikat der Seite lässt sich mit diesem WebView2 nicht prüfen ({e}). „Im Browser“ öffnet die Seite im Browser des Systems.", "The site's certificate cannot be verified with this WebView2 ({e}). “In browser” opens the page in the system browser."))?;
         }
         #[cfg(target_os = "macos")]
         if self.login.self_signed {
             mac_cert::watch(&view, &self.login, self.state.clone(), ctx.clone())
-                .map_err(|e| format!("Das Zertifikat der Seite lässt sich hier nicht prüfen ({e}). „Im Browser“ öffnet die Seite im Browser des Systems."))?;
+                .map_err(|e| tf!("Das Zertifikat der Seite lässt sich hier nicht prüfen ({e}). „Im Browser“ öffnet die Seite im Browser des Systems.", "The site's certificate cannot be verified here ({e}). “In browser” opens the page in the system browser."))?;
         }
         Ok(view)
     }

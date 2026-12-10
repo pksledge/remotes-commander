@@ -137,7 +137,7 @@ impl RdTab {
         opts.set("view_style", "original");
         let tab = Self {
             peer: peer.clone(),
-            status: Status::Connecting("Verbindet …".into()),
+            status: Status::Connecting(t!("Verbindet …", "Connecting …").into()),
             rx,
             tx: tx.clone(),
             ctx: ctx.clone(),
@@ -168,7 +168,7 @@ impl RdTab {
                 }
                 Ok((link, hello)) => match hello.login_challenge {
                     None => {
-                        let _ = tx.send(Ev::Failed("Die Gegenstelle hat keine Anmeldung angeboten".into()));
+                        let _ = tx.send(Ev::Failed(t!("Die Gegenstelle hat keine Anmeldung angeboten", "The remote side offered no login").into()));
                     }
                     Some(ch) if password.is_empty() => {
                         let _ = tx.send(Ev::NeedPassword(Box::new(link), ch, false));
@@ -263,7 +263,7 @@ impl RdTab {
                     files::Event::Progress(id, done, total) => fs.progress = Some((id, done, total)),
                     files::Event::Done(_) => {
                         fs.progress = None;
-                        fs.message = Some(("Übertragung abgeschlossen".into(), false));
+                        fs.message = Some((t!("Übertragung abgeschlossen", "Transfer complete").into(), false));
                         let _ = fs.cmds.send(files::Command::ReadDir(fs.path.clone()));
                     }
                     files::Event::Error(e) => {
@@ -293,7 +293,7 @@ impl RdTab {
                 RemoteEvent::CursorId(id) => l.cursor = Some(id),
                 RemoteEvent::CursorPos(x, y) => l.cursor_pos = Some((x, y)),
                 RemoteEvent::Chat(_) => {}
-                RemoteEvent::Stats(codec, fps) => l.stats = format!("{codec} · {fps:.0} Bilder/s"),
+                RemoteEvent::Stats(codec, fps) => l.stats = tf!("{codec} · {fps:.0} Bilder/s", "{codec} · {fps:.0} fps"),
                 RemoteEvent::Notice(n) => l.notice = n,
                 RemoteEvent::Closed(why) => l.closed = Some(why),
             }
@@ -311,7 +311,7 @@ impl RdTab {
     fn submit_password(&mut self) {
         let Some((link, ch)) = self.pending.take() else { return };
         let password = std::mem::take(&mut self.password);
-        self.status = Status::Connecting("Anmeldung …".into());
+        self.status = Status::Connecting(t!("Anmeldung …", "Login …").into());
         let (opts, tx, ctx) = (self.opts.clone(), self.tx.clone(), self.ctx.clone());
         let files_mode = self.files_mode;
         std::thread::spawn(move || login(*link, ch, password, opts, tx, ctx, files_mode));
@@ -321,7 +321,7 @@ impl RdTab {
         let Some(p) = self.pending_2fa.take() else { return };
         let code = std::mem::take(&mut self.code);
         let trust = self.trust;
-        self.status = Status::Connecting("Code wird geprüft …".into());
+        self.status = Status::Connecting(t!("Code wird geprüft …", "Checking code …").into());
         let (tx, ctx, files_mode, peer) = (self.tx.clone(), self.ctx.clone(), self.files_mode, self.peer.clone());
         std::thread::spawn(move || {
             let r = p.submit(&code, trust);
@@ -342,16 +342,16 @@ impl RdTab {
                 ui.horizontal(|ui| {
                     let closed = self.live.as_ref().and_then(|l| l.closed.clone());
                     let (txt, col) = match (&self.status, &closed) {
-                        (_, Some(why)) => (format!("Beendet: {why}"), crate::theme::TERM_DIM()),
+                        (_, Some(why)) => (tf!("Beendet: {why}", "Ended: {why}"), crate::theme::TERM_DIM()),
                         (Status::Connected, None) => {
                             let l = self.live.as_ref().unwrap();
                             let name = if l.info.hostname.is_empty() { self.peer.clone() } else { l.info.hostname.clone() };
-                            (format!("Verbunden mit {name} ({})", l.info.platform), crate::theme::ACCENT())
+                            (tf!("Verbunden mit {name} ({})", "Connected to {name} ({})", l.info.platform), crate::theme::ACCENT())
                         }
                         (Status::Connecting(s), _) => (s.clone(), crate::theme::TERM_DIM()),
-                        (Status::Password { .. }, _) => ("Passwort nötig".into(), crate::theme::TERM_DIM()),
-                        (Status::TwoFactor { .. }, _) => ("Zwei-Faktor-Code nötig".into(), crate::theme::TERM_DIM()),
-                        (Status::Failed(m), _) => (format!("Fehler: {m}"), crate::theme::DANGER()),
+                        (Status::Password { .. }, _) => (t!("Passwort nötig", "Password required").into(), crate::theme::TERM_DIM()),
+                        (Status::TwoFactor { .. }, _) => (t!("Zwei-Faktor-Code nötig", "Two-factor code required").into(), crate::theme::TERM_DIM()),
+                        (Status::Failed(m), _) => (tf!("Fehler: {m}", "Error: {m}"), crate::theme::DANGER()),
                     };
                     ui.label(RichText::new("●").color(col));
                     ui.label(RichText::new(txt).color(crate::theme::TERM_FG()));
@@ -362,33 +362,33 @@ impl RdTab {
                     }
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if !self.is_live() {
-                            if ui.button("Neu verbinden").clicked() {
+                            if ui.button(t!("Neu verbinden", "Reconnect")).clicked() {
                                 reconnect = true;
                             }
                             return;
                         }
                         let Some(l) = &mut self.live else { return };
-                        if ui.button("Strg+Alt+Entf").on_hover_text("An den entfernten Rechner senden").clicked() {
+                        if ui.button(t!("Strg+Alt+Entf", "Ctrl+Alt+Del")).on_hover_text(t!("An den entfernten Rechner senden", "Send to the remote computer")).clicked() {
                             l.ctl.ctrl_alt_del();
                         }
-                        if ui.button("Sperren").on_hover_text("Den entfernten Rechner sperren").clicked() {
+                        if ui.button(t!("Sperren", "Lock")).on_hover_text(t!("Den entfernten Rechner sperren", "Lock the remote computer")).clicked() {
                             l.ctl.lock_screen();
                         }
-                        if ui.button("Aktualisieren").on_hover_text("Bild neu anfordern").clicked() {
+                        if ui.button(t!("Aktualisieren", "Refresh")).on_hover_text(t!("Bild neu anfordern", "Request a new image")).clicked() {
                             l.ctl.refresh();
                         }
-                        if ui.selectable_label(self.fit, "Einpassen").on_hover_text("Bild an den Tab anpassen oder in Originalgröße").clicked() {
+                        if ui.selectable_label(self.fit, t!("Einpassen", "Fit")).on_hover_text(t!("Bild an den Tab anpassen oder in Originalgröße", "Fit the image to the tab or show it at original size")).clicked() {
                             self.fit = !self.fit;
                         }
-                        if ui.selectable_label(self.view_only, "Nur ansehen").clicked() {
+                        if ui.selectable_label(self.view_only, t!("Nur ansehen", "View only")).clicked() {
                             self.view_only = !self.view_only;
                             l.ctl.view_only = self.view_only;
                         }
                         if l.info.displays.len() > 1 {
                             let cur = l.info.current_display;
-                            egui::ComboBox::from_id_salt("rd_disp").selected_text(format!("Bildschirm {}", cur + 1)).show_ui(ui, |ui| {
+                            egui::ComboBox::from_id_salt("rd_disp").selected_text(tf!("Bildschirm {}", "Screen {}", cur + 1)).show_ui(ui, |ui| {
                                 for (i, d) in l.info.displays.clone().iter().enumerate() {
-                                    if ui.selectable_label(i == cur, format!("Bildschirm {} ({}×{})", i + 1, d.width, d.height)).clicked() {
+                                    if ui.selectable_label(i == cur, tf!("Bildschirm {} ({}×{})", "Screen {} ({}×{})", i + 1, d.width, d.height)).clicked() {
                                         l.ctl.switch_display(i);
                                         l.info.current_display = i;
                                         l.display = d.clone();
@@ -404,12 +404,12 @@ impl RdTab {
                 ui.vertical_centered(|ui| {
                     ui.add_space(ui.available_height() * 0.3);
                     if wrong {
-                        ui.label(RichText::new("Falsches Passwort").color(crate::theme::DANGER()));
+                        ui.label(RichText::new(t!("Falsches Passwort", "Wrong password")).color(crate::theme::DANGER()));
                     }
-                    ui.label(RichText::new(format!("Passwort für {}", self.peer)).color(crate::theme::TERM_FG()));
+                    ui.label(RichText::new(tf!("Passwort für {}", "Password for {}", self.peer)).color(crate::theme::TERM_FG()));
                     let r = ui.add(egui::TextEdit::singleline(&mut self.password).password(true).desired_width(240.0));
                     r.request_focus();
-                    let go = ui.button("Anmelden").clicked() || (r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)));
+                    let go = ui.button(t!("Anmelden", "Sign in")).clicked() || (r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)));
                     if go && !self.password.is_empty() {
                         self.submit_password();
                     }
@@ -420,15 +420,15 @@ impl RdTab {
                 ui.vertical_centered(|ui| {
                     ui.add_space(ui.available_height() * 0.3);
                     if wrong {
-                        ui.label(RichText::new("Falscher Code").color(crate::theme::DANGER()));
+                        ui.label(RichText::new(t!("Falscher Code", "Wrong code")).color(crate::theme::DANGER()));
                     }
-                    ui.label(RichText::new(format!("Zwei-Faktor-Code für RustDesk-ID {}", self.peer)).color(crate::theme::TERM_FG()));
-                    ui.label(RichText::new("aus der Authenticator-App (6 Ziffern)").small().color(crate::theme::TERM_DIM()));
+                    ui.label(RichText::new(tf!("Zwei-Faktor-Code für RustDesk-ID {}", "Two-factor code for RustDesk ID {}", self.peer)).color(crate::theme::TERM_FG()));
+                    ui.label(RichText::new(t!("aus der Authenticator-App (6 Ziffern)", "from the authenticator app (6 digits)")).small().color(crate::theme::TERM_DIM()));
                     let r = ui.add(egui::TextEdit::singleline(&mut self.code).desired_width(160.0).hint_text("123456"));
                     r.request_focus();
-                    ui.checkbox(&mut self.trust, "Diesem Gerät vertrauen (künftig ohne Code)")
-                        .on_hover_text("Die Gegenstelle merkt sich dieses Gerät, so lange wie dort eingestellt (RustDesk › Sicherheit › vertrauenswürdige Geräte). Gilt nur bei Anmeldung mit dem festen Passwort.");
-                    let go = ui.button("Bestätigen").clicked() || (r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)));
+                    ui.checkbox(&mut self.trust, t!("Diesem Gerät vertrauen (künftig ohne Code)", "Trust this device (no code needed in future)"))
+                        .on_hover_text(t!("Die Gegenstelle merkt sich dieses Gerät, so lange wie dort eingestellt (RustDesk › Sicherheit › vertrauenswürdige Geräte). Gilt nur bei Anmeldung mit dem festen Passwort.", "The remote side remembers this device for as long as set there (RustDesk › Security › trusted devices). Only applies when logging in with the permanent password."));
+                    let go = ui.button(t!("Bestätigen", "Confirm")).clicked() || (r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)));
                     if go && !self.code.trim().is_empty() {
                         self.submit_code();
                     }
@@ -449,11 +449,11 @@ impl RdTab {
                 return;
             };
             if let Some(why) = &l.closed {
-                ui.centered_and_justified(|ui| ui.label(RichText::new(format!("Sitzung beendet: {why}")).color(crate::theme::TERM_DIM())));
+                ui.centered_and_justified(|ui| ui.label(RichText::new(tf!("Sitzung beendet: {why}", "Session ended: {why}")).color(crate::theme::TERM_DIM())));
                 return;
             }
             let Some(tex) = l.texture.clone() else {
-                let msg = if l.notice.is_empty() { "Verbunden, warte auf das Bild …".to_string() } else { l.notice.clone() };
+                let msg = if l.notice.is_empty() { t!("Verbunden, warte auf das Bild …", "Connected, waiting for the image …").to_string() } else { l.notice.clone() };
                 ui.centered_and_justified(|ui| ui.label(RichText::new(msg).color(crate::theme::TERM_DIM())));
                 return;
             };
@@ -506,7 +506,7 @@ impl Drop for RdTab {
 }
 
 fn login(link: RelayLink, ch: (String, String), password: String, opts: SessionOptions, tx: Sender<Ev>, ctx: egui::Context, files_mode: bool) {
-    let _ = tx.send(Ev::Step("Anmeldung …".into()));
+    let _ = tx.send(Ev::Step(t!("Anmeldung …", "Login …").into()));
     ctx.request_repaint();
     let name = std::env::var("USERNAME").or_else(|_| std::env::var("USER")).unwrap_or_else(|_| "Remotes! Commander".into());
     let peer = link.peer_id.clone();
@@ -541,7 +541,7 @@ fn outcome(r: Result<LoginOutcome, rd_core::Failure>, peer: &str, tx: Sender<Ev>
         }
         Err(rd_core::Failure::WrongPassword) => {
             // The peer closes the link after a wrong password; start over for the next try.
-            let _ = tx.send(Ev::Failed("Falsches Passwort – im Host das RustDesk-Passwort prüfen und neu verbinden".into()));
+            let _ = tx.send(Ev::Failed(t!("Falsches Passwort – im Host das RustDesk-Passwort prüfen und neu verbinden", "Wrong password – check the RustDesk password on the host and reconnect").into()));
         }
         Err(f) => {
             let _ = tx.send(Ev::Failed(f.text()));
@@ -745,7 +745,7 @@ fn files_ui(ui: &mut egui::Ui, fs: &mut Fs) {
     };
     egui::Frame::new().inner_margin(egui::Margin::same(12)).show(ui, |ui| {
         ui.horizontal(|ui| {
-            if ui.button("↑").on_hover_text("Übergeordneter Ordner").clicked() {
+            if ui.button("↑").on_hover_text(t!("Übergeordneter Ordner", "Parent folder")).clicked() {
                 let p = fs.path.trim_end_matches(['/', '\\']);
                 let up = match p.rfind(['/', '\\']) {
                     Some(0) => "/".to_string(),
@@ -759,32 +759,32 @@ fn files_ui(ui: &mut egui::Ui, fs: &mut Fs) {
             if r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
                 send(fs, files::Command::ReadDir(fs.path_text.clone()));
             }
-            if ui.button("↻ Neu laden").clicked() {
+            if ui.button(t!("↻ Neu laden", "↻ Reload")).clicked() {
                 send(fs, files::Command::ReadDir(fs.path.clone()));
             }
         });
         ui.add_space(6.0);
         ui.horizontal_wrapped(|ui| {
             let sel = fs.selected.and_then(|i| fs.entries.get(i)).cloned();
-            if ui.add_enabled(sel.is_some() && fs.progress.is_none(), egui::Button::new("←  Herunterladen")).on_hover_text("In den Zielordner auf diesem PC").clicked() {
+            if ui.add_enabled(sel.is_some() && fs.progress.is_none(), egui::Button::new(t!("←  Herunterladen", "←  Download"))).on_hover_text(t!("In den Zielordner auf diesem PC", "Into the target folder on this PC")).clicked() {
                 if let Some(e) = &sel {
                     send(fs, files::Command::Download { remote: files::join_remote(&fs.path, &e.name), local_dir: fs.local_dir.clone() });
                 }
             }
-            if ui.add_enabled(fs.progress.is_none(), egui::Button::new("Hochladen …")).clicked() {
-                if let Some(list) = rfd::FileDialog::new().set_title("Dateien zum Hochladen").pick_files() {
+            if ui.add_enabled(fs.progress.is_none(), egui::Button::new(t!("Hochladen …", "Upload …"))).clicked() {
+                if let Some(list) = rfd::FileDialog::new().set_title(t!("Dateien zum Hochladen", "Files to upload")).pick_files() {
                     send(fs, files::Command::Upload { local: list, remote_dir: fs.path.clone() });
                 }
             }
-            if ui.add_enabled(fs.progress.is_none(), egui::Button::new("Ordner hochladen …")).clicked() {
-                if let Some(dir) = rfd::FileDialog::new().set_title("Ordner zum Hochladen").pick_folder() {
+            if ui.add_enabled(fs.progress.is_none(), egui::Button::new(t!("Ordner hochladen …", "Upload folder …"))).clicked() {
+                if let Some(dir) = rfd::FileDialog::new().set_title(t!("Ordner zum Hochladen", "Folder to upload")).pick_folder() {
                     send(fs, files::Command::Upload { local: vec![dir], remote_dir: fs.path.clone() });
                 }
             }
-            if ui.button("Neuer Ordner").clicked() {
+            if ui.button(t!("Neuer Ordner", "New folder")).clicked() {
                 fs.new_folder = Some(String::new());
             }
-            let del = if fs.confirm_delete { "Wirklich löschen?" } else { "Löschen" };
+            let del = if fs.confirm_delete { t!("Wirklich löschen?", "Really delete?") } else { t!("Löschen", "Delete") };
             if ui.add_enabled(sel.is_some(), egui::Button::new(RichText::new(del).color(crate::theme::DANGER()))).clicked() {
                 if fs.confirm_delete {
                     if let Some(e) = &sel {
@@ -799,26 +799,26 @@ fn files_ui(ui: &mut egui::Ui, fs: &mut Fs) {
             }
         });
         ui.horizontal(|ui| {
-            ui.label(RichText::new(format!("Zielordner hier: {}", fs.local_dir.display())).small().color(dim));
-            if ui.small_button("Ändern").clicked() {
+            ui.label(RichText::new(tf!("Zielordner hier: {}", "Target folder here: {}", fs.local_dir.display())).small().color(dim));
+            if ui.small_button(t!("Ändern", "Change")).clicked() {
                 if let Some(d) = rfd::FileDialog::new().set_directory(&fs.local_dir).pick_folder() {
                     fs.local_dir = d;
                 }
             }
-            if ui.small_button("Öffnen").clicked() {
+            if ui.small_button(t!("Öffnen", "Open")).clicked() {
                 let _ = std::process::Command::new(if cfg!(windows) { "explorer" } else { "open" }).arg(&fs.local_dir).spawn();
             }
         });
         if let Some(name) = fs.new_folder.as_mut() {
             let mut done = None;
             ui.horizontal(|ui| {
-                ui.label(RichText::new("Name des neuen Ordners:").color(fg));
+                ui.label(RichText::new(t!("Name des neuen Ordners:", "Name of the new folder:")).color(fg));
                 let r = ui.add(egui::TextEdit::singleline(name).desired_width(220.0));
                 r.request_focus();
-                if (ui.button("Anlegen").clicked() || (r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)))) && !name.trim().is_empty() {
+                if (ui.button(t!("Anlegen", "Create")).clicked() || (r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)))) && !name.trim().is_empty() {
                     done = Some(Some(name.trim().to_string()));
                 }
-                if ui.button("Abbrechen").clicked() {
+                if ui.button(t!("Abbrechen", "Cancel")).clicked() {
                     done = Some(None);
                 }
             });
@@ -834,8 +834,8 @@ fn files_ui(ui: &mut egui::Ui, fs: &mut Fs) {
         if let Some((id, done, total)) = fs.progress {
             ui.horizontal(|ui| {
                 let frac = if total > 0 { done as f32 / total as f32 } else { 0.0 };
-                ui.add(egui::ProgressBar::new(frac).desired_width(300.0).text(format!("{} von {}", human(done), human(total))));
-                if ui.button("Abbrechen").clicked() {
+                ui.add(egui::ProgressBar::new(frac).desired_width(300.0).text(tf!("{} von {}", "{} of {}", human(done), human(total))));
+                if ui.button(t!("Abbrechen", "Cancel")).clicked() {
                     send(fs, files::Command::Cancel(id));
                     fs.progress = None;
                 }
@@ -868,7 +868,7 @@ fn files_ui(ui: &mut egui::Ui, fs: &mut Fs) {
                 });
             }
             if fs.entries.is_empty() {
-                ui.label(RichText::new("Ordner leer oder noch nicht gelesen").color(dim));
+                ui.label(RichText::new(t!("Ordner leer oder noch nicht gelesen", "Folder empty or not read yet")).color(dim));
             }
         });
         if let Some(p) = open {

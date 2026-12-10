@@ -34,7 +34,7 @@ pub fn take_error() -> Option<String> {
 }
 
 fn failed(what: String) -> std::io::Error {
-    *LAST_ERROR.lock().unwrap() = Some(format!("Speichern fehlgeschlagen – der letzte geschützte Stand bleibt erhalten. {what}"));
+    *LAST_ERROR.lock().unwrap() = Some(tf!("Speichern fehlgeschlagen – der letzte geschützte Stand bleibt erhalten. {what}", "Save failed – the last protected state is kept. {what}"));
     std::io::Error::other(what)
 }
 
@@ -46,13 +46,13 @@ pub fn available() -> bool {
 /// In plain words, how the files are protected here.
 pub fn describe() -> &'static str {
     if !available() {
-        "NICHT gespeichert, solange der Schutz nicht verfügbar ist (Schlüsselbund gesperrt oder verweigert)."
+        t!("NICHT gespeichert, solange der Schutz nicht verfügbar ist (Schlüsselbund gesperrt oder verweigert).", "NOT saved while protection is unavailable (keychain locked or denied).")
     } else if master_mode() {
-        "verschlüsselt (AES-256) mit einem Schlüssel aus dem Master-Kennwort; ohne das Kennwort lässt sich nichts öffnen."
+        t!("verschlüsselt (AES-256) mit einem Schlüssel aus dem Master-Kennwort; ohne das Kennwort lässt sich nichts öffnen.", "encrypted (AES-256) with a key derived from the master password; nothing can be opened without the password.")
     } else if hello_mode() {
-        "verschlüsselt (AES-256); den Schlüssel gibt Windows erst nach der Bestätigung mit Windows Hello frei."
+        t!("verschlüsselt (AES-256); den Schlüssel gibt Windows erst nach der Bestätigung mit Windows Hello frei.", "encrypted (AES-256); Windows only releases the key after confirmation with Windows Hello.")
     } else {
-        "verschlüsselt (AES-256); der Schlüssel liegt im Schlüsselbund Ihres Benutzerkontos."
+        t!("verschlüsselt (AES-256); der Schlüssel liegt im Schlüsselbund Ihres Benutzerkontos.", "encrypted (AES-256); the key is stored in your user account's keychain.")
     }
 }
 
@@ -60,7 +60,7 @@ pub fn write(path: &Path, plain: &str) -> std::io::Result<()> {
     // Locked: nothing can be sealed, and that is no failure to report – whatever wanted
     // to be saved is saved after the next confirmation.
     if locked() {
-        return Err(std::io::Error::other(LOCKED));
+        return Err(std::io::Error::other(crate::i18n::tr(LOCKED)));
     }
     let (protection, blob) = seal(plain.as_bytes()).map_err(failed)?;
     let out = serde_json::json!({
@@ -117,7 +117,7 @@ thread_local! {
 fn seal(plain: &[u8]) -> Result<(&'static str, Vec<u8>), String> {
     #[cfg(test)]
     if BROKEN.with(|b| b.get()) {
-        return Err("Der Schutz ist nicht verfügbar (Test).".into());
+        return Err(t!("Der Schutz ist nicht verfügbar (Test).", "Protection is not available (test).").into());
     }
     seal_here(plain)
 }
@@ -185,7 +185,7 @@ fn local_key() -> Result<[u8; 32], String> {
         // Tests don't touch the keychain (a build session has none to offer).
         match HELLO_TEST.with(|h| h.get()) {
             Some(Some(k)) => Ok(k),
-            Some(None) => Err(LOCKED.into()),
+            Some(None) => Err(crate::i18n::tr(LOCKED).into()),
             None => Ok(*b"remotes-commander-test-key-32bit"),
         }
     }
@@ -195,10 +195,10 @@ fn local_key() -> Result<[u8; 32], String> {
             return Ok(k);
         }
         if master_mode() {
-            return Err("Das Master-Kennwort ist noch nicht eingegeben.".into());
+            return Err(t!("Das Master-Kennwort ist noch nicht eingegeben.", "The master password has not been entered yet.").into());
         }
         if hello_mode() {
-            return Err(LOCKED.into());
+            return Err(crate::i18n::tr(LOCKED).into());
         }
         let k = keychain_key()?;
         set_key(k);
@@ -278,7 +278,7 @@ pub fn master_create(password: &str) -> Result<(), String> {
     if hello_mode() {
         return remote_create(password);
     }
-    let path = master_path().ok_or("Kein Datenordner.")?;
+    let path = master_path().ok_or(t!("Kein Datenordner.", "No data folder."))?;
     let k = master_create_in(&path, password)?;
     set_key(k);
     Ok(())
@@ -289,7 +289,7 @@ pub fn master_unlock(password: &str) -> Result<(), String> {
     if hello_mode() {
         return remote_unlock(password);
     }
-    let path = master_path().ok_or("Kein Datenordner.")?;
+    let path = master_path().ok_or(t!("Kein Datenordner.", "No data folder."))?;
     let k = master_unlock_in(&path, password)?;
     set_key(k);
     Ok(())
@@ -299,10 +299,10 @@ pub fn master_unlock(password: &str) -> Result<(), String> {
 /// expensive to try passwords against.
 fn master_create_in(path: &Path, password: &str) -> Result<[u8; 32], String> {
     if password.chars().count() < MASTER_MIN {
-        return Err(format!("Das Master-Kennwort braucht mindestens {MASTER_MIN} Zeichen."));
+        return Err(tf!("Das Master-Kennwort braucht mindestens {MASTER_MIN} Zeichen.", "The master password needs at least {MASTER_MIN} characters."));
     }
     if path.exists() {
-        return Err("Es gibt schon ein Master-Kennwort für diesen Datenordner.".into());
+        return Err(t!("Es gibt schon ein Master-Kennwort für diesen Datenordner.", "A master password already exists for this data folder.").into());
     }
     let mut salt = [0u8; 16];
     getrandom::fill(&mut salt).map_err(|e| e.to_string())?;
@@ -321,22 +321,22 @@ fn master_create_in(path: &Path, password: &str) -> Result<[u8; 32], String> {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
     let text = serde_json::to_string_pretty(&file).map_err(|e| e.to_string())?;
-    std::fs::write(path, text).map_err(|e| format!("schutz.json ließ sich nicht schreiben: {e}"))?;
+    std::fs::write(path, text).map_err(|e| tf!("schutz.json ließ sich nicht schreiben: {e}", "schutz.json could not be written: {e}"))?;
     Ok(key)
 }
 
 fn master_unlock_in(path: &Path, password: &str) -> Result<[u8; 32], String> {
-    let text = std::fs::read_to_string(path).map_err(|_| "Es gibt noch kein Master-Kennwort.".to_string())?;
-    let file: MasterFile = serde_json::from_str(&text).map_err(|_| "schutz.json ist beschädigt.".to_string())?;
+    let text = std::fs::read_to_string(path).map_err(|_| t!("Es gibt noch kein Master-Kennwort.", "There is no master password yet.").to_string())?;
+    let file: MasterFile = serde_json::from_str(&text).map_err(|_| t!("schutz.json ist beschädigt.", "schutz.json is damaged.").to_string())?;
     if file.format != MASTER_FORMAT || file.kdf != "argon2id" {
-        return Err("schutz.json hat ein unbekanntes Format.".into());
+        return Err(t!("schutz.json hat ein unbekanntes Format.", "schutz.json has an unknown format.").into());
     }
-    let salt = BASE64_STANDARD.decode(&file.salt).map_err(|_| "schutz.json ist beschädigt.".to_string())?;
-    let check = BASE64_STANDARD.decode(&file.check).map_err(|_| "schutz.json ist beschädigt.".to_string())?;
+    let salt = BASE64_STANDARD.decode(&file.salt).map_err(|_| t!("schutz.json ist beschädigt.", "schutz.json is damaged.").to_string())?;
+    let check = BASE64_STANDARD.decode(&file.check).map_err(|_| t!("schutz.json ist beschädigt.", "schutz.json is damaged.").to_string())?;
     let key = crate::crypto::derive_argon2(password, &salt, file.m, file.t, file.p)?;
     match aes_open(&key, &check) {
         Some(c) if c == MASTER_CHECK => Ok(key),
-        _ => Err("Das Master-Kennwort stimmt nicht.".into()),
+        _ => Err(t!("Das Master-Kennwort stimmt nicht.", "The master password is incorrect.").into()),
     }
 }
 
@@ -427,14 +427,14 @@ type Signer<'a> = &'a dyn Fn(&[u8]) -> Result<Vec<u8>, String>;
 #[cfg_attr(not(any(windows, test)), allow(dead_code))]
 fn hello_create_in(path: &Path, sign: Signer, existing: Option<[u8; 32]>) -> Result<[u8; 32], String> {
     if path.exists() {
-        return Err("Dieser Datenordner ist schon an Windows Hello gebunden.".into());
+        return Err(t!("Dieser Datenordner ist schon an Windows Hello gebunden.", "This data folder is already bound to Windows Hello.").into());
     }
     let mut challenge = [0u8; 32];
     getrandom::fill(&mut challenge).map_err(|e| e.to_string())?;
     let first = sign(&challenge)?;
     let second = sign(&challenge)?;
     if first.len() < 32 || first != second {
-        return Err("Windows Hello liefert auf diesem PC keine gleichbleibende Signatur – der Tresor lässt sich so nicht binden. Es wurde nichts verändert.".into());
+        return Err(t!("Windows Hello liefert auf diesem PC keine gleichbleibende Signatur – der Tresor lässt sich so nicht binden. Es wurde nichts verändert.", "Windows Hello does not provide a consistent signature on this PC – the vault cannot be bound this way. Nothing was changed.").into());
     }
     // A folder opened by the master password before (Remote Desktop) keeps its key.
     let key = match existing {
@@ -456,24 +456,24 @@ fn hello_create_in(path: &Path, sign: Signer, existing: Option<[u8; 32]>) -> Res
     }
     let text = serde_json::to_string_pretty(&file).map_err(|e| e.to_string())?;
     let tmp = path.with_extension("tmp");
-    std::fs::write(&tmp, text).and_then(|_| std::fs::rename(&tmp, path)).map_err(|e| format!("hello.json ließ sich nicht schreiben: {e}"))?;
+    std::fs::write(&tmp, text).and_then(|_| std::fs::rename(&tmp, path)).map_err(|e| tf!("hello.json ließ sich nicht schreiben: {e}", "hello.json could not be written: {e}"))?;
     Ok(key)
 }
 
 /// Has the challenge signed (Windows asks the person) and unwraps the key of the files.
 #[cfg_attr(not(any(windows, test)), allow(dead_code))]
 fn hello_unlock_in(path: &Path, sign: Signer) -> Result<[u8; 32], String> {
-    let text = std::fs::read_to_string(path).map_err(|_| "Dieser Datenordner ist noch nicht an Windows Hello gebunden.".to_string())?;
-    let file: HelloFile = serde_json::from_str(&text).map_err(|_| "hello.json ist beschädigt.".to_string())?;
+    let text = std::fs::read_to_string(path).map_err(|_| t!("Dieser Datenordner ist noch nicht an Windows Hello gebunden.", "This data folder isn't bound to Windows Hello yet.").to_string())?;
+    let file: HelloFile = serde_json::from_str(&text).map_err(|_| t!("hello.json ist beschädigt.", "hello.json is damaged.").to_string())?;
     if file.format != HELLO_FORMAT {
-        return Err("hello.json hat ein unbekanntes Format.".into());
+        return Err(t!("hello.json hat ein unbekanntes Format.", "hello.json has an unknown format.").into());
     }
-    let challenge = BASE64_STANDARD.decode(&file.challenge).map_err(|_| "hello.json ist beschädigt.".to_string())?;
-    let wrapped = BASE64_STANDARD.decode(&file.wrapped).map_err(|_| "hello.json ist beschädigt.".to_string())?;
+    let challenge = BASE64_STANDARD.decode(&file.challenge).map_err(|_| t!("hello.json ist beschädigt.", "hello.json is damaged.").to_string())?;
+    let wrapped = BASE64_STANDARD.decode(&file.wrapped).map_err(|_| t!("hello.json ist beschädigt.", "hello.json is damaged.").to_string())?;
     let signature = sign(&challenge)?;
     aes_open(&hello_kek(&signature), &wrapped)
         .and_then(|k| <[u8; 32]>::try_from(k.as_slice()).ok())
-        .ok_or_else(|| "Die Bestätigung passt nicht zu den Daten dieses PCs – der Windows-Hello-Schlüssel ist ein anderer als beim Einrichten.".to_string())
+        .ok_or_else(|| t!("Die Bestätigung passt nicht zu den Daten dieses PCs – der Windows-Hello-Schlüssel ist ein anderer als beim Einrichten.", "The confirmation does not match this PC's data – the Windows Hello key is a different one than at setup.").to_string())
 }
 
 /// Asks Windows Hello (its prompt comes up; call beside the window) and takes the key
@@ -481,7 +481,7 @@ fn hello_unlock_in(path: &Path, sign: Signer) -> Result<[u8; 32], String> {
 /// before (Windows data protection) are converted once the key is there.
 #[cfg(windows)]
 pub fn hello_unlock() -> Result<(), String> {
-    let path = hello_path().ok_or("Kein Datenordner.")?;
+    let path = hello_path().ok_or(t!("Kein Datenordner.", "No data folder."))?;
     let sign = |challenge: &[u8]| crate::hello::sign(HELLO_CREDENTIAL, challenge);
     let key = if path.exists() {
         hello_unlock_in(&path, &sign)?
@@ -489,7 +489,7 @@ pub fn hello_unlock() -> Result<(), String> {
         // Opened by the master password before: Windows Hello is bound to that key,
         // which only the master password can give.
         let existing = match (remote_password_exists(), key_now()) {
-            (true, None) => return Err("Dieser Datenordner wurde mit dem Master-Kennwort eingerichtet – erst damit öffnen, dann bindet sich Windows Hello daran.".into()),
+            (true, None) => return Err(t!("Dieser Datenordner wurde mit dem Master-Kennwort eingerichtet – erst damit öffnen, dann bindet sich Windows Hello daran.", "This data folder was set up with the master password – open it with that first, then Windows Hello binds to it.").into()),
             (true, k) => k,
             (false, _) => None,
         };
@@ -500,7 +500,7 @@ pub fn hello_unlock() -> Result<(), String> {
     if let Some(dir) = path.parent() {
         let n = convert_in(dir, "dpapi-user", &dpapi_open);
         if n > 0 {
-            crate::startlog::note(&format!("{n} Datei(en) vom Windows-Datenschutz auf den Windows-Hello-Schlüssel umgestellt"));
+            crate::startlog::note(&tf!("{n} Datei(en) vom Windows-Datenschutz auf den Windows-Hello-Schlüssel umgestellt", "{n} file(s) switched from Windows data protection to the Windows Hello key"));
         }
     }
     Ok(())
@@ -508,7 +508,7 @@ pub fn hello_unlock() -> Result<(), String> {
 
 #[cfg(not(windows))]
 pub fn hello_unlock() -> Result<(), String> {
-    Err("Windows Hello gibt es nur unter Windows.".into())
+    Err(t!("Windows Hello gibt es nur unter Windows.", "Windows Hello is only available on Windows.").into())
 }
 
 // ── The master password beside Windows Hello (Remote Desktop) ─────────────
@@ -553,7 +553,7 @@ pub fn remote_way() -> bool {
 /// Wraps `key` with the master password (a new one replaces the old).
 fn remote_wrap_in(path: &Path, password: &str, key: &[u8; 32]) -> Result<(), String> {
     if password.chars().count() < MASTER_MIN {
-        return Err(format!("Das Master-Kennwort braucht mindestens {MASTER_MIN} Zeichen."));
+        return Err(tf!("Das Master-Kennwort braucht mindestens {MASTER_MIN} Zeichen.", "The master password needs at least {MASTER_MIN} characters."));
     }
     let mut salt = [0u8; 16];
     getrandom::fill(&mut salt).map_err(|e| e.to_string())?;
@@ -573,29 +573,29 @@ fn remote_wrap_in(path: &Path, password: &str, key: &[u8; 32]) -> Result<(), Str
     }
     let text = serde_json::to_string_pretty(&file).map_err(|e| e.to_string())?;
     let tmp = path.with_extension("tmp");
-    std::fs::write(&tmp, text).and_then(|_| std::fs::rename(&tmp, path)).map_err(|e| format!("fernzugang.json ließ sich nicht schreiben: {e}"))
+    std::fs::write(&tmp, text).and_then(|_| std::fs::rename(&tmp, path)).map_err(|e| tf!("fernzugang.json ließ sich nicht schreiben: {e}", "fernzugang.json could not be written: {e}"))
 }
 
 fn remote_unwrap_in(path: &Path, password: &str) -> Result<[u8; 32], String> {
-    let text = std::fs::read_to_string(path).map_err(|_| "Für Remotedesktop ist noch kein Master-Kennwort festgelegt.".to_string())?;
-    let file: RemoteFile = serde_json::from_str(&text).map_err(|_| "fernzugang.json ist beschädigt.".to_string())?;
+    let text = std::fs::read_to_string(path).map_err(|_| t!("Für Remotedesktop ist noch kein Master-Kennwort festgelegt.", "No master password has been set for Remote Desktop yet.").to_string())?;
+    let file: RemoteFile = serde_json::from_str(&text).map_err(|_| t!("fernzugang.json ist beschädigt.", "fernzugang.json is damaged.").to_string())?;
     if file.format != REMOTE_FORMAT || file.kdf != "argon2id" {
-        return Err("fernzugang.json hat ein unbekanntes Format.".into());
+        return Err(t!("fernzugang.json hat ein unbekanntes Format.", "fernzugang.json has an unknown format.").into());
     }
-    let salt = BASE64_STANDARD.decode(&file.salt).map_err(|_| "fernzugang.json ist beschädigt.".to_string())?;
-    let wrapped = BASE64_STANDARD.decode(&file.wrapped).map_err(|_| "fernzugang.json ist beschädigt.".to_string())?;
+    let salt = BASE64_STANDARD.decode(&file.salt).map_err(|_| t!("fernzugang.json ist beschädigt.", "fernzugang.json is damaged.").to_string())?;
+    let wrapped = BASE64_STANDARD.decode(&file.wrapped).map_err(|_| t!("fernzugang.json ist beschädigt.", "fernzugang.json is damaged.").to_string())?;
     let kek = crate::crypto::derive_argon2(password, &salt, file.m, file.t, file.p)?;
-    aes_open(&kek, &wrapped).and_then(|k| <[u8; 32]>::try_from(k.as_slice()).ok()).ok_or_else(|| "Das Master-Kennwort stimmt nicht.".to_string())
+    aes_open(&kek, &wrapped).and_then(|k| <[u8; 32]>::try_from(k.as_slice()).ok()).ok_or_else(|| t!("Das Master-Kennwort stimmt nicht.", "The master password is incorrect.").to_string())
 }
 
 /// Sets (or changes) the master password for Remote Desktop. Only while the files are
 /// open: the key it wraps is the one Windows Hello released.
 pub fn remote_password_set(password: &str) -> Result<(), String> {
     if !hello_mode() {
-        return Err("Das gibt es nur, wo Windows Hello die Daten schützt.".into());
+        return Err(t!("Das gibt es nur, wo Windows Hello die Daten schützt.", "This is only available where Windows Hello protects the data.").into());
     }
-    let key = key_now().ok_or(LOCKED)?;
-    remote_wrap_in(&remote_path().ok_or("Kein Datenordner.")?, password, &key)
+    let key = key_now().ok_or(crate::i18n::tr(LOCKED))?;
+    remote_wrap_in(&remote_path().ok_or(t!("Kein Datenordner.", "No data folder."))?, password, &key)
 }
 
 /// The key is there: files from before the hello mode are converted, as after Windows
@@ -607,7 +607,7 @@ fn remote_took(_key: [u8; 32]) {
         if let Some(dir) = path.parent() {
             let n = convert_in(dir, "dpapi-user", &dpapi_open);
             if n > 0 {
-                crate::startlog::note(&format!("{n} Datei(en) vom Windows-Datenschutz auf den Schlüssel des Tresors umgestellt (Master-Kennwort)"));
+                crate::startlog::note(&tf!("{n} Datei(en) vom Windows-Datenschutz auf den Schlüssel des Tresors umgestellt (Master-Kennwort)", "{n} file(s) switched from Windows data protection to the vault key (master password)"));
             }
         }
         // At the PC itself, and Windows Hello is not bound yet: bind it to this key now.
@@ -615,7 +615,7 @@ fn remote_took(_key: [u8; 32]) {
             let sign = |challenge: &[u8]| crate::hello::sign(HELLO_CREDENTIAL, challenge);
             let bound = crate::hello::ensure(HELLO_CREDENTIAL).and_then(|_| hello_create_in(&path, &sign, Some(_key)));
             if let Err(e) = bound {
-                crate::startlog::note(&format!("Windows Hello ließ sich nicht an den Tresor binden: {e}"));
+                crate::startlog::note(&tf!("Windows Hello ließ sich nicht an den Tresor binden: {e}", "Windows Hello could not be bound to the vault: {e}"));
             }
         }
     }
@@ -624,9 +624,9 @@ fn remote_took(_key: [u8; 32]) {
 /// A data folder nothing is bound to yet, in a Remote Desktop session: a fresh key,
 /// wrapped by the master password. Windows Hello binds itself to it at the PC later.
 fn remote_create(password: &str) -> Result<(), String> {
-    let path = remote_path().ok_or("Kein Datenordner.")?;
+    let path = remote_path().ok_or(t!("Kein Datenordner.", "No data folder."))?;
     if path.exists() || hello_path().is_some_and(|p| p.exists()) {
-        return Err("Dieser Datenordner hat schon einen Schlüssel.".into());
+        return Err(t!("Dieser Datenordner hat schon einen Schlüssel.", "This data folder already has a key.").into());
     }
     let mut key = [0u8; 32];
     getrandom::fill(&mut key).map_err(|e| e.to_string())?;
@@ -637,7 +637,7 @@ fn remote_create(password: &str) -> Result<(), String> {
 
 /// Opens the files with the master password.
 fn remote_unlock(password: &str) -> Result<(), String> {
-    let key = remote_unwrap_in(&remote_path().ok_or("Kein Datenordner.")?, password)?;
+    let key = remote_unwrap_in(&remote_path().ok_or(t!("Kein Datenordner.", "No data folder."))?, password)?;
     remote_took(key);
     Ok(())
 }
@@ -680,10 +680,10 @@ pub fn self_check(tell: &dyn Fn(&str)) -> (Vec<String>, bool) {
     let mut good = true;
     let mut note = |ok: bool, what: &str| {
         good &= ok;
-        lines.push(format!("{}  {what}", if ok { "OK    " } else { "FEHLER" }));
+        lines.push(format!("{}  {what}", if ok { "OK    " } else { t!("FEHLER", "FAILED") }));
     };
     let Some(dir) = crate::model::data_dir() else {
-        return (vec!["FEHLER  Kein Datenordner.".into()], false);
+        return (vec![t!("FEHLER  Kein Datenordner.", "FAILED  No data folder.").into()], false);
     };
     let (old, new) = (dir.join("alt.json"), dir.join("neu.json"));
     let secret = r#"{"password":"kein-echtes-kennwort"}"#;
@@ -691,9 +691,9 @@ pub fn self_check(tell: &dyn Fn(&str)) -> (Vec<String>, bool) {
     const SERVICE: &str = "Remotes Commander Tresorprüfung";
 
     match crate::hello::supported() {
-        Ok(true) => note(true, "Windows Hello ist für dieses Konto eingerichtet"),
+        Ok(true) => note(true, t!("Windows Hello ist für dieses Konto eingerichtet", "Windows Hello is set up for this account")),
         Ok(false) => {
-            note(false, crate::hello::NOT_SET_UP);
+            note(false, crate::i18n::tr(crate::hello::NOT_SET_UP));
             return (lines, false);
         }
         Err(e) => {
@@ -706,40 +706,40 @@ pub fn self_check(tell: &dyn Fn(&str)) -> (Vec<String>, bool) {
         let text = serde_json::json!({ "format": FORMAT, "protection": "dpapi-user", "data": BASE64_STANDARD.encode(blob) }).to_string();
         std::fs::write(&old, text).is_ok()
     });
-    note(made, "Eine Datei im Schutz von 2.2.10 (nur Windows-Datenschutz) ist angelegt");
-    note(read(&old).is_none(), "Vor der Bestätigung: die Datei im alten Schutz lässt sich nicht öffnen");
-    note(matches!(warm(), Warm::NeedsHello { exists: false }), "Vor der Bestätigung: der Start verlangt Windows Hello");
-    note(write(&new, secret).is_err() && !new.exists(), "Vor der Bestätigung: es wird nichts geschrieben");
+    note(made, t!("Eine Datei im Schutz von 2.2.10 (nur Windows-Datenschutz) ist angelegt", "A file protected the 2.2.10 way (Windows data protection only) has been created"));
+    note(read(&old).is_none(), t!("Vor der Bestätigung: die Datei im alten Schutz lässt sich nicht öffnen", "Before confirming: the file under the old protection cannot be opened"));
+    note(matches!(warm(), Warm::NeedsHello { exists: false }), t!("Vor der Bestätigung: der Start verlangt Windows Hello", "Before confirming: startup requires Windows Hello"));
+    note(write(&new, secret).is_err() && !new.exists(), t!("Vor der Bestätigung: es wird nichts geschrieben", "Before confirming: nothing is written"));
 
-    tell("Schritt 1 von 3\n\nWindows fragt jetzt nach PIN, Gesicht oder Finger.\nBitte BESTÄTIGEN – beim ersten Mal bis zu dreimal (Schlüssel anlegen, dann zweimal unterschreiben).");
+    tell(t!("Schritt 1 von 3\n\nWindows fragt jetzt nach PIN, Gesicht oder Finger.\nBitte BESTÄTIGEN – beim ersten Mal bis zu dreimal (Schlüssel anlegen, dann zweimal unterschreiben).", "Step 1 of 3\n\nWindows is now asking for PIN, face or fingerprint.\nPlease CONFIRM – on the first run up to three times (create key, then sign twice)."));
     if let Err(e) = hello_unlock() {
-        note(false, &format!("Die Bestätigung hat den Schlüssel nicht freigegeben: {e}"));
+        note(false, &tf!("Die Bestätigung hat den Schlüssel nicht freigegeben: {e}", "Confirmation did not release the key: {e}"));
         return (lines, false);
     }
-    note(!locked(), "Bestätigt: Windows Hello hat den Schlüssel freigegeben");
-    note(read(&old).as_deref() == Some(secret) && raw(&old).contains("hello-aes256gcm"), "Die Datei im alten Schutz ist auf den Hello-Schlüssel umgestellt und lesbar");
+    note(!locked(), t!("Bestätigt: Windows Hello hat den Schlüssel freigegeben", "Confirmed: Windows Hello released the key"));
+    note(read(&old).as_deref() == Some(secret) && raw(&old).contains("hello-aes256gcm"), t!("Die Datei im alten Schutz ist auf den Hello-Schlüssel umgestellt und lesbar", "The file under the old protection has been converted to the Hello key and is readable"));
     let written = write(&new, secret).is_ok();
-    note(written && raw(&new).contains("hello-aes256gcm") && !raw(&new).contains("kein-echtes-kennwort") && read(&new).as_deref() == Some(secret), "Neue Dateien: mit dem Hello-Schlüssel verschlüsselt, auf der Platte unlesbar, zurückgelesen");
-    note(crate::secrets::set(SERVICE, "probe", "geheim-probe") && crate::secrets::get(SERVICE, "probe").as_deref() == Some("geheim-probe"), "Geheimnisse des Abgleichs liegen in der geschützten Datei, nicht in der Windows-Anmeldeinformationsverwaltung");
+    note(written && raw(&new).contains("hello-aes256gcm") && !raw(&new).contains("kein-echtes-kennwort") && read(&new).as_deref() == Some(secret), t!("Neue Dateien: mit dem Hello-Schlüssel verschlüsselt, auf der Platte unlesbar, zurückgelesen", "New files: encrypted with the Hello key, unreadable on disk, read back"));
+    note(crate::secrets::set(SERVICE, "probe", "geheim-probe") && crate::secrets::get(SERVICE, "probe").as_deref() == Some("geheim-probe"), t!("Geheimnisse des Abgleichs liegen in der geschützten Datei, nicht in der Windows-Anmeldeinformationsverwaltung", "The sync secrets are kept in the protected file, not in Windows Credential Manager"));
 
     lock();
-    note(read(&new).is_none() && read(&old).is_none(), "Gesperrt: keine Datei lässt sich öffnen");
-    note(write(&new, "x").is_err() && raw(&new).contains("hello-aes256gcm"), "Gesperrt: es wird nichts geschrieben, die Datei bleibt");
-    note(crate::secrets::get(SERVICE, "probe").is_none(), "Gesperrt: kein Geheimnis des Abgleichs wird herausgegeben");
+    note(read(&new).is_none() && read(&old).is_none(), t!("Gesperrt: keine Datei lässt sich öffnen", "Locked: no file can be opened"));
+    note(write(&new, "x").is_err() && raw(&new).contains("hello-aes256gcm"), t!("Gesperrt: es wird nichts geschrieben, die Datei bleibt", "Locked: nothing is written, the file stays"));
+    note(crate::secrets::get(SERVICE, "probe").is_none(), t!("Gesperrt: kein Geheimnis des Abgleichs wird herausgegeben", "Locked: no sync secret is released"));
 
-    tell("Schritt 2 von 3\n\nWindows fragt erneut.\nBitte diesmal ABBRECHEN.");
+    tell(t!("Schritt 2 von 3\n\nWindows fragt erneut.\nBitte diesmal ABBRECHEN.", "Step 2 of 3\n\nWindows is asking again.\nThis time please CANCEL."));
     match hello_unlock() {
-        Err(_) => note(locked() && read(&new).is_none(), "Abgebrochen: es bleibt gesperrt"),
+        Err(_) => note(locked() && read(&new).is_none(), t!("Abgebrochen: es bleibt gesperrt", "Canceled: it stays locked")),
         Ok(()) => {
-            note(false, "Die Abfrage wurde bestätigt statt abgebrochen – dieser Schritt ist nicht geprüft");
+            note(false, t!("Die Abfrage wurde bestätigt statt abgebrochen – dieser Schritt ist nicht geprüft", "The prompt was confirmed instead of cancelled – this step is not verified"));
             lock();
         }
     }
 
-    tell("Schritt 3 von 3\n\nWindows fragt ein letztes Mal.\nBitte BESTÄTIGEN.");
+    tell(t!("Schritt 3 von 3\n\nWindows fragt ein letztes Mal.\nBitte BESTÄTIGEN.", "Step 3 of 3\n\nWindows is asking one last time.\nPlease CONFIRM."));
     match hello_unlock() {
-        Ok(()) => note(read(&new).as_deref() == Some(secret) && crate::secrets::get(SERVICE, "probe").as_deref() == Some("geheim-probe"), "Erneut bestätigt: Dateien und Geheimnisse sind wieder offen"),
-        Err(e) => note(false, &format!("Die erneute Bestätigung hat nicht geöffnet: {e}")),
+        Ok(()) => note(read(&new).as_deref() == Some(secret) && crate::secrets::get(SERVICE, "probe").as_deref() == Some("geheim-probe"), t!("Erneut bestätigt: Dateien und Geheimnisse sind wieder offen", "Confirmed again: files and secrets are open again")),
+        Err(e) => note(false, &tf!("Die erneute Bestätigung hat nicht geöffnet: {e}", "The renewed confirmation did not open: {e}")),
     }
     lock();
     (lines, good)
@@ -747,28 +747,28 @@ pub fn self_check(tell: &dyn Fn(&str)) -> (Vec<String>, bool) {
 
 #[cfg(not(windows))]
 pub fn self_check(_tell: &dyn Fn(&str)) -> (Vec<String>, bool) {
-    (vec!["Die Tresorprüfung gibt es nur unter Windows (dort gibt Windows Hello den Schlüssel frei).".into()], false)
+    (vec![t!("Die Tresorprüfung gibt es nur unter Windows (dort gibt Windows Hello den Schlüssel frei).", "The vault check is only available on Windows (where Windows Hello releases the key).").into()], false)
 }
 
 #[allow(dead_code)]
 /// Reads the key from the keychain, creating it on first use. The real thing; checked
 /// by `remotes_commander --keychain-test`.
 pub fn keychain_key() -> Result<[u8; 32], String> {
-    let entry = keyring::Entry::new("Remotes Commander", "lokale-daten").map_err(|e| format!("Der Schlüsselbund ist nicht erreichbar: {e}"))?;
+    let entry = keyring::Entry::new("Remotes Commander", "lokale-daten").map_err(|e| tf!("Der Schlüsselbund ist nicht erreichbar: {e}", "The keychain is not reachable: {e}"))?;
     let parse = |text: String| -> Result<[u8; 32], String> {
-        let bytes = BASE64_STANDARD.decode(text.trim()).map_err(|_| "Der Schlüssel im Schlüsselbund ist beschädigt.".to_string())?;
-        <[u8; 32]>::try_from(bytes.as_slice()).map_err(|_| "Der Schlüssel im Schlüsselbund ist beschädigt.".to_string())
+        let bytes = BASE64_STANDARD.decode(text.trim()).map_err(|_| t!("Der Schlüssel im Schlüsselbund ist beschädigt.", "The key in the keychain is damaged.").to_string())?;
+        <[u8; 32]>::try_from(bytes.as_slice()).map_err(|_| t!("Der Schlüssel im Schlüsselbund ist beschädigt.", "The key in the keychain is damaged.").to_string())
     };
     match entry.get_password() {
         Ok(text) => parse(text),
         Err(keyring::Error::NoEntry) => {
             let mut k = [0u8; 32];
             getrandom::fill(&mut k).map_err(|e| e.to_string())?;
-            entry.set_password(&BASE64_STANDARD.encode(k)).map_err(|e| format!("Der Schlüsselbund nimmt den Schlüssel nicht an: {e}"))?;
+            entry.set_password(&BASE64_STANDARD.encode(k)).map_err(|e| tf!("Der Schlüsselbund nimmt den Schlüssel nicht an: {e}", "The keychain does not accept the key: {e}"))?;
             // Read it back: what counts is what the keychain really holds.
-            parse(entry.get_password().map_err(|e| format!("Der Schlüsselbund gibt den Schlüssel nicht zurück: {e}"))?)
+            parse(entry.get_password().map_err(|e| tf!("Der Schlüsselbund gibt den Schlüssel nicht zurück: {e}", "The keychain does not return the key: {e}"))?)
         }
-        Err(e) => Err(format!("Der Schlüsselbund gibt den Schlüssel nicht heraus: {e}")),
+        Err(e) => Err(tf!("Der Schlüsselbund gibt den Schlüssel nicht heraus: {e}", "The keychain does not release the key: {e}")),
     }
 }
 
@@ -781,7 +781,7 @@ fn aes_seal(key: &[u8; 32], plain: &[u8]) -> Result<Vec<u8>, String> {
     getrandom::fill(&mut nonce).map_err(|e| e.to_string())?;
     let cipher = Aes256Gcm::new_from_slice(key).map_err(|e| e.to_string())?;
     let n = aes_gcm::Nonce::try_from(&nonce[..]).map_err(|_| "Nonce".to_string())?;
-    let data = cipher.encrypt(&n, plain).map_err(|_| "Verschlüsselung fehlgeschlagen".to_string())?;
+    let data = cipher.encrypt(&n, plain).map_err(|_| t!("Verschlüsselung fehlgeschlagen", "Encryption failed").to_string())?;
     Ok([nonce.as_slice(), data.as_slice()].concat())
 }
 

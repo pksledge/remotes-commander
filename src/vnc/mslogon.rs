@@ -66,7 +66,7 @@ pub fn authenticate<S: Read + Write>(stream: &mut S, user: &str, password: &str)
     let num = |i: usize| u64::from_be_bytes(nums[i * 8..i * 8 + 8].try_into().unwrap());
     let (generator, modulus, server_pub) = (num(0), num(1), num(2));
     if modulus <= 1 {
-        return Err(io::Error::new(io::ErrorKind::InvalidData, "UltraVNC-Anmeldung: ungültige Schlüsselwerte vom Server"));
+        return Err(io::Error::new(io::ErrorKind::InvalidData, t!("UltraVNC-Anmeldung: ungültige Schlüsselwerte vom Server", "UltraVNC login: invalid key values from the server")));
     }
     let mut secret = [0u8; 8];
     getrandom::fill(&mut secret).map_err(|e| io::Error::other(e.to_string()))?;

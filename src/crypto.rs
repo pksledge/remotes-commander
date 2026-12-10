@@ -101,13 +101,13 @@ pub fn seal_cached(contents: &Contents, password: &str, cache: &mut Option<KeyCa
 /// Like `decrypt`, but keeps the derived key for the next time.
 pub fn open_cached(text: &str, password: &str, cache: &mut Option<KeyCache>) -> Result<Contents, String> {
     let env: Envelope = serde_json::from_str(text)
-        .map_err(|_| "Die Sync-Datei ist keine Datei von Remotes! Commander.".to_string())?;
+        .map_err(|_| t!("Die Sync-Datei ist keine Datei von Remotes! Commander.", "The sync file is not a file from Remotes! Commander.").to_string())?;
     if env.format != FORMAT || env.cipher != "aes-256-gcm" || env.kdf != "pbkdf2-sha256" || env.version > 1 {
         return decrypt(text, password);
     }
-    let b = |s: &str| BASE64_STANDARD.decode(s).map_err(|_| "Die Datei ist beschädigt.".to_string());
+    let b = |s: &str| BASE64_STANDARD.decode(s).map_err(|_| t!("Die Datei ist beschädigt.", "The file is damaged.").to_string());
     let (salt, nonce, data) = (b(&env.salt)?, b(&env.nonce)?, b(&env.data)?);
-    let rounds = env.rounds.filter(|r| (1_000..=10_000_000).contains(r)).ok_or("Die Datei ist beschädigt.")?;
+    let rounds = env.rounds.filter(|r| (1_000..=10_000_000).contains(r)).ok_or(t!("Die Datei ist beschädigt.", "The file is damaged."))?;
     let key = KeyCache::get(cache, password, &salt, rounds);
     open_with(&key, &nonce, &data)
 }
@@ -118,7 +118,7 @@ fn seal(contents: &Contents, key: &[u8; 32], salt: &[u8], rounds: u32) -> Result
     let cipher = Aes256Gcm::new_from_slice(key).map_err(|e| e.to_string())?;
     let plain = serde_json::to_vec(contents).map_err(|e| e.to_string())?;
     let n = aes_gcm::Nonce::try_from(&nonce[..]).map_err(|_| "Nonce".to_string())?;
-    let data = cipher.encrypt(&n, plain.as_slice()).map_err(|_| "Verschlüsselung fehlgeschlagen".to_string())?;
+    let data = cipher.encrypt(&n, plain.as_slice()).map_err(|_| t!("Verschlüsselung fehlgeschlagen", "Encryption failed").to_string())?;
     let env = Envelope {
         format: FORMAT.into(),
         version: 1,
@@ -137,11 +137,11 @@ fn seal(contents: &Contents, key: &[u8; 32], salt: &[u8], rounds: u32) -> Result
 
 fn open_with(key: &[u8; 32], nonce: &[u8], data: &[u8]) -> Result<Contents, String> {
     let cipher = Aes256Gcm::new_from_slice(key).map_err(|e| e.to_string())?;
-    let n = aes_gcm::Nonce::try_from(nonce).map_err(|_| "Die Datei ist beschädigt.".to_string())?;
+    let n = aes_gcm::Nonce::try_from(nonce).map_err(|_| t!("Die Datei ist beschädigt.", "The file is damaged.").to_string())?;
     let plain = cipher
         .decrypt(&n, data)
-        .map_err(|_| "Falsches Passwort – oder die Datei wurde verändert.".to_string())?;
-    serde_json::from_slice(&plain).map_err(|_| "Der Inhalt der Datei ist unlesbar.".to_string())
+        .map_err(|_| t!("Falsches Passwort – oder die Datei wurde verändert.", "Wrong password – or the file was modified.").to_string())?;
+    serde_json::from_slice(&plain).map_err(|_| t!("Der Inhalt der Datei ist unlesbar.", "The file's content is unreadable.").to_string())
 }
 
 /// The file as stored.
@@ -187,7 +187,7 @@ pub fn encrypt(contents: &Contents, password: &str) -> Result<String, String> {
     let cipher = Aes256Gcm::new_from_slice(&key).map_err(|e| e.to_string())?;
     let plain = serde_json::to_vec(contents).map_err(|e| e.to_string())?;
     let n = aes_gcm::Nonce::try_from(&nonce[..]).map_err(|_| "Nonce".to_string())?;
-    let data = cipher.encrypt(&n, plain.as_slice()).map_err(|_| "Verschlüsselung fehlgeschlagen".to_string())?;
+    let data = cipher.encrypt(&n, plain.as_slice()).map_err(|_| t!("Verschlüsselung fehlgeschlagen", "Encryption failed").to_string())?;
     let env = Envelope {
         format: FORMAT.into(),
         version: 1,
@@ -206,16 +206,16 @@ pub fn encrypt(contents: &Contents, password: &str) -> Result<String, String> {
 
 pub fn decrypt(text: &str, password: &str) -> Result<Contents, String> {
     let env: Envelope = serde_json::from_str(text)
-        .map_err(|_| "Das ist keine Exportdatei von Remotes! Commander.".to_string())?;
+        .map_err(|_| t!("Das ist keine Exportdatei von Remotes! Commander.", "This is not an export file from Remotes! Commander.").to_string())?;
     if env.format != FORMAT || env.cipher != "aes-256-gcm" {
-        return Err("Das ist keine Exportdatei von Remotes! Commander.".into());
+        return Err(t!("Das ist keine Exportdatei von Remotes! Commander.", "This is not an export file from Remotes! Commander.").into());
     }
     if env.version > 1 {
-        return Err("Diese Datei stammt aus einer neueren Version. Bitte Remotes! Commander aktualisieren.".into());
+        return Err(t!("Diese Datei stammt aus einer neueren Version. Bitte Remotes! Commander aktualisieren.", "This file comes from a newer version. Please update Remotes! Commander.").into());
     }
-    let b = |s: &str| BASE64_STANDARD.decode(s).map_err(|_| "Die Datei ist beschädigt.".to_string());
+    let b = |s: &str| BASE64_STANDARD.decode(s).map_err(|_| t!("Die Datei ist beschädigt.", "The file is damaged.").to_string());
     let (salt, nonce, data) = (b(&env.salt)?, b(&env.nonce)?, b(&env.data)?);
-    let broken = || "Die Datei ist beschädigt.".to_string();
+    let broken = || t!("Die Datei ist beschädigt.", "The file is damaged.").to_string();
     // Costs are capped so a foreign file can't make the app hang.
     let key = match env.kdf.as_str() {
         "pbkdf2-sha256" => {
@@ -232,14 +232,14 @@ pub fn decrypt(text: &str, password: &str) -> Result<Contents, String> {
             }
             derive_argon2(password, &salt, m, t, p)?
         }
-        _ => return Err("Das ist keine Exportdatei von Remotes! Commander.".into()),
+        _ => return Err(t!("Das ist keine Exportdatei von Remotes! Commander.", "This is not an export file from Remotes! Commander.").into()),
     };
     let cipher = Aes256Gcm::new_from_slice(&key).map_err(|e| e.to_string())?;
-    let n = aes_gcm::Nonce::try_from(&nonce[..]).map_err(|_| "Die Datei ist beschädigt.".to_string())?;
+    let n = aes_gcm::Nonce::try_from(&nonce[..]).map_err(|_| t!("Die Datei ist beschädigt.", "The file is damaged.").to_string())?;
     let plain = cipher
         .decrypt(&n, data.as_slice())
-        .map_err(|_| "Falsches Passwort – oder die Datei wurde verändert.".to_string())?;
-    serde_json::from_slice(&plain).map_err(|_| "Der Inhalt der Datei ist unlesbar.".to_string())
+        .map_err(|_| t!("Falsches Passwort – oder die Datei wurde verändert.", "Wrong password – or the file was modified.").to_string())?;
+    serde_json::from_slice(&plain).map_err(|_| t!("Der Inhalt der Datei ist unlesbar.", "The file's content is unreadable.").to_string())
 }
 
 /// Seals any text under a format name of its own (the snippet export, say), with the
@@ -253,7 +253,7 @@ pub fn seal_text(plain: &str, password: &str, format: &str) -> Result<String, St
     let key = derive_pbkdf2(password, &salt, ROUNDS);
     let cipher = Aes256Gcm::new_from_slice(&key).map_err(|e| e.to_string())?;
     let n = aes_gcm::Nonce::try_from(&nonce[..]).map_err(|_| "Nonce".to_string())?;
-    let data = cipher.encrypt(&n, plain.as_bytes()).map_err(|_| "Verschlüsselung fehlgeschlagen".to_string())?;
+    let data = cipher.encrypt(&n, plain.as_bytes()).map_err(|_| t!("Verschlüsselung fehlgeschlagen", "Encryption failed").to_string())?;
     let env = Envelope {
         format: format.into(),
         version: 1,
@@ -276,18 +276,18 @@ pub fn is_sealed(text: &str, format: &str) -> bool {
 }
 
 pub fn open_text(text: &str, password: &str, format: &str) -> Result<String, String> {
-    let env: Envelope = serde_json::from_str(text.trim()).map_err(|_| "Die Datei ist beschädigt.".to_string())?;
+    let env: Envelope = serde_json::from_str(text.trim()).map_err(|_| t!("Die Datei ist beschädigt.", "The file is damaged.").to_string())?;
     if env.format != format || env.cipher != "aes-256-gcm" || env.kdf != "pbkdf2-sha256" {
-        return Err("Diese Datei ist anders verschlüsselt.".into());
+        return Err(t!("Diese Datei ist anders verschlüsselt.", "This file is encrypted differently.").into());
     }
-    let broken = || "Die Datei ist beschädigt.".to_string();
+    let broken = || t!("Die Datei ist beschädigt.", "The file is damaged.").to_string();
     let b = |s: &str| BASE64_STANDARD.decode(s).map_err(|_| broken());
     let (salt, nonce, data) = (b(&env.salt)?, b(&env.nonce)?, b(&env.data)?);
     let rounds = env.rounds.filter(|r| (1_000..=10_000_000).contains(r)).ok_or_else(broken)?;
     let key = derive_pbkdf2(password, &salt, rounds);
     let cipher = Aes256Gcm::new_from_slice(&key).map_err(|e| e.to_string())?;
     let n = aes_gcm::Nonce::try_from(&nonce[..]).map_err(|_| broken())?;
-    let plain = cipher.decrypt(&n, data.as_slice()).map_err(|_| "Falsches Passwort – oder die Datei wurde verändert.".to_string())?;
+    let plain = cipher.decrypt(&n, data.as_slice()).map_err(|_| t!("Falsches Passwort – oder die Datei wurde verändert.", "Wrong password – or the file was modified.").to_string())?;
     String::from_utf8(plain).map_err(|_| broken())
 }
 

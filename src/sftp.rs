@@ -71,7 +71,7 @@ impl Files {
             f.local_path = PathBuf::from(if cfg!(windows) { r"C:\Users\Sie\Downloads" } else { "~/Downloads" });
             f.local_path_text = f.local_path.to_string_lossy().into_owned();
             f.local_entries = demo_entries(&[
-                ("Fotos", true, 0),
+                (t!("Fotos", "Photos"), true, 0),
                 ("Backups", true, 0),
                 ("bericht.pdf", false, 482_113),
                 ("nginx.conf", false, 2_311),
@@ -87,7 +87,7 @@ impl Files {
                 ("notizen.txt", false, 5_120),
             ]);
             f.host_id = Some(1);
-            f.status = Some(("Verbunden · 6 Einträge".into(), false));
+            f.status = Some((t!("Verbunden · 6 Einträge", "Connected · 6 entries").into(), false));
         } else {
             f.reload_local();
         }
@@ -110,7 +110,7 @@ impl Files {
                     out.push(Entry { name, is_dir: meta.is_dir(), size: meta.len(), modified });
                 }
             }
-            Err(e) => self.status = Some((format!("Ordner nicht lesbar: {e}"), true)),
+            Err(e) => self.status = Some((tf!("Ordner nicht lesbar: {e}", "Folder not readable: {e}"), true)),
         }
         sort_entries(&mut out);
         self.local_entries = out;
@@ -129,7 +129,7 @@ impl Files {
 
 fn demo_entries(rows: &[(&str, bool, u64)]) -> Vec<Entry> {
     rows.iter()
-        .map(|(n, d, s)| Entry { name: n.to_string(), is_dir: *d, size: *s, modified: "vor 2 Tagen".into() })
+        .map(|(n, d, s)| Entry { name: n.to_string(), is_dir: *d, size: *s, modified: t!("vor 2 Tagen", "2 days ago").into() })
         .collect()
 }
 
@@ -242,21 +242,21 @@ fn explain(stderr: &str) -> String {
     let s = stderr.trim();
     let lower = s.to_lowercase();
     if lower.contains("permission denied (") || lower.contains("too many authentication failures") {
-        "Anmeldung abgelehnt. Entweder das SSH-Kennwort im Host eintragen (Host bearbeiten › SSH) oder einen Schlüssel einrichten (Schlüsselbund › „Auf Host installieren“).".into()
+        t!("Anmeldung abgelehnt. Entweder das SSH-Kennwort im Host eintragen (Host bearbeiten › SSH) oder einen Schlüssel einrichten (Schlüsselbund › „Auf Host installieren“).", "Login rejected. Either enter the SSH password in the host (Edit host › SSH) or set up a key (Keychain › “Install on host”).").into()
     } else if lower.contains("host key verification failed") {
-        "Der Server ist noch nicht bekannt. Verbinden Sie sich einmal im Terminal und bestätigen Sie ihn, dann klappt es hier.".into()
+        t!("Der Server ist noch nicht bekannt. Verbinden Sie sich einmal im Terminal und bestätigen Sie ihn, dann klappt es hier.", "The server is not known yet. Connect once in the terminal and confirm it, then it will work here.").into()
     } else if lower.contains("could not resolve hostname") {
-        "Die Adresse des Hosts wurde nicht gefunden.".into()
+        t!("Die Adresse des Hosts wurde nicht gefunden.", "The host's address was not found.").into()
     } else if lower.contains("connection refused") || lower.contains("timed out") {
-        "Der Server antwortet nicht.".into()
+        t!("Der Server antwortet nicht.", "The server is not responding.").into()
     } else if lower.contains("subsystem request failed") {
-        "Auf diesem Server ist SFTP nicht eingeschaltet.".into()
+        t!("Auf diesem Server ist SFTP nicht eingeschaltet.", "SFTP is not enabled on this server.").into()
     } else if lower.contains("no such file") || lower.contains("not found") {
-        format!("Nicht gefunden: {}", s.lines().last().unwrap_or(s))
+        tf!("Nicht gefunden: {}", "Not found: {}", s.lines().last().unwrap_or(s))
     } else if lower.contains("permission denied") {
-        format!("Keine Berechtigung: {}", s.lines().last().unwrap_or(s))
+        tf!("Keine Berechtigung: {}", "Permission denied: {}", s.lines().last().unwrap_or(s))
     } else if s.is_empty() {
-        "Die Verbindung ist fehlgeschlagen.".into()
+        t!("Die Verbindung ist fehlgeschlagen.", "The connection failed.").into()
     } else {
         s.lines().last().unwrap_or(s).to_string()
     }
@@ -271,7 +271,7 @@ impl App {
             self.files.remote_path.clear();
             self.files.remote_entries.clear();
             self.files.remote_sel = None;
-            self.sftp_run(ctx, Vec::new(), "Verbinde …", None);
+            self.sftp_run(ctx, Vec::new(), t!("Verbinde …", "Connecting …"), None);
         }
     }
 
@@ -279,7 +279,7 @@ impl App {
     fn sftp_run(&mut self, ctx: &egui::Context, ops: Vec<String>, busy: &str, note: Option<String>) {
         let Some(host) = self.files.host_id.and_then(|id| self.vault.host(id).cloned()) else { return };
         if self.files.demo {
-            self.files.status = Some(("In der Vorschau werden keine Dateien übertragen".into(), false));
+            self.files.status = Some((t!("In der Vorschau werden keine Dateien übertragen", "No files are transferred in demo mode").into(), false));
             return;
         }
         let mut script = String::new();
@@ -308,7 +308,7 @@ impl App {
             }
             hidden(&mut cmd);
             let outcome = match cmd.spawn() {
-                Err(e) => Outcome::Failed(format!("sftp konnte nicht gestartet werden: {e}")),
+                Err(e) => Outcome::Failed(tf!("sftp konnte nicht gestartet werden: {e}", "sftp could not be started: {e}")),
                 Ok(mut child) => {
                     if let Some(mut stdin) = child.stdin.take() {
                         use std::io::Write;
@@ -349,7 +349,7 @@ impl App {
                 if self.files.remote_sel.as_ref().is_some_and(|s| !self.files.remote_entries.iter().any(|e| &e.name == s)) {
                     self.files.remote_sel = None;
                 }
-                self.files.status = Some((note.unwrap_or_else(|| format!("Verbunden · {n} Einträge")), false));
+                self.files.status = Some((note.unwrap_or_else(|| tf!("Verbunden · {n} Einträge", "Connected · {n} entries")), false));
                 self.files.reload_local();
             }
             Outcome::Failed(msg) => self.files.status = Some((msg, true)),
@@ -364,7 +364,7 @@ impl App {
             paths.iter().filter_map(|p| p.file_name().map(|n| n.to_string_lossy().into_owned())).collect();
         let ops = paths.iter().map(|p| if p.is_dir() { format!("put -r {}", ql(p)) } else { format!("put {}", ql(p)) }).collect();
         let note = format!("Hochgeladen: {}", names.join(", "));
-        self.sftp_run(ctx, ops, "Lade hoch …", Some(note));
+        self.sftp_run(ctx, ops, t!("Lade hoch …", "Uploading …"), Some(note));
     }
 
     pub(crate) fn files_view(&mut self, ui: &mut egui::Ui) {
@@ -379,14 +379,14 @@ impl App {
             self.vault.hosts.iter().map(|h| (h.id, h.display_name().to_string())).collect();
         let mut pick = None;
         ui.horizontal(|ui| {
-            ui.heading("Dateien (SFTP)");
+            ui.heading(t!("Dateien (SFTP)", "Files (SFTP)"));
             ui.add_space(12.0);
             let sel = self
                 .files
                 .host_id
                 .and_then(|id| hosts.iter().find(|h| h.0 == id))
                 .map(|h| h.1.clone())
-                .unwrap_or_else(|| "Host wählen".into());
+                .unwrap_or_else(|| t!("Host wählen", "Choose host").into());
             egui::ComboBox::from_id_salt("sftp_host").selected_text(sel).width(220.0).show_ui(ui, |ui| {
                 for (id, name) in &hosts {
                     if ui.selectable_label(self.files.host_id == Some(*id), name).clicked() {
@@ -410,18 +410,18 @@ impl App {
         let others = self.files.host_id.and_then(|id| self.vault.host(id)).map(|h| (h.id, h.rustdesk, h.teamviewer));
         if let Some((id, rd, tv)) = others.filter(|o| o.1 || o.2) {
             ui.horizontal(|ui| {
-                ui.label(RichText::new("Auch für diesen Host:").color(theme::TEXT_DIM()));
-                if rd && ui.button("RustDesk-Dateien").on_hover_text("RustDesks Dateiübertragung in einem eigenen Fenster").clicked() {
+                ui.label(RichText::new(t!("Auch für diesen Host:", "Also for this host:")).color(theme::TEXT_DIM()));
+                if rd && ui.button(t!("RustDesk-Dateien", "RustDesk files")).on_hover_text(t!("RustDesks Dateiübertragung in einem eigenen Fenster", "RustDesk's file transfer in a separate window")).clicked() {
                     self.connect_rustdesk(&ctx, id, true, true);
                 }
-                if tv && ui.button("TeamViewer-Dateien").on_hover_text("TeamViewers Dateiübertragung in einem eigenen Fenster").clicked() {
+                if tv && ui.button(t!("TeamViewer-Dateien", "TeamViewer files")).on_hover_text(t!("TeamViewers Dateiübertragung in einem eigenen Fenster", "TeamViewer's file transfer in a separate window")).clicked() {
                     self.connect_teamviewer(&ctx, id, true, true);
                 }
             });
         }
         ui.label(
-            RichText::new(format!(
-                "Links dieser Rechner, rechts der Host. Doppelklick öffnet Ordner; Dateien können Sie auch aus dem {} auf das Fenster ziehen.",
+            RichText::new(tf!(
+                "Links dieser Rechner, rechts der Host. Doppelklick öffnet Ordner; Dateien können Sie auch aus dem {} auf das Fenster ziehen.", "Left is this computer, right is the host. Double-click opens folders; you can also drag files from the {} onto the window.",
                 crate::kit::file_manager()
             ))
                 .color(theme::TEXT_DIM()),
@@ -444,18 +444,18 @@ impl App {
             ui.spacing_mut().item_spacing.x = 16.0;
             // ── This PC ──
             pane(ui, w, h, |ui| {
-                ui.label(RichText::new("DIESER RECHNER").small().strong().color(theme::TEXT_DIM()));
+                ui.label(RichText::new(t!("DIESER RECHNER", "THIS COMPUTER")).small().strong().color(theme::TEXT_DIM()));
                 ui.horizontal_wrapped(|ui| {
                     let can = connected && !busy && self.files.local_sel.is_some();
-                    if ui.add_enabled(can, accent_btn("Hochladen  →")).on_hover_text("Ausgewähltes zum Host übertragen").clicked() {
+                    if ui.add_enabled(can, accent_btn(t!("Hochladen  →", "Upload  →"))).on_hover_text(t!("Ausgewähltes zum Host übertragen", "Transfer selection to the host")).clicked() {
                         local_act = Some("upload");
                     }
-                    if ui.button(format!("Im {} öffnen", crate::kit::file_manager())).clicked() {
+                    if ui.button(tf!("Im {} öffnen", "Open in {}", crate::kit::file_manager())).clicked() {
                         local_act = Some("explorer");
                     }
                 });
                 ui.horizontal(|ui| {
-                    if ui.button("↑").on_hover_text("Übergeordneter Ordner").clicked() {
+                    if ui.button("↑").on_hover_text(t!("Übergeordneter Ordner", "Parent folder")).clicked() {
                         local_act = Some("up");
                     }
                     let r = ui.add(egui::TextEdit::singleline(&mut self.files.local_path_text).desired_width(ui.available_width() - 4.0));
@@ -466,9 +466,9 @@ impl App {
                 ui.horizontal(|ui| {
                     for (label, dir) in [
                         ("Downloads", dirs::download_dir()),
-                        ("Dokumente", dirs::document_dir()),
+                        (t!("Dokumente", "Documents"), dirs::document_dir()),
                         ("Desktop", dirs::desktop_dir()),
-                        ("Persönlich", dirs::home_dir()),
+                        (t!("Persönlich", "Personal"), dirs::home_dir()),
                     ] {
                         if let Some(d) = dir {
                             if ui.small_button(label).clicked() && !self.files.demo {
@@ -491,24 +491,24 @@ impl App {
                 ui.label(RichText::new("HOST").small().strong().color(theme::TEXT_DIM()));
                 ui.horizontal_wrapped(|ui| {
                     let can = connected && !busy && self.files.remote_sel.is_some();
-                    if ui.add_enabled(can, accent_btn("←  Herunterladen")).on_hover_text("Ausgewähltes in den linken Ordner übertragen").clicked() {
+                    if ui.add_enabled(can, accent_btn(t!("←  Herunterladen", "←  Download"))).on_hover_text(t!("Ausgewähltes in den linken Ordner übertragen", "Transfer selection to the left folder")).clicked() {
                         remote_act = Some("download");
                     }
-                    if ui.add_enabled(connected && !busy, egui::Button::new("Neuer Ordner")).clicked() {
+                    if ui.add_enabled(connected && !busy, egui::Button::new(t!("Neuer Ordner", "New folder"))).clicked() {
                         remote_act = Some("mkdir");
                     }
-                    if ui.add_enabled(can, egui::Button::new("Umbenennen")).clicked() {
+                    if ui.add_enabled(can, egui::Button::new(t!("Umbenennen", "Rename"))).clicked() {
                         remote_act = Some("rename");
                     }
-                    if ui.add_enabled(can, egui::Button::new(RichText::new("Löschen").color(theme::DANGER()))).clicked() {
+                    if ui.add_enabled(can, egui::Button::new(RichText::new(t!("Löschen", "Delete")).color(theme::DANGER()))).clicked() {
                         remote_act = Some("delete");
                     }
-                    if ui.add_enabled(self.files.host_id.is_some() && !busy, egui::Button::new("↻  Neu laden")).clicked() {
+                    if ui.add_enabled(self.files.host_id.is_some() && !busy, egui::Button::new(t!("↻  Neu laden", "↻  Reload"))).clicked() {
                         remote_act = Some("reload");
                     }
                 });
                 ui.horizontal(|ui| {
-                    if ui.add_enabled(connected && !busy, egui::Button::new("↑")).on_hover_text("Übergeordneter Ordner").clicked() {
+                    if ui.add_enabled(connected && !busy, egui::Button::new("↑")).on_hover_text(t!("Übergeordneter Ordner", "Parent folder")).clicked() {
                         remote_act = Some("up");
                     }
                     let shown = if self.files.remote_path.is_empty() { "—".to_string() } else { self.files.remote_path.clone() };
@@ -521,57 +521,57 @@ impl App {
                     Edit::None => {}
                     Edit::NewFolder(name) => {
                         ui.horizontal(|ui| {
-                            ui.label("Ordnername");
+                            ui.label(t!("Ordnername", "Folder name"));
                             ui.add(egui::TextEdit::singleline(name).desired_width(200.0));
-                            if ui.add_enabled(!name.trim().is_empty(), accent_btn("Anlegen")).clicked() {
+                            if ui.add_enabled(!name.trim().is_empty(), accent_btn(t!("Anlegen", "Create"))).clicked() {
                                 commit = Some(vec![format!("mkdir {}", q(name.trim()))]);
                             }
-                            close_edit |= ui.button("Abbrechen").clicked();
+                            close_edit |= ui.button(t!("Abbrechen", "Cancel")).clicked();
                         });
                     }
                     Edit::Rename(from, to) => {
                         ui.horizontal(|ui| {
-                            ui.label("Neuer Name");
+                            ui.label(t!("Neuer Name", "New name"));
                             ui.add(egui::TextEdit::singleline(to).desired_width(200.0));
-                            if ui.add_enabled(!to.trim().is_empty() && to.trim() != from, accent_btn("Umbenennen")).clicked() {
+                            if ui.add_enabled(!to.trim().is_empty() && to.trim() != from, accent_btn(t!("Umbenennen", "Rename"))).clicked() {
                                 commit = Some(vec![format!("rename {} {}", q(from), q(to.trim()))]);
                             }
-                            close_edit |= ui.button("Abbrechen").clicked();
+                            close_edit |= ui.button(t!("Abbrechen", "Cancel")).clicked();
                         });
                     }
                     Edit::ConfirmDelete(name, is_dir) => {
                         ui.horizontal(|ui| {
-                            let what = if *is_dir { "Ordner" } else { "Datei" };
-                            ui.label(RichText::new(format!("{what} „{name}“ auf dem Host löschen?")).color(theme::WARN()));
-                            if ui.add(egui::Button::new(RichText::new("Löschen").color(egui::Color32::WHITE)).fill(theme::DANGER())).clicked() {
+                            let what = if *is_dir { t!("Ordner", "Folder") } else { t!("Datei", "File") };
+                            ui.label(RichText::new(tf!("{what} „{name}“ auf dem Host löschen?", "Delete {what} “{name}” on the host?")).color(theme::WARN()));
+                            if ui.add(egui::Button::new(RichText::new(t!("Löschen", "Delete")).color(egui::Color32::WHITE)).fill(theme::DANGER())).clicked() {
                                 let cmd = if *is_dir { "rmdir" } else { "rm" };
                                 commit = Some(vec![format!("{cmd} {}", q(name))]);
                             }
-                            close_edit |= ui.button("Abbrechen").clicked();
+                            close_edit |= ui.button(t!("Abbrechen", "Cancel")).clicked();
                         });
                         if *is_dir {
-                            ui.label(RichText::new("Ordner lassen sich nur löschen, wenn sie leer sind.").small().color(theme::TEXT_DIM()));
+                            ui.label(RichText::new(t!("Ordner lassen sich nur löschen, wenn sie leer sind.", "Folders can only be deleted when they are empty.")).small().color(theme::TEXT_DIM()));
                         }
                     }
                 }
                 if let Some(ops) = commit {
                     self.files.remote_edit = Edit::None;
-                    self.sftp_run(&ctx, ops, "Arbeite …", None);
+                    self.sftp_run(&ctx, ops, t!("Arbeite …", "Working …"), None);
                 } else if close_edit {
                     self.files.remote_edit = Edit::None;
                 }
                 ui.add_space(4.0);
                 if self.files.host_id.is_none() {
-                    empty_state(ui, "Kein Host gewählt", "Wählen Sie oben einen Host oder öffnen Sie „Dateien“ aus einem Terminal.");
+                    empty_state(ui, t!("Kein Host gewählt", "No host selected"), t!("Wählen Sie oben einen Host oder öffnen Sie „Dateien“ aus einem Terminal.", "Choose a host above or open “Files” from a terminal."));
                 } else if !connected && !busy {
-                    empty_state(ui, "Nicht verbunden", "Mit ↻ erneut versuchen.");
+                    empty_state(ui, t!("Nicht verbunden", "Not connected"), t!("Mit ↻ erneut versuchen.", "Retry with ↻."));
                 } else {
                     let entries = self.files.remote_entries.clone();
                     if let Some(open) = list(ui, "remote", &entries, &mut self.files.remote_sel) {
                         if !busy {
                             self.files.remote_path = join_remote(&self.files.remote_path, &open);
                             self.files.remote_sel = None;
-                            self.sftp_run(&ctx, Vec::new(), "Öffne …", None);
+                            self.sftp_run(&ctx, Vec::new(), t!("Öffne …", "Opening …"), None);
                         }
                     }
                 }
@@ -589,7 +589,7 @@ impl App {
                 if p.is_dir() {
                     self.files.set_local(p);
                 } else {
-                    self.files.status = Some(("Diesen Ordner gibt es nicht.".into(), true));
+                    self.files.status = Some((t!("Diesen Ordner gibt es nicht.", "That folder doesn't exist.").into(), true));
                 }
             }
             Some("explorer") => {
@@ -613,13 +613,13 @@ impl App {
                         self.open_files(&ctx, id);
                     }
                 } else {
-                    self.sftp_run(&ctx, Vec::new(), "Lade …", None);
+                    self.sftp_run(&ctx, Vec::new(), t!("Lade …", "Loading …"), None);
                 }
             }
             Some("up") => {
                 self.files.remote_path = parent_remote(&self.files.remote_path);
                 self.files.remote_sel = None;
-                self.sftp_run(&ctx, Vec::new(), "Öffne …", None);
+                self.sftp_run(&ctx, Vec::new(), t!("Öffne …", "Opening …"), None);
             }
             Some("mkdir") => self.files.remote_edit = Edit::NewFolder(String::new()),
             Some("rename") => {
@@ -636,7 +636,7 @@ impl App {
                 if let Some(s) = sel {
                     let get = if sel_dir.unwrap_or(false) { "get -r" } else { "get" };
                     let ops = vec![format!("lcd {}", ql(&self.files.local_path)), format!("{get} {}", q(&s))];
-                    self.sftp_run(&ctx, ops, "Lade herunter …", Some(format!("Heruntergeladen: {s}")));
+                    self.sftp_run(&ctx, ops, t!("Lade herunter …", "Downloading …"), Some(format!("Heruntergeladen: {s}")));
                 }
             }
             _ => {}
@@ -660,7 +660,7 @@ fn pane(ui: &mut egui::Ui, w: f32, h: f32, add: impl FnOnce(&mut egui::Ui)) {
 fn list(ui: &mut egui::Ui, id: &str, entries: &[Entry], sel: &mut Option<String>) -> Option<String> {
     let mut open = None;
     if entries.is_empty() {
-        ui.label(RichText::new("Leerer Ordner").color(theme::TEXT_DIM()));
+        ui.label(RichText::new(t!("Leerer Ordner", "Empty folder")).color(theme::TEXT_DIM()));
         return None;
     }
     egui::ScrollArea::vertical().id_salt(id).auto_shrink([false, false]).show(ui, |ui| {

@@ -103,7 +103,7 @@ impl Lock {
         });
         Lock {
             security,
-            availability: if demo { Availability::Missing("Vorschau".into()) } else { Availability::Checking },
+            availability: if demo { Availability::Missing(t!("Vorschau", "Demo mode").into()) } else { Availability::Checking },
             locked,
             bound,
             reload: bound && locked,
@@ -159,7 +159,7 @@ impl Lock {
             let answer = if release {
                 match crate::protect::hello_unlock() {
                     Ok(()) => Ok(true),
-                    Err(e) if e == crate::hello::CANCELED => Ok(false),
+                    Err(e) if e == crate::hello::CANCELED || e == crate::i18n::tr(crate::hello::CANCELED) => Ok(false),
                     Err(e) => Err(e),
                 }
             } else {
@@ -210,7 +210,7 @@ impl App {
                 // came along with the synced options, and saying so at every start is noise.
                 if cfg!(windows) && self.lock.security.hello {
                     if let Availability::Missing(why) = &self.lock.availability {
-                        let msg = format!("Windows Hello nicht verfügbar ({why}) – Remotes! Commander ist ungesperrt.");
+                        let msg = tf!("Windows Hello nicht verfügbar ({why}) – Remotes! Commander ist ungesperrt.", "Windows Hello not available ({why}) – Remotes! Commander is unlocked.");
                         self.toast(&ctx, msg);
                     }
                 }
@@ -239,7 +239,7 @@ impl App {
                         After::Export => self.exchange_start_export(),
                     }
                 }
-                Ok(false) => self.lock.message = Some("Nicht bestätigt.".into()),
+                Ok(false) => self.lock.message = Some(t!("Nicht bestätigt.", "Not confirmed.").into()),
                 Err(e) => self.lock.message = Some(e),
             }
         }
@@ -269,7 +269,7 @@ impl App {
         }
         if !self.lock.asked_at_start && self.lock.hwnd != 0 && !(self.lock.bound && crate::protect::remote_way()) {
             self.lock.asked_at_start = true;
-            self.lock.ask(&ctx, After::Unlock, "Remotes! Commander entsperren");
+            self.lock.ask(&ctx, After::Unlock, t!("Remotes! Commander entsperren", "Unlock Remotes! Commander"));
         }
         self.lock_screen(ui, &ctx);
         true
@@ -290,42 +290,42 @@ impl App {
                 ui.painter().rect_filled(r, 22.0, theme::ACCENT());
                 ui.painter().text(r.center(), Align2::CENTER_CENTER, ">_", FontId::monospace(40.0), theme::SIDEBAR());
                 ui.add_space(22.0);
-                ui.label(RichText::new("Remotes! Commander ist gesperrt").size(24.0).strong());
+                ui.label(RichText::new(t!("Remotes! Commander ist gesperrt", "Remotes! Commander is locked")).size(24.0).strong());
                 ui.add_space(6.0);
                 ui.label(
                     RichText::new(if by_password {
-                        "Über Remotedesktop gibt es kein Windows Hello – hier öffnet das Master-Kennwort."
+                        t!("Über Remotedesktop gibt es kein Windows Hello – hier öffnet das Master-Kennwort.", "There is no Windows Hello over Remote Desktop – here the master password opens it.")
                     } else if remote {
-                        crate::hello::REMOTE
+                        crate::i18n::tr(crate::hello::REMOTE)
                     } else {
-                        "Bestätigen Sie mit Windows Hello – Gesicht, Fingerabdruck oder PIN."
+                        t!("Bestätigen Sie mit Windows Hello – Gesicht, Fingerabdruck oder PIN.", "Confirm with Windows Hello – face, fingerprint or PIN.")
                     })
                     .color(theme::TEXT_DIM()),
                 );
                 ui.add_space(20.0);
                 if self.lock.bound {
                     ui.label(
-                        RichText::new("Gespeicherte Kennwörter und der Abgleich sind bis dahin verschlossen.")
+                        RichText::new(t!("Gespeicherte Kennwörter und der Abgleich sind bis dahin verschlossen.", "Saved passwords and sync stay locked until then."))
                             .color(theme::TEXT_DIM()),
                     );
                     ui.add_space(8.0);
                 }
                 if waiting {
                     ui.spinner();
-                    ui.label(RichText::new(if by_password { "prüft …" } else { "Warte auf Windows Hello …" }).color(theme::TEXT_DIM()));
+                    ui.label(RichText::new(if by_password { t!("prüft …", "checking …") } else { t!("Warte auf Windows Hello …", "Waiting for Windows Hello …") }).color(theme::TEXT_DIM()));
                 } else if by_password {
-                    let field = ui.add(egui::TextEdit::singleline(&mut self.lock.password).password(true).hint_text("Master-Kennwort").desired_width(260.0));
+                    let field = ui.add(egui::TextEdit::singleline(&mut self.lock.password).password(true).hint_text(t!("Master-Kennwort", "Master password")).desired_width(260.0));
                     if self.lock.password.is_empty() && !field.has_focus() && ui.memory(|m| m.focused().is_none()) {
                         field.request_focus();
                     }
                     ui.add_space(8.0);
-                    go_password = ui.add_enabled(!self.lock.password.is_empty(), accent_btn("Entsperren").min_size(Vec2::new(260.0, 40.0))).clicked()
+                    go_password = ui.add_enabled(!self.lock.password.is_empty(), accent_btn(t!("Entsperren", "Unlock")).min_size(Vec2::new(260.0, 40.0))).clicked()
                         || field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
                 } else if remote {
                     // Nothing to press: neither Windows Hello nor a master password is there.
                 } else {
                     go = ui
-                        .add(accent_btn("Mit Windows Hello entsperren").min_size(Vec2::new(260.0, 40.0)))
+                        .add(accent_btn(t!("Mit Windows Hello entsperren", "Unlock with Windows Hello")).min_size(Vec2::new(260.0, 40.0)))
                         .clicked();
                 }
                 if let Some(m) = &self.lock.message {
@@ -334,7 +334,7 @@ impl App {
                 }
                 ui.add_space(30.0);
                 ui.label(
-                    RichText::new("Laufende Verbindungen bleiben offen, solange gesperrt ist.")
+                    RichText::new(t!("Laufende Verbindungen bleiben offen, solange gesperrt ist.", "Open connections stay open while locked."))
                         .small()
                         .color(theme::TEXT_DIM()),
                 );
@@ -343,7 +343,7 @@ impl App {
         if go_password {
             self.lock.ask_password(ctx);
         } else if !remote && (go || ctx.input(|i| i.key_pressed(egui::Key::Enter)) && !waiting) {
-            self.lock.ask(ctx, After::Unlock, "Remotes! Commander entsperren");
+            self.lock.ask(ctx, After::Unlock, t!("Remotes! Commander entsperren", "Unlock Remotes! Commander"));
         }
     }
 
@@ -394,13 +394,13 @@ impl App {
             if crate::protect::remote_password_exists() {
                 self.lock.export_after = true;
                 self.lock_now();
-                self.lock.message = Some("Backup mit SSH-Schlüsseln: bitte mit dem Master-Kennwort bestätigen.".into());
+                self.lock.message = Some(t!("Backup mit SSH-Schlüsseln: bitte mit dem Master-Kennwort bestätigen.", "Backup with SSH keys: please confirm with the master password.").into());
             } else {
-                self.toast(ctx, "Über Remotedesktop lässt sich das Backup nicht bestätigen: kein Windows Hello, und ein Master-Kennwort ist nicht festgelegt.");
+                self.toast(ctx, t!("Über Remotedesktop lässt sich das Backup nicht bestätigen: kein Windows Hello, und ein Master-Kennwort ist nicht festgelegt.", "The backup cannot be confirmed over Remote Desktop: no Windows Hello, and no master password is set."));
             }
         } else if self.lock.active() && self.lock.security.confirm_export {
-            self.lock.ask(ctx, After::Export, "Backup mit SSH-Schlüsseln erstellen");
-            self.toast(ctx, "Bitte mit Windows Hello bestätigen");
+            self.lock.ask(ctx, After::Export, t!("Backup mit SSH-Schlüsseln erstellen", "Create backup with SSH keys"));
+            self.toast(ctx, t!("Bitte mit Windows Hello bestätigen", "Please confirm with Windows Hello"));
         } else {
             self.exchange_start_export();
         }
@@ -416,25 +416,25 @@ impl App {
             if bound {
                 // Not a choice here: the files open through Windows Hello only.
                 let mut on = true;
-                ui.add_enabled(false, egui::Checkbox::new(&mut on, "Mit Windows Hello geschützt"));
+                ui.add_enabled(false, egui::Checkbox::new(&mut on, t!("Mit Windows Hello geschützt", "Protected with Windows Hello")));
             } else {
-                ui.add_enabled(ready, egui::Checkbox::new(&mut self.lock.security.hello, "Mit Windows Hello schützen"));
+                ui.add_enabled(ready, egui::Checkbox::new(&mut self.lock.security.hello, t!("Mit Windows Hello schützen", "Protect with Windows Hello")));
             }
             match &self.lock.availability {
                 Availability::Checking => {
-                    ui.label(RichText::new("wird geprüft …").small().color(theme::TEXT_DIM()));
+                    ui.label(RichText::new(t!("wird geprüft …", "checking …")).small().color(theme::TEXT_DIM()));
                 }
                 Availability::Ready => {
-                    ui.label(RichText::new("✔ eingerichtet").small().color(theme::ACCENT()));
+                    ui.label(RichText::new(t!("✔ eingerichtet", "✔ set up")).small().color(theme::ACCENT()));
                 }
                 Availability::Missing(why) => {
-                    ui.label(RichText::new(format!("nicht verfügbar: {why}")).small().color(theme::WARN()));
+                    ui.label(RichText::new(tf!("nicht verfügbar: {why}", "not available: {why}")).small().color(theme::WARN()));
                 }
             }
         });
         ui.add_enabled_ui(ready && (bound || self.lock.security.hello), |ui| {
             ui.horizontal(|ui| {
-                ui.label("Automatisch sperren nach");
+                ui.label(t!("Automatisch sperren nach", "Lock automatically after"));
                 let label = |m: u32| if m == 0 { "nie".to_string() } else { format!("{m} Minuten") };
                 egui::ComboBox::from_id_salt("idle_lock")
                     .selected_text(label(self.lock.security.idle_minutes))
@@ -444,18 +444,18 @@ impl App {
                         }
                     });
             });
-            ui.checkbox(&mut self.lock.security.confirm_export, "Vor dem Erstellen eines Backups erneut bestätigen");
+            ui.checkbox(&mut self.lock.security.confirm_export, t!("Vor dem Erstellen eines Backups erneut bestätigen", "Confirm again before creating a backup"));
         });
         ui.label(
             RichText::new(
                 if bound {
-                    "Gilt nur für diesen PC. Hosts, Kennwörter und die Geheimnisse des Abgleichs sind mit einem Schlüssel verschlüsselt, \
+                    t!("Gilt nur für diesen PC. Hosts, Kennwörter und die Geheimnisse des Abgleichs sind mit einem Schlüssel verschlüsselt, \
                      den Windows erst nach Gesicht, Fingerabdruck oder PIN freigibt – beim Start, nach der gewählten Zeit ohne Benutzung \
                      und nach „Sperren“. Wird die PIN in Windows zurückgesetzt, sind die Daten dieses PCs verloren; der Abgleich oder ein \
-                     Backup bringt sie zurück."
+                     Backup bringt sie zurück.", "Applies to this PC only. Hosts, passwords and the sync secrets are encrypted with a key that Windows releases only after face, fingerprint or PIN – at startup, after the chosen idle time and after “Lock”. If the PIN is reset in Windows, this PC's data is lost; sync or a backup brings it back.")
                 } else {
-                    "Gilt nur für diesen PC. Fragt beim Start, nach der gewählten Zeit ohne Benutzung und bei „Sperren“ \
-                     nach Gesicht, Fingerabdruck oder PIN."
+                    t!("Gilt nur für diesen PC. Fragt beim Start, nach der gewählten Zeit ohne Benutzung und bei „Sperren“ \
+                     nach Gesicht, Fingerabdruck oder PIN.", "Applies to this PC only. Asks at startup, after the chosen idle time and on “Lock” for face, fingerprint or PIN.")
                 },
             )
             .small()
@@ -474,25 +474,25 @@ impl App {
     fn remote_password_settings(&mut self, ui: &mut egui::Ui) {
         let exists = crate::protect::remote_password_exists();
         ui.add_space(8.0);
-        ui.label(RichText::new("Master-Kennwort für Remotedesktop").strong());
+        ui.label(RichText::new(t!("Master-Kennwort für Remotedesktop", "Master password for Remote Desktop")).strong());
         ui.label(
             RichText::new(if exists {
-                "Festgelegt. Über Remotedesktop öffnet es dieselben Daten wie Windows Hello am PC. Hier lässt es sich ändern."
+                t!("Festgelegt. Über Remotedesktop öffnet es dieselben Daten wie Windows Hello am PC. Hier lässt es sich ändern.", "Set. Via Remote Desktop it opens the same data as Windows Hello on the PC. It can be changed here.")
             } else {
-                "Über Remotedesktop gibt es kein Windows Hello. Mit einem Master-Kennwort lassen sich dieselben Daten auch dort öffnen. \
-                 Wer es kennt und an die Dateien dieses PCs kommt, öffnet sie ohne Windows Hello – ohne Kennwort bleibt es bei Windows Hello allein."
+                t!("Über Remotedesktop gibt es kein Windows Hello. Mit einem Master-Kennwort lassen sich dieselben Daten auch dort öffnen. \
+                 Wer es kennt und an die Dateien dieses PCs kommt, öffnet sie ohne Windows Hello – ohne Kennwort bleibt es bei Windows Hello allein.", "There is no Windows Hello over Remote Desktop. With a master password the same data can be opened there too. Anyone who knows it and can reach this PC's files opens them without Windows Hello – without a password, Windows Hello alone applies.")
             })
             .small()
             .color(theme::TEXT_DIM()),
         );
         let (a, b) = &mut self.lock.new_password;
         ui.horizontal(|ui| {
-            ui.add(egui::TextEdit::singleline(a).password(true).hint_text(if exists { "neues Master-Kennwort" } else { "Master-Kennwort" }).desired_width(200.0));
-            ui.add(egui::TextEdit::singleline(b).password(true).hint_text("noch einmal").desired_width(200.0));
+            ui.add(egui::TextEdit::singleline(a).password(true).hint_text(if exists { t!("neues Master-Kennwort", "new master password") } else { t!("Master-Kennwort", "Master password") }).desired_width(200.0));
+            ui.add(egui::TextEdit::singleline(b).password(true).hint_text(t!("noch einmal", "once more")).desired_width(200.0));
             let ok = a.chars().count() >= crate::protect::MASTER_MIN && a == b;
-            if ui.add_enabled(ok, egui::Button::new(if exists { "Ändern" } else { "Festlegen" })).clicked() {
+            if ui.add_enabled(ok, egui::Button::new(if exists { t!("Ändern", "Change") } else { t!("Festlegen", "Set") })).clicked() {
                 self.lock.password_note = Some(match crate::protect::remote_password_set(a) {
-                    Ok(()) => "Das Master-Kennwort für Remotedesktop ist festgelegt.".into(),
+                    Ok(()) => t!("Das Master-Kennwort für Remotedesktop ist festgelegt.", "The master password for Remote Desktop has been set.").into(),
                     Err(e) => e,
                 });
                 a.clear();
@@ -500,9 +500,9 @@ impl App {
             }
         });
         if !a.is_empty() && a.chars().count() < crate::protect::MASTER_MIN {
-            ui.label(RichText::new(format!("Mindestens {} Zeichen.", crate::protect::MASTER_MIN)).small().color(theme::TEXT_DIM()));
+            ui.label(RichText::new(tf!("Mindestens {} Zeichen.", "At least {} characters.", crate::protect::MASTER_MIN)).small().color(theme::TEXT_DIM()));
         } else if !b.is_empty() && a != b {
-            ui.label(RichText::new("Die beiden Eingaben sind verschieden.").small().color(theme::TEXT_DIM()));
+            ui.label(RichText::new(t!("Die beiden Eingaben sind verschieden.", "The two entries differ.")).small().color(theme::TEXT_DIM()));
         }
         if let Some(note) = &self.lock.password_note {
             ui.label(RichText::new(note).small().color(theme::ACCENT()));
@@ -513,9 +513,9 @@ impl App {
 /// For `--hello-check`: what Windows Hello says on this PC.
 pub fn describe_availability() -> String {
     match availability() {
-        Availability::Ready => "Windows Hello: eingerichtet".into(),
-        Availability::Missing(why) => format!("Windows Hello: nicht verfügbar – {why}"),
-        Availability::Checking => "Windows Hello: unbekannt".into(),
+        Availability::Ready => t!("Windows Hello: eingerichtet", "Windows Hello: set up").into(),
+        Availability::Missing(why) => tf!("Windows Hello: nicht verfügbar – {why}", "Windows Hello: not available – {why}"),
+        Availability::Checking => t!("Windows Hello: unbekannt", "Windows Hello: unknown").into(),
     }
 }
 
@@ -526,26 +526,26 @@ fn availability() -> Availability {
     if crate::protect::hello_mode() {
         return match crate::hello::supported() {
             Ok(true) => Availability::Ready,
-            Ok(false) if crate::hello::remote_session() => Availability::Missing("über Remotedesktop gibt es kein Windows Hello".into()),
-            Ok(false) => Availability::Missing("in Windows nicht eingerichtet".into()),
+            Ok(false) if crate::hello::remote_session() => Availability::Missing(t!("über Remotedesktop gibt es kein Windows Hello", "there is no Windows Hello over Remote Desktop").into()),
+            Ok(false) => Availability::Missing(t!("in Windows nicht eingerichtet", "not set up in Windows").into()),
             Err(e) => Availability::Missing(e),
         };
     }
     let result = UserConsentVerifier::CheckAvailabilityAsync().and_then(|op| op.join());
     match result {
         Ok(A::Available) => Availability::Ready,
-        Ok(A::DeviceNotPresent) => Availability::Missing("kein Gerät dafür".into()),
-        Ok(A::NotConfiguredForUser) => Availability::Missing("in Windows nicht eingerichtet".into()),
-        Ok(A::DisabledByPolicy) => Availability::Missing("per Richtlinie abgeschaltet".into()),
-        Ok(A::DeviceBusy) => Availability::Missing("gerade belegt".into()),
-        Ok(_) => Availability::Missing("unbekannter Zustand".into()),
+        Ok(A::DeviceNotPresent) => Availability::Missing(t!("kein Gerät dafür", "no device for it").into()),
+        Ok(A::NotConfiguredForUser) => Availability::Missing(t!("in Windows nicht eingerichtet", "not set up in Windows").into()),
+        Ok(A::DisabledByPolicy) => Availability::Missing(t!("per Richtlinie abgeschaltet", "disabled by policy").into()),
+        Ok(A::DeviceBusy) => Availability::Missing(t!("gerade belegt", "currently busy").into()),
+        Ok(_) => Availability::Missing(t!("unbekannter Zustand", "unknown state").into()),
         Err(e) => Availability::Missing(e.message().to_string()),
     }
 }
 
 #[cfg(not(windows))]
 fn availability() -> Availability {
-    Availability::Missing("nur unter Windows".into())
+    Availability::Missing(t!("nur unter Windows", "only on Windows").into())
 }
 
 /// Shows the Windows Hello prompt over our window and waits for the answer.
@@ -561,19 +561,19 @@ fn verify(hwnd: isize, message: &str) -> Result<bool, String> {
     let text = HSTRING::from(message);
     let op: windows_future::IAsyncOperation<R> = if hwnd != 0 {
         let interop = windows::core::factory::<UserConsentVerifier, IUserConsentVerifierInterop>()
-            .map_err(|e| format!("Windows Hello nicht erreichbar: {}", e.message()))?;
+            .map_err(|e| tf!("Windows Hello nicht erreichbar: {}", "Windows Hello not reachable: {}", e.message()))?;
         unsafe { interop.RequestVerificationForWindowAsync(HWND(hwnd as *mut core::ffi::c_void), &text) }
-            .map_err(|e| format!("Windows Hello nicht erreichbar: {}", e.message()))?
+            .map_err(|e| tf!("Windows Hello nicht erreichbar: {}", "Windows Hello not reachable: {}", e.message()))?
     } else {
         UserConsentVerifier::RequestVerificationAsync(&text).map_err(|e| e.message().to_string())?
     };
     match op.join().map_err(|e| e.message().to_string())? {
         R::Verified => Ok(true),
         R::Canceled => Ok(false),
-        R::RetriesExhausted => Err("Zu viele Versuche – bitte kurz warten.".into()),
-        R::DeviceNotPresent | R::NotConfiguredForUser => Err("Windows Hello ist nicht eingerichtet.".into()),
-        R::DisabledByPolicy => Err("Windows Hello ist per Richtlinie abgeschaltet.".into()),
-        R::DeviceBusy => Err("Windows Hello ist gerade belegt.".into()),
+        R::RetriesExhausted => Err(t!("Zu viele Versuche – bitte kurz warten.", "Too many attempts – please wait a moment.").into()),
+        R::DeviceNotPresent | R::NotConfiguredForUser => Err(t!("Windows Hello ist nicht eingerichtet.", "Windows Hello is not set up.").into()),
+        R::DisabledByPolicy => Err(t!("Windows Hello ist per Richtlinie abgeschaltet.", "Windows Hello is turned off by policy.").into()),
+        R::DeviceBusy => Err(t!("Windows Hello ist gerade belegt.", "Windows Hello is busy right now.").into()),
         _ => Ok(false),
     }
 }

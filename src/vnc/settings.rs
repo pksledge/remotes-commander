@@ -125,9 +125,9 @@ impl VncSettings {
 /// - the port must be 1..=65535.
 pub fn parse_endpoint(text: &str, default_port: u16) -> Result<(String, u16), String> {
     let (host, rest) = if let Some(inner) = text.strip_prefix('[') {
-        let close = inner.find(']').ok_or("Adresse: schließende Klammer ] fehlt")?;
+        let close = inner.find(']').ok_or(t!("Adresse: schließende Klammer ] fehlt", "Address: closing bracket ] is missing"))?;
         if close == 0 {
-            return Err("Adresse ist leer".into());
+            return Err(t!("Adresse ist leer", "Address is empty").into());
         }
         (inner[..close].to_string(), &inner[close + 1..])
     } else {
@@ -142,16 +142,16 @@ pub fn parse_endpoint(text: &str, default_port: u16) -> Result<(String, u16), St
         if digits.is_empty() {
             default_port as i64
         } else {
-            let n: i64 = digits.parse().map_err(|_| format!("Ungültiger Port „{digits}“"))?;
+            let n: i64 = digits.parse().map_err(|_| tf!("Ungültiger Port „{digits}“", "Invalid port “{digits}”"))?;
             if !literal && (0..DISPLAY_LIMIT as i64).contains(&n) { BASE_PORT as i64 + n } else { n }
         }
     } else if rest.is_empty() {
         default_port as i64
     } else {
-        return Err("Ungültige Adresse".into());
+        return Err(t!("Ungültige Adresse", "Invalid address").into());
     };
     if !(1..=65535).contains(&port) {
-        return Err(format!("Port {port} liegt nicht zwischen 1 und 65535"));
+        return Err(tf!("Port {port} liegt nicht zwischen 1 und 65535", "Port {port} is not between 1 and 65535"));
     }
     let host = if host.is_empty() { "localhost".to_string() } else { host };
     Ok((host, port as u16))

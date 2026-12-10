@@ -225,7 +225,7 @@ impl Native {
     }
 
     pub fn status(&self) -> Status {
-        self.session.as_ref().map(|s| s.status()).unwrap_or(Status::Closed("Getrennt".into()))
+        self.session.as_ref().map(|s| s.status()).unwrap_or(Status::Closed(t!("Getrennt", "Disconnected").into()))
     }
 
     /// Whether a connection was started (it may have ended since).
@@ -264,7 +264,7 @@ impl Native {
         }
         if let Some(text) = s.take_clipboard() {
             ctx.copy_text(text);
-            self.clip_note = Some(("Text von drüben ist in der Zwischenablage".into(), Instant::now()));
+            self.clip_note = Some((t!("Text von drüben ist in der Zwischenablage", "Text from the remote side is on the clipboard").into(), Instant::now()));
         }
         if self.paste_at.is_some_and(|t| t.elapsed() >= PASTE_DELAY) {
             self.paste_at = None;
@@ -278,7 +278,7 @@ impl Native {
         let (pn, p) = s.pointer();
         if pn != self.pointer_no {
             if self.test_pointer.is_some() {
-                eprintln!("zeiger-test: Stand {pn}: {}", match &p { Pointer::Default => "Standard".into(), Pointer::Hidden => "versteckt".into(), Pointer::Shape { hot_x, hot_y, .. } => format!("Form, Klickpunkt {hot_x},{hot_y}") });
+                eprintln!("zeiger-test: Stand {pn}: {}", match &p { Pointer::Default => t!("Standard", "Default").into(), Pointer::Hidden => "versteckt".into(), Pointer::Shape { hot_x, hot_y, .. } => format!("Form, Klickpunkt {hot_x},{hot_y}") });
             }
             self.pointer_no = pn;
             self.pointer = match p {
@@ -384,9 +384,9 @@ impl Native {
         painter.rect_filled(room, 0.0, crate::theme::TERM_BG());
         let Some(tex) = &self.texture else {
             let text = match self.status() {
-                Status::Connected => "Angemeldet, warte auf das Bild …".to_string(),
+                Status::Connected => t!("Angemeldet, warte auf das Bild …", "Signed in, waiting for the picture …").to_string(),
                 Status::Connecting(step) => step,
-                _ => "Verbindet …".to_string(),
+                _ => t!("Verbindet …", "Connecting …").to_string(),
             };
             painter.text(room.center(), egui::Align2::CENTER_CENTER, text, egui::FontId::proportional(15.0), crate::theme::TERM_DIM());
             return;
@@ -613,23 +613,23 @@ pub fn certificate_changed_ui(ui: &mut egui::Ui, host: &str, known: &str, shown:
     ui.vertical_centered(|ui| {
         ui.add_space(40.0);
         ui.set_max_width(560.0);
-        ui.label(RichText::new("Das Zertifikat dieses Rechners hat sich geändert").size(17.0).strong().color(crate::theme::WARN()));
+        ui.label(RichText::new(t!("Das Zertifikat dieses Rechners hat sich geändert", "This computer's certificate has changed")).size(17.0).strong().color(crate::theme::WARN()));
         ui.add_space(6.0);
         ui.label(
-            RichText::new(format!(
+            RichText::new(tf!(
                 "{host} zeigt ein anderes Zertifikat als das, das sich dieser Computer gemerkt hat. Das kommt nach einer \
                  Neuinstallation oder Erneuerung des Zertifikats vor – oder wenn sich etwas dazwischengeschoben hat. \
-                 Es wurde nichts angemeldet."
+                 Es wurde nichts angemeldet.", "{host} presents a different certificate than the one this computer remembered. This happens after a reinstall or renewal of the certificate – or when something has come in between. Nothing was signed in."
             ))
             .color(crate::theme::TERM_FG()),
         );
         ui.add_space(10.0);
-        ui.label(RichText::new("Gemerkt").small().color(crate::theme::TERM_DIM()));
+        ui.label(RichText::new(t!("Gemerkt", "Remembered")).small().color(crate::theme::TERM_DIM()));
         ui.label(RichText::new(groups(known)).monospace().color(crate::theme::TERM_FG()));
-        ui.label(RichText::new("Jetzt gezeigt").small().color(crate::theme::TERM_DIM()));
+        ui.label(RichText::new(t!("Jetzt gezeigt", "Shown now")).small().color(crate::theme::TERM_DIM()));
         ui.label(RichText::new(groups(shown)).monospace().color(crate::theme::TERM_FG()));
         ui.add_space(12.0);
-        take = ui.add_enabled(!shown.is_empty(), egui::Button::new("Neues Zertifikat annehmen und verbinden")).clicked();
+        take = ui.add_enabled(!shown.is_empty(), egui::Button::new(t!("Neues Zertifikat annehmen und verbinden", "Accept new certificate and connect"))).clicked();
     });
     take
 }

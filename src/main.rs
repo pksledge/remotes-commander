@@ -1,5 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+// First: its macros t! and tf! are used by every module below.
+#[macro_use]
+mod i18n;
 mod app;
 mod check;
 mod crypto;
@@ -266,25 +269,25 @@ fn hello_screen(ui: &mut egui::Ui, f: &mut HelloForm) -> bool {
         ui.vertical_centered(|ui| {
             ui.add_space((ui.available_height() * 0.22).max(30.0));
             ui.set_max_width(480.0);
-            ui.heading("Remotes! Commander ist gesperrt");
+            ui.heading(t!("Remotes! Commander ist gesperrt", "Remotes! Commander is locked"));
             ui.add_space(8.0);
             ui.label(if f.exists {
-                "Bestätigen Sie mit Windows Hello – Gesicht, Fingerabdruck oder PIN. Erst danach werden Hosts, Kennwörter und der \
-                 Abgleich geöffnet."
+                t!("Bestätigen Sie mit Windows Hello – Gesicht, Fingerabdruck oder PIN. Erst danach werden Hosts, Kennwörter und der \
+                 Abgleich geöffnet.", "Confirm with Windows Hello – face, fingerprint or PIN. Only then are hosts, passwords and sync opened.")
             } else {
-                "Ab dieser Fassung gibt Windows den Schlüssel zu Hosts, Kennwörtern und den Geheimnissen des Abgleichs erst nach der \
+                t!("Ab dieser Fassung gibt Windows den Schlüssel zu Hosts, Kennwörtern und den Geheimnissen des Abgleichs erst nach der \
                  Bestätigung mit Windows Hello frei – Gesicht, Fingerabdruck oder PIN. Zum Einrichten fragt Windows jetzt bis zu dreimal \
                  (Schlüssel anlegen, zweimal unterschreiben), danach einmal je Start. Vorhandene Daten bleiben erhalten und werden \
                  umgestellt.\n\nWird die PIN in Windows später zurückgesetzt, lassen sich die Daten dieses PCs nicht mehr öffnen – \
-                 der Abgleich oder ein Backup bringt sie zurück."
+                 der Abgleich oder ein Backup bringt sie zurück.", "From this version on, Windows releases the key to hosts, passwords and the sync secrets only after confirmation with Windows Hello – face, fingerprint or PIN. For setup, Windows now asks up to three times (create key, sign twice), then once per start. Existing data is kept and migrated.\n\nIf the PIN is reset in Windows later, the data on this PC can no longer be opened – the sync or a backup brings it back.")
             });
             ui.add_space(14.0);
             if f.working.is_some() {
                 ui.horizontal(|ui| {
                     ui.spinner();
-                    ui.label("Warte auf Windows Hello …");
+                    ui.label(t!("Warte auf Windows Hello …", "Waiting for Windows Hello …"));
                 });
-            } else if ui.add(egui::Button::new(if f.exists { "Mit Windows Hello entsperren" } else { "Mit Windows Hello einrichten" }).min_size(egui::vec2(260.0, 36.0))).clicked()
+            } else if ui.add(egui::Button::new(if f.exists { t!("Mit Windows Hello entsperren", "Unlock with Windows Hello") } else { t!("Mit Windows Hello einrichten", "Set up with Windows Hello") }).min_size(egui::vec2(260.0, 36.0))).clicked()
                 || ui.input(|i| i.key_pressed(egui::Key::Enter))
             {
                 go = true;
@@ -350,47 +353,47 @@ fn master_screen(ui: &mut egui::Ui, f: &mut MasterForm) -> bool {
         ui.vertical_centered(|ui| {
             ui.add_space((ui.available_height() * 0.22).max(30.0));
             ui.set_max_width(440.0);
-            ui.heading(if f.exists { "Master-Kennwort eingeben" } else { "Master-Kennwort festlegen" });
+            ui.heading(if f.exists { t!("Master-Kennwort eingeben", "Enter master password") } else { t!("Master-Kennwort festlegen", "Set master password") });
             ui.add_space(8.0);
             ui.label(if protect::hello_mode() && f.exists {
-                "Über Remotedesktop gibt es kein Windows Hello – hier öffnet das Master-Kennwort dieselben Daten wie Windows Hello am PC."
+                t!("Über Remotedesktop gibt es kein Windows Hello – hier öffnet das Master-Kennwort dieselben Daten wie Windows Hello am PC.", "There is no Windows Hello over Remote Desktop – here the master password opens the same data as Windows Hello at the PC.")
             } else if protect::hello_mode() {
-                "Über Remotedesktop gibt es kein Windows Hello. Remotes! Commander verschlüsselt Hosts und Kennwörter dieses PCs deshalb \
+                t!("Über Remotedesktop gibt es kein Windows Hello. Remotes! Commander verschlüsselt Hosts und Kennwörter dieses PCs deshalb \
                  mit einem Master-Kennwort, das Sie jetzt festlegen. Am PC selbst bindet sich später Windows Hello an dieselben Daten: \
-                 dort einmal das Master-Kennwort eingeben, danach genügt Windows Hello."
+                 dort einmal das Master-Kennwort eingeben, danach genügt Windows Hello.", "There is no Windows Hello over Remote Desktop. Remotes! Commander therefore encrypts this PC's hosts and passwords with a master password, which you set now. At the PC itself, Windows Hello later binds to the same data: enter the master password there once, after that Windows Hello is enough.")
             } else if f.exists {
-                "Remotes! Commander schützt Hosts und Kennwörter auf diesem Rechner mit Ihrem Master-Kennwort."
+                t!("Remotes! Commander schützt Hosts und Kennwörter auf diesem Rechner mit Ihrem Master-Kennwort.", "Remotes! Commander protects hosts and passwords on this computer with your master password.")
             } else {
-                "Auf diesem Rechner gibt es keinen Kennwortspeicher (etwa in einem Kasm-Container). Remotes! Commander \
+                t!("Auf diesem Rechner gibt es keinen Kennwortspeicher (etwa in einem Kasm-Container). Remotes! Commander \
                  verschlüsselt Hosts und Kennwörter deshalb mit einem Master-Kennwort, das Sie jetzt festlegen. Es lässt sich \
-                 nicht wiederherstellen – ist der Abgleich eingerichtet, kommen die Daten von dort zurück."
+                 nicht wiederherstellen – ist der Abgleich eingerichtet, kommen die Daten von dort zurück.", "This computer has no password store (for example in a Kasm container). Remotes! Commander therefore encrypts hosts and passwords with a master password that you set now. It cannot be recovered – if sync is set up, the data comes back from there.")
             });
             ui.add_space(12.0);
             let busy = f.working.is_some();
-            let a = ui.add_enabled(!busy, egui::TextEdit::singleline(&mut f.first).password(true).hint_text("Master-Kennwort").desired_width(360.0));
+            let a = ui.add_enabled(!busy, egui::TextEdit::singleline(&mut f.first).password(true).hint_text(t!("Master-Kennwort", "Master password")).desired_width(360.0));
             if !busy && f.first.is_empty() && !a.has_focus() && ui.memory(|m| m.focused().is_none()) {
                 a.request_focus();
             }
             let mut enter = a.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
             if !f.exists {
                 ui.add_space(4.0);
-                let b = ui.add_enabled(!busy, egui::TextEdit::singleline(&mut f.second).password(true).hint_text("noch einmal").desired_width(360.0));
+                let b = ui.add_enabled(!busy, egui::TextEdit::singleline(&mut f.second).password(true).hint_text(t!("noch einmal", "once more")).desired_width(360.0));
                 enter = b.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
             }
             let long = f.first.chars().count() >= protect::MASTER_MIN;
             let ok = long && (f.exists || f.first == f.second);
             ui.add_space(10.0);
             if !f.exists && !f.first.is_empty() && !long {
-                ui.label(egui::RichText::new(format!("Mindestens {} Zeichen.", protect::MASTER_MIN)).small().color(theme::TEXT_DIM()));
+                ui.label(egui::RichText::new(tf!("Mindestens {} Zeichen.", "At least {} characters.", protect::MASTER_MIN)).small().color(theme::TEXT_DIM()));
             } else if !f.exists && !f.second.is_empty() && f.first != f.second {
-                ui.label(egui::RichText::new("Die beiden Eingaben sind verschieden.").small().color(theme::TEXT_DIM()));
+                ui.label(egui::RichText::new(t!("Die beiden Eingaben sind verschieden.", "The two entries differ.")).small().color(theme::TEXT_DIM()));
             }
             if busy {
                 ui.horizontal(|ui| {
                     ui.spinner();
-                    ui.label("prüft …");
+                    ui.label(t!("prüft …", "checking …"));
                 });
-            } else if (ui.add_enabled(ok, egui::Button::new(if f.exists { "Entsperren" } else { "Festlegen" })).clicked() || enter) && ok {
+            } else if (ui.add_enabled(ok, egui::Button::new(if f.exists { t!("Entsperren", "Unlock") } else { t!("Festlegen", "Set") })).clicked() || enter) && ok {
                 go = true;
             }
             if let Some(e) = &f.error {
@@ -400,8 +403,8 @@ fn master_screen(ui: &mut egui::Ui, f: &mut MasterForm) -> bool {
             ui.add_space(14.0);
             if let Some(dir) = model::data_dir() {
                 ui.label(
-                    egui::RichText::new(format!(
-                        "Daten: {} – vergessen, dann lässt sich dieser Ordner nur noch umbenennen und neu beginnen.",
+                    egui::RichText::new(tf!(
+                        "Daten: {} – vergessen, dann lässt sich dieser Ordner nur noch umbenennen und neu beginnen.", "Data: {} – if forgotten, this folder can only be renamed and started over.",
                         dir.display()
                     ))
                     .small()
@@ -525,7 +528,7 @@ fn starting_screen(ui: &mut egui::Ui, waited: std::time::Duration) {
     egui::CentralPanel::default().show(ui, |ui| {
         ui.vertical_centered(|ui| {
             ui.add_space((ui.available_height() * 0.35).max(40.0));
-            ui.heading("Remotes! Commander startet …");
+            ui.heading(t!("Remotes! Commander startet …", "Remotes! Commander is starting …"));
             ui.add_space(10.0);
             if waited.as_secs() >= 2 {
                 ui.label(starting_note(waited.as_secs()));
@@ -536,12 +539,12 @@ fn starting_screen(ui: &mut egui::Ui, waited: std::time::Duration) {
 
 fn starting_note(secs: u64) -> String {
     let what = if cfg!(target_os = "macos") {
-        "Wartet auf den Schlüsselbund von macOS. Fragt macOS nach der Erlaubnis: Kennwort eingeben und „Immer erlauben“ wählen – \
-         dann fragt es bei dieser Fassung nicht wieder. Liegt die Abfrage hinter einem anderen Fenster, zeigt sie Mission Control."
+        t!("Wartet auf den Schlüsselbund von macOS. Fragt macOS nach der Erlaubnis: Kennwort eingeben und „Immer erlauben“ wählen – \
+         dann fragt es bei dieser Fassung nicht wieder. Liegt die Abfrage hinter einem anderen Fenster, zeigt sie Mission Control.", "Waiting for the macOS keychain. If macOS asks for permission: enter your password and choose “Always Allow” – then it won't ask again for this version. If the prompt is behind another window, Mission Control shows it.")
     } else {
-        "Wartet auf den Kennwortspeicher des Systems."
+        t!("Wartet auf den Kennwortspeicher des Systems.", "Waiting for the system password store.")
     };
-    format!("{what}\n\nSeit {secs} s.")
+    tf!("{what}\n\nSeit {secs} s.", "{what}\n\nFor {secs} s.")
 }
 
 fn save_png(path: &PathBuf, img: &egui::ColorImage) -> Result<(), String> {
@@ -561,6 +564,7 @@ fn save_png(path: &PathBuf, img: &egui::ColorImage) -> Result<(), String> {
 
 fn main() -> eframe::Result {
     let args: Vec<String> = std::env::args().collect();
+    i18n::init();
     let shot_path = args
         .iter()
         .position(|a| a == "--screenshot")
@@ -615,7 +619,7 @@ fn main() -> eframe::Result {
             }
         }
         let line = match protect::write(&file, text) {
-            Err(e) => format!("FEHLER beim Schreiben: {e}"),
+            Err(e) => tf!("FEHLER beim Schreiben: {e}", "ERROR while writing: {e}"),
             Ok(()) => {
                 let raw = std::fs::read_to_string(&file).unwrap_or_default();
                 let kind = serde_json::from_str::<serde_json::Value>(&raw).ok().and_then(|v| v.get("protection").and_then(|p| p.as_str()).map(String::from)).unwrap_or_default();
@@ -640,8 +644,8 @@ fn main() -> eframe::Result {
         unsafe { std::env::set_var("RC_DATA_DIR", &dir) };
         let (lines, good) = protect::self_check(&startlog::tell);
         let _ = std::fs::remove_dir_all(&dir);
-        let verdict = if good { "ERGEBNIS: bestanden – die Dateien öffnet nur Windows Hello." } else { "ERGEBNIS: NICHT bestanden." };
-        let text = format!("Remotes! Commander {} (Stand {}) – Tresorprüfung\n\n{}\n\n{verdict}", env!("CARGO_PKG_VERSION"), env!("RC_COMMIT"), lines.join("\n"));
+        let verdict = if good { t!("ERGEBNIS: bestanden – die Dateien öffnet nur Windows Hello.", "RESULT: passed – the files open only with Windows Hello.") } else { t!("ERGEBNIS: NICHT bestanden.", "RESULT: NOT passed.") };
+        let text = tf!("Remotes! Commander {} (Stand {}) – Tresorprüfung\n\n{}\n\n{verdict}", "Remotes! Commander {} (build {}) – vault check\n\n{}\n\n{verdict}", env!("CARGO_PKG_VERSION"), env!("RC_COMMIT"), lines.join("\n"));
         if let Some(out) = args.get(i + 1).filter(|a| !a.starts_with("--")) {
             let _ = std::fs::write(out, &text);
         }
@@ -676,7 +680,7 @@ fn main() -> eframe::Result {
         println!("SSH-Schlüssel in .ssh (öffentliche Teile): {keys}");
         if let Some(d) = dir {
             for f in ["sync.json", "sync_base.json", "security.json"] {
-                println!("{f}: {}", if d.join(f).exists() { "vorhanden" } else { "fehlt" });
+                println!("{f}: {}", if d.join(f).exists() { "vorhanden" } else { t!("fehlt", "missing") });
             }
         }
         return Ok(());
@@ -799,7 +803,7 @@ fn main() -> eframe::Result {
         if !std::env::var("RC_RENDERER").is_ok_and(|v| v == "d3d") {
             match run_window(demo, shot_path.clone(), Some(eframe::Renderer::Glow)) {
                 // Failed before the app existed: nothing is lost by trying again.
-                Err(e) if !APP_CREATED.load(Relaxed) => startlog::note(&format!("OpenGL nicht nutzbar ({e}) – weiter mit Direct3D")),
+                Err(e) if !APP_CREATED.load(Relaxed) => startlog::note(&tf!("OpenGL nicht nutzbar ({e}) – weiter mit Direct3D", "OpenGL is not usable ({e}) – continuing with Direct3D")),
                 other => return said(other, shot_path.is_some()),
             }
         }
@@ -822,7 +826,7 @@ static NO_OPENGL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool:
 /// Windows build has no console to say it in.
 fn said(result: eframe::Result, preview: bool) -> eframe::Result {
     if let Err(e) = &result {
-        let text = format!("Remotes! Commander konnte nicht starten:\n{e}");
+        let text = tf!("Remotes! Commander konnte nicht starten:\n{e}", "Remotes! Commander could not start:\n{e}");
         startlog::note(&text);
         if !preview {
             startlog::show(&text);
@@ -871,7 +875,7 @@ fn run_window(demo: bool, shot_path: Option<PathBuf>, renderer: Option<eframe::R
                 let mut app = app::App::new(ctx, demo);
                 if NO_OPENGL.load(std::sync::atomic::Ordering::Relaxed) {
                     let until = ctx.input(|i| i.time) + 20.0;
-                    app.toast = Some(("Dieser PC hat kein OpenGL 2.0 – die App zeichnet mit Direct3D. Eingebettete Fenster (Remotedesktop, RustDesk) können überdeckt sein.".into(), until));
+                    app.toast = Some((t!("Dieser PC hat kein OpenGL 2.0 – die App zeichnet mit Direct3D. Eingebettete Fenster (Remotedesktop, RustDesk) können überdeckt sein.", "This PC has no OpenGL 2.0 – the app renders with Direct3D. Embedded windows (Remote Desktop, RustDesk) may be covered.").into(), until));
                 }
                 // `--local` starts with a local terminal tab open.
                 if std::env::args().any(|a| a == "--local") {

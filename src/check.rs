@@ -63,7 +63,7 @@ pub fn probes(h: &Host) -> Vec<Probe> {
         (h.rdp, Protocol::Rdp, "Remote Desktop"),
         (h.vnc, Protocol::Vnc, "VNC"),
         (h.powershell, Protocol::PowerShell, "PowerShell (WinRM)"),
-        (h.smb, Protocol::Smb, "Dateifreigabe (SMB)"),
+        (h.smb, Protocol::Smb, t!("Dateifreigabe (SMB)", "File share (SMB)")),
     ]
     .into_iter()
     .filter(|(set, _, _)| *set)
@@ -76,10 +76,10 @@ pub fn ways(h: &Host) -> Vec<(&'static str, String)> {
     let mut v = Vec::new();
     let (a, b) = (h.address.trim(), h.address2.trim());
     if !a.is_empty() {
-        v.push((if b.is_empty() { "Adresse" } else { "Erste Adresse" }, a.to_string()));
+        v.push((if b.is_empty() { t!("Adresse", "Address") } else { t!("Erste Adresse", "First address") }, a.to_string()));
     }
     if !b.is_empty() {
-        v.push(("Zweite Adresse", b.to_string()));
+        v.push((t!("Zweite Adresse", "Second address"), b.to_string()));
     }
     v
 }
@@ -105,12 +105,12 @@ pub fn web_target(origin: &str) -> Option<(String, u16)> {
 fn tcp_failure(e: &std::io::Error) -> String {
     use std::io::ErrorKind as K;
     match e.kind() {
-        K::TimedOut | K::WouldBlock => "keine Antwort (Zeitüberschreitung) – Rechner aus, Firewall dazwischen oder falscher Weg".into(),
+        K::TimedOut | K::WouldBlock => t!("keine Antwort (Zeitüberschreitung) – Rechner aus, Firewall dazwischen oder falscher Weg", "no response (timed out) – computer off, firewall in between or wrong route").into(),
         // macOS answers a port that was just closed now and then with a reset instead of
         // a refusal; for a connection attempt both mean: nothing listens there.
-        K::ConnectionRefused | K::ConnectionReset => "abgelehnt – der Rechner antwortet, aber auf dem Port lauscht kein Dienst".into(),
-        K::NetworkUnreachable | K::HostUnreachable => "kein Weg dorthin (Netz nicht erreichbar – VPN/Tailscale an?)".into(),
-        _ => format!("fehlgeschlagen: {e}"),
+        K::ConnectionRefused | K::ConnectionReset => t!("abgelehnt – der Rechner antwortet, aber auf dem Port lauscht kein Dienst", "refused – the computer responds, but no service is listening on the port").into(),
+        K::NetworkUnreachable | K::HostUnreachable => t!("kein Weg dorthin (Netz nicht erreichbar – VPN/Tailscale an?)", "no route there (network unreachable – is VPN/Tailscale on?)").into(),
+        _ => tf!("fehlgeschlagen: {e}", "failed: {e}"),
     }
 }
 
@@ -124,41 +124,41 @@ fn knock(addr: SocketAddr) -> Result<Duration, std::io::Error> {
 pub fn ssh_verdict(code: Option<i32>, stderr: &str, password: bool) -> (Mark, String) {
     let s = stderr.to_lowercase();
     if code == Some(0) {
-        return (Mark::Ok, "Hostschlüssel bekannt, Anmeldung mit Schlüssel klappt".into());
+        return (Mark::Ok, t!("Hostschlüssel bekannt, Anmeldung mit Schlüssel klappt", "Host key known, key login works").into());
     }
     if s.contains("remote host identification has changed") {
         return (
             Mark::Fail,
-            "Der Server meldet sich mit einem anderen Hostschlüssel als bisher. Es wird nicht automatisch weiterverbunden – erst klären (neu aufgesetzt?), dann den alten Eintrag unter „Bekannte Hosts“ löschen.".into(),
+            t!("Der Server meldet sich mit einem anderen Hostschlüssel als bisher. Es wird nicht automatisch weiterverbunden – erst klären (neu aufgesetzt?), dann den alten Eintrag unter „Bekannte Hosts“ löschen.", "The server presents a different host key than before. It will not reconnect automatically – clarify first (set up anew?), then delete the old entry under “Known hosts”.").into(),
         );
     }
     if s.contains("host key verification failed") || s.contains("host key is known for") {
-        return (Mark::Warn, "Hostschlüssel noch nicht bekannt – beim ersten Verbinden wird der Fingerabdruck zur Bestätigung gezeigt".into());
+        return (Mark::Warn, t!("Hostschlüssel noch nicht bekannt – beim ersten Verbinden wird der Fingerabdruck zur Bestätigung gezeigt", "Host key not known yet – the fingerprint is shown for confirmation on first connect").into());
     }
     if s.contains("too many authentication failures") {
-        return (Mark::Fail, "Zu viele Schlüssel angeboten – im Host einen bestimmten Schlüssel wählen".into());
+        return (Mark::Fail, t!("Zu viele Schlüssel angeboten – im Host einen bestimmten Schlüssel wählen", "Too many keys offered – choose a specific key in the host").into());
     }
     if s.contains("permission denied") {
         return if password {
-            (Mark::Warn, "Hostschlüssel bekannt; kein Schlüssel wird angenommen – beim Verbinden gilt das Kennwort".into())
+            (Mark::Warn, t!("Hostschlüssel bekannt; kein Schlüssel wird angenommen – beim Verbinden gilt das Kennwort", "Host key known; no key is accepted – the password applies when connecting").into())
         } else {
-            (Mark::Fail, "Hostschlüssel bekannt, aber die Anmeldung wird abgelehnt: kein angebotener Schlüssel wird angenommen und kein Kennwort ist gespeichert".into())
+            (Mark::Fail, t!("Hostschlüssel bekannt, aber die Anmeldung wird abgelehnt: kein angebotener Schlüssel wird angenommen und kein Kennwort ist gespeichert", "Host key known, but login is rejected: no offered key is accepted and no password is saved").into())
         };
     }
     if s.contains("could not resolve hostname") {
-        return (Mark::Fail, "ssh kann den Namen nicht auflösen".into());
+        return (Mark::Fail, t!("ssh kann den Namen nicht auflösen", "ssh cannot resolve the name").into());
     }
     if s.contains("timed out") || code.is_none() {
-        return (Mark::Fail, "keine Antwort vom SSH-Dienst (Zeitüberschreitung)".into());
+        return (Mark::Fail, t!("keine Antwort vom SSH-Dienst (Zeitüberschreitung)", "no response from the SSH service (timed out)").into());
     }
     if s.contains("connection refused") {
-        return (Mark::Fail, "abgelehnt – auf dem Port lauscht kein SSH-Dienst".into());
+        return (Mark::Fail, t!("abgelehnt – auf dem Port lauscht kein SSH-Dienst", "refused – no SSH service is listening on the port").into());
     }
     if s.contains("connection closed") || s.contains("connection reset") || s.contains("kex_exchange_identification") {
-        return (Mark::Fail, "Der Server beendet die Verbindung, bevor die Anmeldung beginnt (Sperrliste, MaxStartups oder kein SSH auf dem Port)".into());
+        return (Mark::Fail, t!("Der Server beendet die Verbindung, bevor die Anmeldung beginnt (Sperrliste, MaxStartups oder kein SSH auf dem Port)", "The server closes the connection before login begins (block list, MaxStartups or no SSH on the port)").into());
     }
-    let last = stderr.lines().rev().map(str::trim).find(|l| !l.is_empty()).unwrap_or("ohne Meldung");
-    (Mark::Fail, format!("fehlgeschlagen: {last}"))
+    let last = stderr.lines().rev().map(str::trim).find(|l| !l.is_empty()).unwrap_or(t!("ohne Meldung", "no message"));
+    (Mark::Fail, tf!("fehlgeschlagen: {last}", "failed: {last}"))
 }
 
 /// Signs in with ssh in batch mode and leaves at once. Returns exit code (None: gave
@@ -176,7 +176,7 @@ fn ssh_try(h: &Host, address: &str) -> (Option<i32>, String) {
         use std::os::windows::process::CommandExt;
         cmd.creation_flags(0x0800_0000); // no console window
     }
-    let Ok(mut child) = cmd.spawn() else { return (Some(-1), "ssh konnte nicht gestartet werden".into()) };
+    let Ok(mut child) = cmd.spawn() else { return (Some(-1), t!("ssh konnte nicht gestartet werden", "ssh could not be started").into()) };
     let end = Instant::now() + SSH_WAIT;
     let code = loop {
         match child.try_wait() {
@@ -231,11 +231,11 @@ fn run(h: &Host, push: &dyn Fn(Mark, String, String)) {
         if via_jump {
             // Only SSH goes through the jump host; the other kinds go straight and are
             // knocked on below.
-            push(Mark::Info, label.to_string(), format!("{address} – über den Sprung-Host {}: von hier aus nicht direkt prüfbar", h.jump_host.trim()));
+            push(Mark::Info, label.to_string(), tf!("{address} – über den Sprung-Host {}: von hier aus nicht direkt prüfbar", "{address} – via the jump host {}: cannot be checked directly from here", h.jump_host.trim()));
             if let Some(n) = probes.iter().position(|p| p.ssh) {
                 let (code, err) = ssh_try(h, &address);
                 let (m, t) = ssh_verdict(code, &err, password);
-                push(m, format!("{label} · SSH-Anmeldung"), t);
+                push(m, tf!("{label} · SSH-Anmeldung", "{label} · SSH login"), t);
                 // Through a jump host the app always goes to the first address.
                 if way == 0 && m != Mark::Fail {
                     taken[n] = Some((label, address.clone()));
@@ -250,7 +250,7 @@ fn run(h: &Host, push: &dyn Fn(Mark, String, String)) {
         if address.parse::<std::net::IpAddr>().is_err() {
             if let Some((real, p)) = crate::reach::alias(&address) {
                 if real != address {
-                    push(Mark::Info, format!("{label} · SSH-Alias"), format!("{address} steht in .ssh/config für {real}, Port {p}"));
+                    push(Mark::Info, format!("{label} · SSH-Alias"), tf!("{address} steht in .ssh/config für {real}, Port {p}", "{address} is listed in .ssh/config for {real}, port {p}"));
                     name = real;
                     ssh_port = Some(p);
                 }
@@ -260,12 +260,12 @@ fn run(h: &Host, push: &dyn Fn(Mark, String, String)) {
             Ok(mut a) => match a.next() {
                 Some(a) => a.ip(),
                 None => {
-                    push(Mark::Fail, format!("{label} · Name"), format!("{name} lässt sich nicht auflösen (DNS)"));
+                    push(Mark::Fail, format!("{label} · Name"), tf!("{name} lässt sich nicht auflösen (DNS)", "{name} cannot be resolved (DNS)"));
                     continue;
                 }
             },
             Err(_) => {
-                push(Mark::Fail, format!("{label} · Name"), format!("{name} lässt sich nicht auflösen (DNS) – Tippfehler, oder der Name gilt nur in einem anderen Netz"));
+                push(Mark::Fail, format!("{label} · Name"), tf!("{name} lässt sich nicht auflösen (DNS) – Tippfehler, oder der Name gilt nur in einem anderen Netz", "{name} cannot be resolved (DNS) – typo, or the name only works in another network"));
                 continue;
             }
         };
@@ -273,7 +273,7 @@ fn run(h: &Host, push: &dyn Fn(Mark, String, String)) {
             push(Mark::Info, format!("{label} · Name"), format!("{name} → {ip}"));
         }
         if probes.is_empty() {
-            push(Mark::Info, label.to_string(), format!("{ip} – für diesen Host ist keine Verbindung mit eigenem Port eingerichtet"));
+            push(Mark::Info, label.to_string(), tf!("{ip} – für diesen Host ist keine Verbindung mit eigenem Port eingerichtet", "{ip} – no connection with its own port is set up for this host"));
         }
         for (n, p) in probes.iter().enumerate() {
             if p.ssh && via_jump {
@@ -283,14 +283,14 @@ fn run(h: &Host, push: &dyn Fn(Mark, String, String)) {
             let port = if p.ssh && p.port == 22 { ssh_port.unwrap_or(22) } else { p.port };
             match knock(SocketAddr::new(ip, port)) {
                 Ok(d) => {
-                    push(Mark::Ok, format!("{label} · {}", p.name), format!("{ip}:{port} antwortet ({} ms)", d.as_millis()));
+                    push(Mark::Ok, format!("{label} · {}", p.name), tf!("{ip}:{port} antwortet ({} ms)", "{ip}:{port} responds ({} ms)", d.as_millis()));
                     if taken[n].is_none() {
                         taken[n] = Some((label, address.clone()));
                     }
                     if p.ssh {
                         let (code, err) = ssh_try(h, &address);
                         let (m, t) = ssh_verdict(code, &err, password);
-                        push(m, format!("{label} · SSH-Anmeldung"), t);
+                        push(m, tf!("{label} · SSH-Anmeldung", "{label} · SSH login"), t);
                     }
                 }
                 Err(e) => push(Mark::Fail, format!("{label} · {}", p.name), format!("{ip}:{port} {}", tcp_failure(&e))),
@@ -302,9 +302,9 @@ fn run(h: &Host, push: &dyn Fn(Mark, String, String)) {
         let Some((host, port)) = web_target(&w.origin()) else { continue };
         let what = format!("Web · {}", w.display_name());
         match (host.as_str(), port).to_socket_addrs().ok().and_then(|mut a| a.next()) {
-            None => push(Mark::Fail, what, format!("{host} lässt sich nicht auflösen (DNS)")),
+            None => push(Mark::Fail, what, tf!("{host} lässt sich nicht auflösen (DNS)", "{host} cannot be resolved (DNS)")),
             Some(a) => match knock(a) {
-                Ok(d) => push(Mark::Ok, what, format!("{a} antwortet ({} ms)", d.as_millis())),
+                Ok(d) => push(Mark::Ok, what, tf!("{a} antwortet ({} ms)", "{a} responds ({} ms)", d.as_millis())),
                 Err(e) => push(Mark::Fail, what, format!("{a} {}", tcp_failure(&e))),
             },
         }
@@ -324,20 +324,21 @@ fn run(h: &Host, push: &dyn Fn(Mark, String, String)) {
 /// up for the host takes the same way (or none finds one); otherwise one line per
 /// kind – SSH may answer at the first address and Remote Desktop only at the second.
 pub fn way_lines(probes: &[Probe], taken: &[Option<(&str, String)>]) -> Vec<Line> {
-    const NONE: &str = "Keine Adresse antwortet – eine Verbindung käme nicht zustande";
+    let none = t!("Keine Adresse antwortet – eine Verbindung käme nicht zustande", "No address responds – a connection would not be established");
+    let way = way();
     let Some(first) = taken.first() else { return Vec::new() };
     if taken.iter().all(|t| t == first) {
         return vec![match first {
-            Some((label, address)) => Line { mark: Mark::Info, what: WAY.into(), detail: format!("{label}: {address}") },
-            None => Line { mark: Mark::Fail, what: WAY.into(), detail: NONE.into() },
+            Some((label, address)) => Line { mark: Mark::Info, what: way.into(), detail: format!("{label}: {address}") },
+            None => Line { mark: Mark::Fail, what: way.into(), detail: none.into() },
         }];
     }
     probes
         .iter()
         .zip(taken)
         .map(|(p, t)| match t {
-            Some((label, address)) => Line { mark: Mark::Info, what: format!("{WAY} · {}", p.name), detail: format!("{label}: {address}") },
-            None => Line { mark: Mark::Fail, what: format!("{WAY} · {}", p.name), detail: NONE.into() },
+            Some((label, address)) => Line { mark: Mark::Info, what: format!("{way} · {}", p.name), detail: format!("{label}: {address}") },
+            None => Line { mark: Mark::Fail, what: format!("{way} · {}", p.name), detail: none.into() },
         })
         .collect()
 }
@@ -357,7 +358,7 @@ pub fn teamviewer_line(h: &Host, installed: bool) -> Option<Line> {
     };
     let mut detail = way.describe().to_string();
     if !h.teamviewer_link.trim().is_empty() && crate::model::teamviewer_link(&h.teamviewer_link).is_none() {
-        detail.push_str(". Der hinterlegte Sitzungslink wird nicht geöffnet: nur https-Links von teamviewer.com");
+        detail.push_str(t!(". Der hinterlegte Sitzungslink wird nicht geöffnet: nur https-Links von teamviewer.com", ". The stored session link is not opened: only https links from teamviewer.com"));
     }
     Some(Line { mark, what: "TeamViewer".into(), detail })
 }
@@ -365,12 +366,12 @@ pub fn teamviewer_line(h: &Host, installed: bool) -> Option<Line> {
 fn demo_lines(h: &Host) -> Vec<Line> {
     let l = |mark, what: &str, detail: &str| Line { mark, what: what.into(), detail: detail.into() };
     let mut v = vec![
-        l(Mark::Info, "Erste Adresse · SSH-Alias", &format!("{} steht in .ssh/config für 198.51.100.36, Port 22", h.address.trim())),
-        l(Mark::Ok, "Erste Adresse · SSH", "198.51.100.36:22 antwortet (3 ms)"),
-        l(Mark::Ok, "Erste Adresse · SSH-Anmeldung", "Hostschlüssel bekannt, Anmeldung mit Schlüssel klappt"),
-        l(Mark::Fail, "Zweite Adresse · SSH", "100.64.0.12:22 keine Antwort (Zeitüberschreitung) – Rechner aus, Firewall dazwischen oder falscher Weg"),
+        l(Mark::Info, t!("Erste Adresse · SSH-Alias", "First address · SSH alias"), &tf!("{} steht in .ssh/config für 192.0.2.12, Port 22", "{} is listed in .ssh/config for 192.0.2.12, port 22", h.address.trim())),
+        l(Mark::Ok, t!("Erste Adresse · SSH", "First address · SSH"), t!("192.0.2.12:22 antwortet (3 ms)", "192.0.2.12:22 responds (3 ms)")),
+        l(Mark::Ok, t!("Erste Adresse · SSH-Anmeldung", "First address · SSH login"), t!("Hostschlüssel bekannt, Anmeldung mit Schlüssel klappt", "Host key known, key login works")),
+        l(Mark::Fail, t!("Zweite Adresse · SSH", "Second address · SSH"), t!("100.64.0.12:22 keine Antwort (Zeitüberschreitung) – Rechner aus, Firewall dazwischen oder falscher Weg", "100.64.0.12:22 no response (timeout) – computer off, firewall in between or wrong route")),
     ];
-    v.push(l(Mark::Info, "Weg der App", &format!("Erste Adresse: {}", h.address.trim())));
+    v.push(l(Mark::Info, t!("Weg der App", "Route taken by the app"), &tf!("Erste Adresse: {}", "First address: {}", h.address.trim())));
     v
 }
 
@@ -456,16 +457,16 @@ impl Counts {
     pub fn text(&self) -> String {
         let mut parts = Vec::new();
         if self.ok > 0 {
-            parts.push(format!("{} in Ordnung", self.ok));
+            parts.push(tf!("{} in Ordnung", "{} OK", self.ok));
         }
         if self.warn > 0 {
-            parts.push(format!("{} mit Hinweis", self.warn));
+            parts.push(tf!("{} mit Hinweis", "{} with warning", self.warn));
         }
         if self.fail > 0 {
-            parts.push(format!("{} nicht in Ordnung", self.fail));
+            parts.push(tf!("{} nicht in Ordnung", "{} not OK", self.fail));
         }
         if self.nothing > 0 {
-            parts.push(format!("{} ohne prüfbaren Port", self.nothing));
+            parts.push(tf!("{} ohne prüfbaren Port", "{} without a checkable port", self.nothing));
         }
         if self.running > 0 {
             parts.push(format!("{} in Arbeit", self.running));
@@ -486,21 +487,26 @@ pub struct Verdict {
 }
 
 /// The way labels a line's "what" can start with (see [`ways`]).
-const WAY_LABELS: [&str; 3] = ["Erste Adresse", "Zweite Adresse", "Adresse"];
+// In the language of the interface: they are matched against the lines check() wrote.
+fn way_labels() -> [&'static str; 3] {
+    [t!("Erste Adresse", "First address"), t!("Zweite Adresse", "Second address"), t!("Adresse", "Address")]
+}
 
 fn way_of(what: &str) -> Option<&'static str> {
-    WAY_LABELS.iter().copied().find(|w| what == *w || what.starts_with(&format!("{w} ·")))
+    way_labels().into_iter().find(|w| what == *w || what.starts_with(&format!("{w} ·")))
 }
 
 /// What the lines about the way a connection takes are called (see [`way_lines`]).
-const WAY: &str = "Weg der App";
+fn way() -> &'static str {
+    t!("Weg der App", "Route taken by the app")
+}
 
 /// The kind of connection a "Weg der App" line speaks of; None: of every kind.
 fn way_line(l: &Line) -> Option<Option<&str>> {
-    if l.what == WAY {
+    if l.what == way() {
         Some(None)
     } else {
-        l.what.strip_prefix(WAY).and_then(|r| r.strip_prefix(" · ")).map(Some)
+        l.what.strip_prefix(way()).and_then(|r| r.strip_prefix(" · ")).map(Some)
     }
 }
 
@@ -517,8 +523,8 @@ pub fn verdict(lines: &[Line]) -> Verdict {
     let elsewhere = |l: &Line| {
         let Some(way) = way_of(&l.what) else { return false };
         let rest = l.what.split_once(" · ").map(|(_, r)| r).unwrap_or("");
-        // "SSH-Anmeldung" belongs to SSH.
-        let kind = rest.strip_suffix("-Anmeldung").unwrap_or(rest);
+        // "SSH-Anmeldung" ("SSH login") belongs to SSH.
+        let kind = rest.strip_suffix("-Anmeldung").or_else(|| rest.strip_suffix(" login")).unwrap_or(rest);
         if dead.contains(&kind) {
             return false;
         }
@@ -533,18 +539,18 @@ pub fn verdict(lines: &[Line]) -> Verdict {
     let serious: Vec<&Line> = fails.iter().copied().filter(|l| !elsewhere(l)).collect();
     if let Some(first) = serious.iter().find(|l| !about_way(l)).or(serious.first()) {
         let more = serious.iter().filter(|l| !about_way(l)).count().saturating_sub(1);
-        let text = if more > 0 { format!("{} (und {more} weitere)", line(first)) } else { line(first) };
+        let text = if more > 0 { tf!("{} (und {more} weitere)", "{} (and {more} more)", line(first)) } else { line(first) };
         return Verdict { mark: Mark::Fail, text };
     }
     if let Some(first) = fails.first() {
-        return Verdict { mark: Mark::Warn, text: format!("{} – nur ein Ausweichweg, die App nimmt den anderen", line(first)) };
+        return Verdict { mark: Mark::Warn, text: tf!("{} – nur ein Ausweichweg, die App nimmt den anderen", "{} – only a fallback route, the app uses the other one", line(first)) };
     }
     if let Some(first) = lines.iter().find(|l| l.mark == Mark::Warn) {
         return Verdict { mark: Mark::Warn, text: line(first) };
     }
     let ok: Vec<&str> = lines.iter().filter(|l| l.mark == Mark::Ok).map(|l| l.what.split_once(" · ").map(|(way, rest)| if way_of(way).is_some() { rest } else { l.what.as_str() }).unwrap_or(l.what.as_str())).collect();
     if ok.is_empty() {
-        return Verdict { mark: Mark::Info, text: "Nichts mit eigenem Port zu prüfen".into() };
+        return Verdict { mark: Mark::Info, text: t!("Nichts mit eigenem Port zu prüfen", "Nothing with its own port to check").into() };
     }
     let mut names: Vec<&str> = Vec::new();
     for n in ok {
@@ -563,34 +569,34 @@ fn demo_batch_lines(index: usize, h: &Host) -> Vec<Line> {
     let address = h.address.trim().to_string();
     let mut v = Vec::new();
     if probes.is_empty() && h.web.is_empty() {
-        v.push(l(Mark::Info, "Adresse".into(), format!("{address} – für diesen Host ist keine Verbindung mit eigenem Port eingerichtet")));
+        v.push(l(Mark::Info, t!("Adresse", "Address").into(), tf!("{address} – für diesen Host ist keine Verbindung mit eigenem Port eingerichtet", "{address} – no connection with its own port is set up for this host")));
         return v;
     }
     let down = index % 5 == 3;
     for p in &probes {
         if down {
-            v.push(l(Mark::Fail, format!("Adresse · {}", p.name), format!("{address}:{} keine Antwort (Zeitüberschreitung) – Rechner aus, Firewall dazwischen oder falscher Weg", p.port)));
+            v.push(l(Mark::Fail, tf!("Adresse · {}", "Address · {}", p.name), tf!("{address}:{} keine Antwort (Zeitüberschreitung) – Rechner aus, Firewall dazwischen oder falscher Weg", "{address}:{} no response (timed out) – computer off, firewall in between or wrong route", p.port)));
             continue;
         }
-        v.push(l(Mark::Ok, format!("Adresse · {}", p.name), format!("{address}:{} antwortet ({} ms)", p.port, 2 + index % 7)));
+        v.push(l(Mark::Ok, tf!("Adresse · {}", "Address · {}", p.name), tf!("{address}:{} antwortet ({} ms)", "{address}:{} responds ({} ms)", p.port, 2 + index % 7)));
         if p.ssh {
             if index % 5 == 1 {
-                v.push(l(Mark::Warn, "Adresse · SSH-Anmeldung".into(), "Hostschlüssel noch nicht bekannt – beim ersten Verbinden wird der Fingerabdruck zur Bestätigung gezeigt".into()));
+                v.push(l(Mark::Warn, t!("Adresse · SSH-Anmeldung", "Address · SSH login").into(), t!("Hostschlüssel noch nicht bekannt – beim ersten Verbinden wird der Fingerabdruck zur Bestätigung gezeigt", "Host key not known yet – the fingerprint is shown for confirmation on first connect").into()));
             } else {
-                v.push(l(Mark::Ok, "Adresse · SSH-Anmeldung".into(), "Hostschlüssel bekannt, Anmeldung mit Schlüssel klappt".into()));
+                v.push(l(Mark::Ok, t!("Adresse · SSH-Anmeldung", "Address · SSH login").into(), t!("Hostschlüssel bekannt, Anmeldung mit Schlüssel klappt", "Host key known, key login works").into()));
             }
         }
     }
     for w in &h.web {
         let mark = if down { Mark::Fail } else { Mark::Ok };
-        let detail = if down { "keine Antwort (Zeitüberschreitung) – Rechner aus, Firewall dazwischen oder falscher Weg".to_string() } else { format!("antwortet ({} ms)", 4 + index % 9) };
+        let detail = if down { t!("keine Antwort (Zeitüberschreitung) – Rechner aus, Firewall dazwischen oder falscher Weg", "no response (timed out) – computer off, firewall in between or wrong route").to_string() } else { tf!("antwortet ({} ms)", "responds ({} ms)", 4 + index % 9) };
         v.push(l(mark, format!("Web · {}", w.display_name()), detail));
     }
     if !probes.is_empty() {
         if down {
-            v.push(l(Mark::Fail, "Weg der App".into(), "Keine Adresse antwortet – eine Verbindung käme nicht zustande".into()));
+            v.push(l(Mark::Fail, t!("Weg der App", "Route taken by the app").into(), t!("Keine Adresse antwortet – eine Verbindung käme nicht zustande", "No address responds – a connection would not be established").into()));
         } else {
-            v.push(l(Mark::Info, "Weg der App".into(), format!("Adresse: {address}")));
+            v.push(l(Mark::Info, t!("Weg der App", "Route taken by the app").into(), tf!("Adresse: {address}", "Address: {address}")));
         }
     }
     v

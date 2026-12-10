@@ -47,7 +47,7 @@ pub fn parse_url(url: &str) -> Result<Address, String> {
     let (tls, rest) = match (u.strip_prefix("https://"), u.strip_prefix("http://")) {
         (Some(r), _) => (true, r),
         (_, Some(r)) => (false, r),
-        _ if u.contains("://") => return Err("Die Server-Adresse beginnt mit https:// oder http://.".into()),
+        _ if u.contains("://") => return Err(t!("Die Server-Adresse beginnt mit https:// oder http://.", "The server address starts with https:// or http://.").into()),
         _ => (false, u),
     };
     let (hostport, prefix) = match rest.find('/') {
@@ -55,17 +55,17 @@ pub fn parse_url(url: &str) -> Result<Address, String> {
         None => (rest, String::new()),
     };
     if hostport.is_empty() {
-        return Err("Die Server-Adresse fehlt.".into());
+        return Err(t!("Die Server-Adresse fehlt.", "The server address is missing.").into());
     }
     let standard = if tls { 443 } else { 8787 };
-    let port_of = |p: &str| p.parse::<u16>().map_err(|_| "Ungültiger Port".to_string());
+    let port_of = |p: &str| p.parse::<u16>().map_err(|_| t!("Ungültiger Port", "Invalid port").to_string());
     let (host, port) = if let Some(inner) = hostport.strip_prefix('[') {
         // IPv6 in brackets, with or without a port.
-        let (h, after) = inner.split_once(']').ok_or("Die Server-Adresse ist unvollständig (] fehlt).")?;
+        let (h, after) = inner.split_once(']').ok_or(t!("Die Server-Adresse ist unvollständig (] fehlt).", "The server address is incomplete (] missing)."))?;
         match after.strip_prefix(':') {
             Some(p) => (h.to_string(), port_of(p)?),
             None if after.is_empty() => (h.to_string(), standard),
-            None => return Err("Ungültiger Port".into()),
+            None => return Err(t!("Ungültiger Port", "Invalid port").into()),
         }
     } else {
         match hostport.rsplit_once(':') {
@@ -74,7 +74,7 @@ pub fn parse_url(url: &str) -> Result<Address, String> {
         }
     };
     if host.is_empty() {
-        return Err("Die Server-Adresse fehlt.".into());
+        return Err(t!("Die Server-Adresse fehlt.", "The server address is missing.").into());
     }
     Ok(Address { tls, host, port, prefix })
 }
@@ -113,7 +113,7 @@ pub fn check_token(token: &str) -> Result<(), String> {
     if token.bytes().all(|b| b.is_ascii_graphic()) {
         Ok(())
     } else {
-        Err(BAD_TOKEN.into())
+        Err(crate::i18n::tr(BAD_TOKEN).into())
     }
 }
 
@@ -136,12 +136,12 @@ pub fn request(method: &str, url: &str, path: &str, token: &str, body: Option<&[
         env!("CARGO_PKG_VERSION"),
         body.len()
     );
-    s.write_all(head.as_bytes()).and_then(|_| s.write_all(body)).map_err(|e| format!("Senden fehlgeschlagen: {e}"))?;
+    s.write_all(head.as_bytes()).and_then(|_| s.write_all(body)).map_err(|e| tf!("Senden fehlgeschlagen: {e}", "Send failed: {e}"))?;
     // Read until the announced length has arrived; don't rely on the server closing.
     let mut raw = Vec::new();
     let mut buf = [0u8; 16 * 1024];
     loop {
-        let n = s.read(&mut buf).map_err(|e| format!("Keine Antwort vom Server: {e}"))?;
+        let n = s.read(&mut buf).map_err(|e| tf!("Keine Antwort vom Server: {e}", "No response from server: {e}"))?;
         if n == 0 {
             break;
         }
@@ -169,9 +169,9 @@ fn connect(a: &Address) -> Result<TcpStream, String> {
     let host = &a.host;
     let addr = (host.as_str(), a.port)
         .to_socket_addrs()
-        .map_err(|_| format!("Server „{host}“ nicht gefunden – im Heimnetz oder über Tailscale verbunden?"))?
+        .map_err(|_| tf!("Server „{host}“ nicht gefunden – im Heimnetz oder über Tailscale verbunden?", "Server “{host}” not found – connected to the home network or via Tailscale?"))?
         .next()
-        .ok_or_else(|| format!("Server „{host}“ nicht gefunden"))?;
+        .ok_or_else(|| tf!("Server „{host}“ nicht gefunden", "Server “{host}” not found"))?;
     // 5 s to connect, the same as the iPhone/iPad app.
     TcpStream::connect_timeout(&addr, CONNECT_TIMEOUT).map_err(|e| unreachable(host, a.port, &addr, &e))
 }
@@ -224,7 +224,7 @@ fn request_tls(
     let status = resp.status().as_u16();
     let mut out = Vec::new();
     // The vault with keys is a few hundred KiB; 64 MiB is the server's own limit and more.
-    resp.body_mut().as_reader().take(64 << 20).read_to_end(&mut out).map_err(|e| format!("Keine Antwort vom Server: {e}"))?;
+    resp.body_mut().as_reader().take(64 << 20).read_to_end(&mut out).map_err(|e| tf!("Keine Antwort vom Server: {e}", "No response from server: {e}"))?;
     Ok(Reply { status, body: out })
 }
 
@@ -241,7 +241,7 @@ fn tls_error(a: &Address, e: ureq::Error) -> String {
                 Ok(_) => certificate_text(host, &e.to_string()),
             }
         }
-        E::Timeout(_) => format!("Keine Antwort vom Server {}: Zeitüberschreitung", a.authority()),
+        E::Timeout(_) => tf!("Keine Antwort vom Server {}: Zeitüberschreitung", "No response from server {}: timeout", a.authority()),
         E::Rustls(r) => certificate_text(host, &r.to_string()),
         E::Tls(t) => certificate_text(host, t),
         other => format!("Server {}: {other}", a.authority()),
@@ -253,30 +253,30 @@ fn tls_error(a: &Address, e: ureq::Error) -> String {
 fn certificate_text(host: &str, why: &str) -> String {
     let w = why.to_ascii_lowercase();
     let what = if w.contains("notvalidforname") || w.contains("not valid for name") {
-        "es ist nicht auf diesen Namen ausgestellt (Adresse mit dem Namen aus dem Zertifikat eintragen, nicht mit der IP)"
+        t!("es ist nicht auf diesen Namen ausgestellt (Adresse mit dem Namen aus dem Zertifikat eintragen, nicht mit der IP)", "it was not issued for this name (enter the address using the name from the certificate, not the IP)")
     } else if w.contains("expired") {
-        "es ist abgelaufen"
+        t!("es ist abgelaufen", "it has expired")
     } else if w.contains("notvalidyet") || w.contains("not valid yet") {
-        "es gilt noch nicht (stimmt die Uhr dieses Rechners?)"
+        t!("es gilt noch nicht (stimmt die Uhr dieses Rechners?)", "it is not valid yet (is this computer's clock correct?)")
     } else if w.contains("unknownissuer") || w.contains("unknown issuer") || w.contains("selfsigned") || w.contains("self signed") || w.contains("self-signed") {
-        "der Aussteller ist nicht allgemein anerkannt (selbst ausgestellt?)"
+        t!("der Aussteller ist nicht allgemein anerkannt (selbst ausgestellt?)", "the issuer is not generally trusted (self-signed?)")
     } else if w.contains("invalidcertificate") || w.contains("invalid peer certificate") || w.contains("certificate") {
-        "es hält der Prüfung nicht stand"
+        t!("es hält der Prüfung nicht stand", "it fails validation")
     } else {
-        return format!("Die verschlüsselte Verbindung zu „{host}“ kam nicht zustande – spricht der Server dort HTTPS? ({why})");
+        return tf!("Die verschlüsselte Verbindung zu „{host}“ kam nicht zustande – spricht der Server dort HTTPS? ({why})", "The encrypted connection to “{host}” could not be established – does the server speak HTTPS there? ({why})");
     };
-    format!("Das Zertifikat von „{host}“ wird nicht anerkannt: {what}. Es wird nichts übertragen. ({why})")
+    tf!("Das Zertifikat von „{host}“ wird nicht anerkannt: {what}. Es wird nichts übertragen. ({why})", "The certificate of “{host}” is not recognized: {what}. Nothing is transferred. ({why})")
 }
 
 fn parse_reply(raw: &[u8]) -> Result<Reply, String> {
-    let split = raw.windows(4).position(|w| w == b"\r\n\r\n").ok_or("Unvollständige Antwort vom Server")?;
+    let split = raw.windows(4).position(|w| w == b"\r\n\r\n").ok_or(t!("Unvollständige Antwort vom Server", "Incomplete response from the server"))?;
     let head = String::from_utf8_lossy(&raw[..split]);
     let mut lines = head.lines();
     let status: u16 = lines
         .next()
         .and_then(|l| l.split_whitespace().nth(1))
         .and_then(|c| c.parse().ok())
-        .ok_or("Unverständliche Antwort vom Server")?;
+        .ok_or(t!("Unverständliche Antwort vom Server", "Unintelligible response from the server"))?;
     let mut chunked = false;
     let mut length: Option<usize> = None;
     for l in lines {
@@ -302,15 +302,15 @@ fn parse_reply(raw: &[u8]) -> Result<Reply, String> {
 fn dechunk(mut b: &[u8]) -> Result<Vec<u8>, String> {
     let mut out = Vec::new();
     loop {
-        let line_end = b.windows(2).position(|w| w == b"\r\n").ok_or("Defekte Antwort")?;
+        let line_end = b.windows(2).position(|w| w == b"\r\n").ok_or(t!("Defekte Antwort", "Corrupt response"))?;
         let size_text = String::from_utf8_lossy(&b[..line_end]);
-        let size = usize::from_str_radix(size_text.split(';').next().unwrap_or("").trim(), 16).map_err(|_| "Defekte Antwort")?;
+        let size = usize::from_str_radix(size_text.split(';').next().unwrap_or("").trim(), 16).map_err(|_| t!("Defekte Antwort", "Corrupt response"))?;
         b = &b[line_end + 2..];
         if size == 0 {
             return Ok(out);
         }
         if b.len() < size {
-            return Err("Defekte Antwort".into());
+            return Err(t!("Defekte Antwort", "Corrupt response").into());
         }
         out.extend_from_slice(&b[..size]);
         b = b.get(size + 2..).unwrap_or(&[]);
@@ -320,10 +320,10 @@ fn dechunk(mut b: &[u8]) -> Result<Vec<u8>, String> {
 /// Turns a server reply into a German error message for the person.
 pub fn explain(r: &Reply) -> String {
     match r.status {
-        401 => "Der Zugangsschlüssel stimmt nicht.".into(),
-        404 => "Diese Adresse gehört zu keinem Sync-Server von Remotes! Commander.".into(),
-        413 => "Die Daten sind zu groß für den Server.".into(),
-        s => r.json()["error"].as_str().map(|e| format!("Server: {e}")).unwrap_or_else(|| format!("Server antwortet mit Fehler {s}")),
+        401 => t!("Der Zugangsschlüssel stimmt nicht.", "The access key is incorrect.").into(),
+        404 => t!("Diese Adresse gehört zu keinem Sync-Server von Remotes! Commander.", "This address does not belong to any Remotes! Commander sync server.").into(),
+        413 => t!("Die Daten sind zu groß für den Server.", "The data is too large for the server.").into(),
+        s => r.json()["error"].as_str().map(|e| format!("Server: {e}")).unwrap_or_else(|| tf!("Server antwortet mit Fehler {s}", "Server responded with error {s}")),
     }
 }
 
@@ -387,19 +387,19 @@ fn unreachable_text(host: &str, port: u16, addr: &std::net::SocketAddr, e: &std:
     };
     let no_route = e.kind() == K::HostUnreachable || e.raw_os_error() == Some(65);
     if mac && local && no_route {
-        return format!(
+        return tf!(
             "Server {host}:{port} nicht erreichbar – macOS lässt die App nicht ins lokale Netzwerk. \
              Freigeben unter Systemeinstellungen › Datenschutz & Sicherheit › Lokales Netzwerk › Remotes! Commander, \
-             danach die App neu starten"
+             danach die App neu starten", "Server {host}:{port} not reachable – macOS is not letting the app access the local network. Allow it under System Settings › Privacy & Security › Local Network › Remotes! Commander, then restart the app"
         );
     }
     let why = match e.kind() {
-        K::TimedOut | K::WouldBlock => "keine Antwort (Zeitüberschreitung)".to_string(),
-        K::ConnectionRefused => "abgelehnt – läuft der Server?".to_string(),
-        K::HostUnreachable | K::NetworkUnreachable => "kein Weg dorthin (Netz nicht erreichbar)".to_string(),
+        K::TimedOut | K::WouldBlock => t!("keine Antwort (Zeitüberschreitung)", "no response (timed out)").to_string(),
+        K::ConnectionRefused => t!("abgelehnt – läuft der Server?", "refused – is the server running?").to_string(),
+        K::HostUnreachable | K::NetworkUnreachable => t!("kein Weg dorthin (Netz nicht erreichbar)", "no route there (network unreachable)").to_string(),
         _ => e.to_string(),
     };
-    format!("Server {host}:{port} nicht erreichbar: {why}")
+    tf!("Server {host}:{port} nicht erreichbar: {why}", "Server {host}:{port} not reachable: {why}")
 }
 
 #[cfg(test)]

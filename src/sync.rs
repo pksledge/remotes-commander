@@ -170,8 +170,8 @@ impl Conflict {
         let what = match self.what.as_str() {
             "host" => "Host",
             "snippet" => "Snippet",
-            "forward" => "Portweiterleitung",
-            "workspace" => "Arbeitsbereich",
+            "forward" => t!("Portweiterleitung", "Port forwarding"),
+            "workspace" => t!("Arbeitsbereich", "Workspace"),
             other => other,
         };
         format!("{what} „{}“: {}", self.title, field_name(&self.field))
@@ -180,9 +180,9 @@ impl Conflict {
     /// "übernommen „Server“, hier stand „Labor“" – or only that it differed.
     pub fn detail(&self) -> String {
         if self.kept.is_empty() && self.dropped.is_empty() {
-            "auf zwei Geräten unterschiedlich geändert; es gilt der Stand vom gemeinsamen Speicherort".into()
+            t!("auf zwei Geräten unterschiedlich geändert; es gilt der Stand vom gemeinsamen Speicherort", "changed differently on two devices; the version from the shared storage location applies").into()
         } else {
-            format!("übernommen {}, hier stand {}", quoted(&self.kept), quoted(&self.dropped))
+            tf!("übernommen {}, hier stand {}", "kept {}, here it was {}", quoted(&self.kept), quoted(&self.dropped))
         }
     }
 }
@@ -196,51 +196,51 @@ pub fn field_name(key: &str) -> &str {
     match key {
         "label" => "Name",
         "name" => "Name",
-        "address" => "Adresse",
-        "address2" => "Zweite Adresse",
+        "address" => t!("Adresse", "Address"),
+        "address2" => t!("Zweite Adresse", "Second address"),
         "port" => "Port",
-        "username" => "Benutzer",
-        "identity_file" => "SSH-Schlüssel",
-        "group" => "Gruppe",
+        "username" => t!("Benutzer", "User"),
+        "identity_file" => t!("SSH-Schlüssel", "SSH key"),
+        "group" => t!("Gruppe", "Group"),
         "tags" => "Tags",
-        "color" => "Farbe",
-        "startup_command" => "Startbefehl",
-        "agent_forwarding" => "Agent-Weiterleitung",
-        "jump_host" => "Sprung-Host",
+        "color" => t!("Farbe", "Color"),
+        "startup_command" => t!("Startbefehl", "Startup command"),
+        "agent_forwarding" => t!("Agent-Weiterleitung", "Agent forwarding"),
+        "jump_host" => t!("Sprung-Host", "Jump host"),
         "ssh" => "SSH",
         "powershell" => "PowerShell",
-        "rdp" => "Remotedesktop",
+        "rdp" => t!("Remotedesktop", "Remote Desktop"),
         "rdp_port" => "RDP-Port",
-        "windows_user" => "Windows-Benutzer",
+        "windows_user" => t!("Windows-Benutzer", "Windows user"),
         "rustdesk" => "RustDesk",
         "rustdesk_id" => "RustDesk-ID",
-        "password" => "Kennwort",
-        "windows_password" => "Windows-Kennwort",
-        "rustdesk_password" => "RustDesk-Kennwort",
+        "password" => t!("Kennwort", "Password"),
+        "windows_password" => t!("Windows-Kennwort", "Windows password"),
+        "rustdesk_password" => t!("RustDesk-Kennwort", "RustDesk password"),
         "teamviewer" => "TeamViewer",
         "teamviewer_id" => "TeamViewer-ID",
-        "teamviewer_password" => "TeamViewer-Kennwort",
-        "teamviewer_link" => "TeamViewer-Sitzungslink",
+        "teamviewer_password" => t!("TeamViewer-Kennwort", "TeamViewer password"),
+        "teamviewer_link" => t!("TeamViewer-Sitzungslink", "TeamViewer session link"),
         "vnc" => "VNC",
         "vnc_port" => "VNC-Port",
-        "vnc_user" => "VNC-Benutzer",
-        "vnc_password" => "VNC-Kennwort",
-        "vnc_view_only" => "VNC nur ansehen",
-        "vnc_scaling" => "VNC-Skalierung",
-        "web" => "Webseiten",
-        "notes" => "Notizen",
-        "favorite" => "Favorit",
-        "kind" => "Art",
-        "mac" => "MAC-Adresse",
-        "smb" => "Dateifreigabe",
-        "smb_share" => "Freigabe",
-        "command" => "Befehl",
+        "vnc_user" => t!("VNC-Benutzer", "VNC user"),
+        "vnc_password" => t!("VNC-Kennwort", "VNC password"),
+        "vnc_view_only" => t!("VNC nur ansehen", "VNC view only"),
+        "vnc_scaling" => t!("VNC-Skalierung", "VNC scaling"),
+        "web" => t!("Webseiten", "Web pages"),
+        "notes" => t!("Notizen", "Notes"),
+        "favorite" => t!("Favorit", "Favorite"),
+        "kind" => t!("Art", "Type"),
+        "mac" => t!("MAC-Adresse", "MAC address"),
+        "smb" => t!("Dateifreigabe", "File share"),
+        "smb_share" => t!("Freigabe", "Share"),
+        "command" => t!("Befehl", "Command"),
         "host_id" => "Host",
-        "bind_port" => "Lokaler Port",
-        "dest_host" => "Zielrechner",
-        "dest_port" => "Zielport",
-        "left" => "linke Seite",
-        "right" => "rechte Seite",
+        "bind_port" => t!("Lokaler Port", "Local port"),
+        "dest_host" => t!("Zielrechner", "Destination computer"),
+        "dest_port" => t!("Zielport", "Destination port"),
+        "left" => t!("linke Seite", "left side"),
+        "right" => t!("rechte Seite", "right side"),
         other => other,
     }
 }
@@ -254,7 +254,7 @@ fn shown(key: &str, v: Option<&serde_json::Value>) -> Option<String> {
     let text = match v {
         None | Some(serde_json::Value::Null) => String::new(),
         Some(serde_json::Value::String(s)) => s.clone(),
-        Some(serde_json::Value::Bool(b)) => if *b { "an".into() } else { "aus".into() },
+        Some(serde_json::Value::Bool(b)) => if *b { "an".into() } else { t!("aus", "off").into() },
         Some(serde_json::Value::Number(n)) => n.to_string(),
         Some(_) => return None,
     };
@@ -762,7 +762,7 @@ fn read_remote(target: &Target) -> Result<(Stamp, Option<String>), String> {
         Target::Folder(path) => {
             let before = stamp(path);
             let text = match before {
-                Some(_) => Some(std::fs::read_to_string(path).map_err(|e| format!("Sync-Datei nicht lesbar: {e}"))?),
+                Some(_) => Some(std::fs::read_to_string(path).map_err(|e| tf!("Sync-Datei nicht lesbar: {e}", "Sync file not readable: {e}"))?),
                 None => None,
             };
             Ok((before, text))
@@ -789,10 +789,10 @@ fn write_remote(target: &Target, before: &Stamp, text: &str, device_id: &str) ->
                 return Ok(Written::Conflict);
             }
             let tmp = path.with_file_name(format!(".{FILE_NAME}.{device_id}.tmp"));
-            std::fs::write(&tmp, text).map_err(|e| format!("Sync-Ordner nicht beschreibbar: {e}"))?;
+            std::fs::write(&tmp, text).map_err(|e| tf!("Sync-Ordner nicht beschreibbar: {e}", "Sync folder not writable: {e}"))?;
             std::fs::rename(&tmp, path).map_err(|e| {
                 let _ = std::fs::remove_file(&tmp);
-                format!("Sync-Datei konnte nicht ersetzt werden: {e}")
+                tf!("Sync-Datei konnte nicht ersetzt werden: {e}", "Sync file could not be replaced: {e}")
             })?;
             Ok(Written::Done(stamp(path)))
         }
@@ -829,7 +829,7 @@ fn register(target: &Target, device: &Device) -> Result<Option<Vec<Device>>, Str
 fn probe_server(url: &str, token: &str) -> Result<bool, String> {
     let r = http::request("GET", url, "/health", token, None, QUICK)?;
     if r.status != 200 || r.json()["name"].as_str() != Some("SSH Commander Sync") {
-        return Err("Unter dieser Adresse läuft kein Sync-Server von Remotes! Commander.".into());
+        return Err(t!("Unter dieser Adresse läuft kein Sync-Server von Remotes! Commander.", "No Remotes! Commander sync server is running at this address.").into());
     }
     let s = http::request("GET", url, "/api/v1/state", token, None, QUICK)?;
     if s.status != 200 {
@@ -846,7 +846,7 @@ fn probe_server(url: &str, token: &str) -> Result<bool, String> {
 fn check_new_access(url: &str, token: &str, password: Option<&str>, synced_before: bool) -> Result<(), String> {
     let r = http::request("GET", url, "/health", token, None, QUICK)?;
     if r.status != 200 || r.json()["name"].as_str() != Some("SSH Commander Sync") {
-        return Err("Unter dieser Adresse läuft kein Sync-Server von Remotes! Commander.".into());
+        return Err(t!("Unter dieser Adresse läuft kein Sync-Server von Remotes! Commander.", "No Remotes! Commander sync server is running at this address.").into());
     }
     let (_, text) = read_remote(&Target::Server { url: url.to_string(), token: token.to_string() })?;
     new_access_fits(text.as_deref(), password, synced_before)
@@ -855,11 +855,11 @@ fn check_new_access(url: &str, token: &str, password: Option<&str>, synced_befor
 fn new_access_fits(stored: Option<&str>, password: Option<&str>, synced_before: bool) -> Result<(), String> {
     match (stored, password) {
         (None, _) if synced_before => {
-            Err("Unter dieser Adresse liegt noch kein gemeinsamer Stand – das ist ein anderer, leerer Server. Nichts geändert.".into())
+            Err(t!("Unter dieser Adresse liegt noch kein gemeinsamer Stand – das ist ein anderer, leerer Server. Nichts geändert.", "There is no shared state at this address yet – this is a different, empty server. Nothing was changed.").into())
         }
         (None, _) => Ok(()),
         (Some(text), Some(pw)) => crypto::decrypt(text, pw).map(|_| ()).map_err(|_| {
-            "Die Daten unter dieser Adresse lassen sich mit dem Sync-Passwort dieses Geräts nicht öffnen – das ist nicht derselbe Speicherort. Nichts geändert."
+            t!("Die Daten unter dieser Adresse lassen sich mit dem Sync-Passwort dieses Geräts nicht öffnen – das ist nicht derselbe Speicherort. Nichts geändert.", "The data at this address cannot be opened with this device's sync password – this is not the same storage location. Nothing changed.")
                 .to_string()
         }),
         // No password at hand (it is asked for again after a restart): the key was accepted.
@@ -1118,7 +1118,7 @@ fn run(mut job: Job) -> JobResult {
                 }
             }
         }
-        Err("Andere Geräte schreiben gerade – es wird gleich noch einmal versucht.".to_string())
+        Err(t!("Andere Geräte schreiben gerade – es wird gleich noch einmal versucht.", "Other devices are writing right now – trying again shortly.").to_string())
     })();
     (result, job.cache)
 }
@@ -1278,8 +1278,8 @@ impl App {
         if http::plain_outside_a_tunnel(&cfg.server) {
             ui.label(
                 RichText::new(
-                    "Unverschlüsselter Weg (http) außerhalb von Tailscale: Der Zugangsschlüssel ist unterwegs lesbar. \
-                     Besser die https-Adresse des Servers eintragen.",
+                    t!("Unverschlüsselter Weg (http) außerhalb von Tailscale: Der Zugangsschlüssel ist unterwegs lesbar. \
+                     Besser die https-Adresse des Servers eintragen.", "Unencrypted route (http) outside Tailscale: the access key is readable in transit. Better to enter the server's https address."),
                 )
                 .small()
                 .color(theme::WARN()),
@@ -1308,9 +1308,9 @@ impl App {
                     self.toast(
                         ctx,
                         if kept {
-                            "Zugang zum Sync-Server geändert"
+                            t!("Zugang zum Sync-Server geändert", "Sync server access changed")
                         } else {
-                            "Zugang geändert – der Schlüssel ließ sich nicht im System speichern und wird nach einem Neustart erneut gebraucht"
+                            t!("Zugang geändert – der Schlüssel ließ sich nicht im System speichern und wird nach einem Neustart erneut gebraucht", "Access changed – the key could not be stored in the system and will be needed again after a restart")
                         },
                     );
                 }
@@ -1323,8 +1323,8 @@ impl App {
         }
         if !rt(|r| r.access_open) {
             if ui
-                .small_button("Adresse oder Zugangsschlüssel ändern …")
-                .on_hover_text("Für den Umzug auf https oder einen erneuerten Schlüssel. Das Gerät bleibt registriert, es wird nichts neu angelegt.")
+                .small_button(t!("Adresse oder Zugangsschlüssel ändern …", "Change address or access key …"))
+                .on_hover_text(t!("Für den Umzug auf https oder einen erneuerten Schlüssel. Das Gerät bleibt registriert, es wird nichts neu angelegt.", "For moving to https or a renewed key. The device stays registered; nothing is created anew."))
                 .clicked()
             {
                 rt(|r| {
@@ -1339,20 +1339,20 @@ impl App {
         let (mut go, mut cancel) = (false, false);
         rt(|r| {
             ui.horizontal(|ui| {
-                ui.label("Server-Adresse");
+                ui.label(t!("Server-Adresse", "Server address"));
                 ui.add(egui::TextEdit::singleline(&mut r.form_server).hint_text("https://…").desired_width(300.0));
             });
             ui.horizontal(|ui| {
-                ui.label("Zugangsschlüssel");
+                ui.label(t!("Zugangsschlüssel", "Access key"));
                 ui.add(egui::TextEdit::singleline(&mut r.form_token).password(true).desired_width(300.0));
             });
             if http::plain_outside_a_tunnel(&r.form_server) && !r.form_server.trim().is_empty() {
-                ui.label(RichText::new("http ohne Tailscale: unverschlüsselt.").small().color(theme::WARN()));
+                ui.label(RichText::new(t!("http ohne Tailscale: unverschlüsselt.", "http without Tailscale: unencrypted.")).small().color(theme::WARN()));
             }
             ui.horizontal(|ui| {
                 let ready = !checking && !running && !r.form_server.trim().is_empty() && !r.form_token.trim().is_empty();
-                go = ui.add_enabled(ready, accent_btn("Prüfen und übernehmen")).clicked();
-                cancel = ui.add_enabled(!checking, egui::Button::new("Abbrechen")).clicked();
+                go = ui.add_enabled(ready, accent_btn(t!("Prüfen und übernehmen", "Check and apply"))).clicked();
+                cancel = ui.add_enabled(!checking, egui::Button::new(t!("Abbrechen", "Cancel"))).clicked();
                 if checking {
                     ui.spinner();
                 }
@@ -1368,7 +1368,7 @@ impl App {
             });
         }
         if go && self.demo {
-            self.toast(ctx, "In der Vorschau nicht verfügbar");
+            self.toast(ctx, t!("In der Vorschau nicht verfügbar", "Not available in demo mode"));
         } else if go {
             let (url, token, password, synced) =
                 rt(|r| (r.form_server.trim().to_string(), r.form_token.trim().to_string(), r.password.clone(), r.base.is_some()));
@@ -1395,7 +1395,7 @@ impl App {
         let fetched = PRELOADED.lock().unwrap().take();
         let (password, token) = fetched.unwrap_or_else(|| read_secrets(&config));
         // The preview shows no real computer name.
-        let name = if self.demo { None } else { hostname::get().ok().map(|h| h.to_string_lossy().into_owned()) }.unwrap_or_else(|| "Mein PC".into());
+        let name = if self.demo { None } else { hostname::get().ok().map(|h| h.to_string_lossy().into_owned()) }.unwrap_or_else(|| t!("Mein PC", "My PC").into());
         rt(|r| {
             r.loaded = true;
             r.password_saved = password.is_some();
@@ -1488,9 +1488,11 @@ impl App {
                         r.password = None;
                     });
                 }
-                let unreachable = e.contains("nicht erreichbar") || e.contains("nicht gefunden") || e.contains("Keine Antwort");
+                // The texts come from http.rs, in the language of the interface.
+                let unreachable = e.contains("nicht erreichbar") || e.contains("nicht gefunden") || e.contains("Keine Antwort")
+                    || e.contains("not reachable") || e.contains("not found") || e.contains("No response") || e.contains("unreachable");
                 let text = if !joining && unreachable {
-                    format!("Offline – {e}. Änderungen bleiben auf diesem Gerät und werden nachgereicht.")
+                    tf!("Offline – {e}. Änderungen bleiben auf diesem Gerät und werden nachgereicht.", "Offline – {e}. Changes stay on this device and will be synced later.")
                 } else {
                     e
                 };
@@ -1530,8 +1532,8 @@ impl App {
                 if !conflicts.is_empty() {
                     let n = conflicts.len();
                     note_conflicts(conflicts, !self.demo);
-                    let what = if n == 1 { "1 Feld wurde".to_string() } else { format!("{n} Felder wurden") };
-                    self.toast(ctx, format!("Abgleich: {what} auf zwei Geräten unterschiedlich geändert – Einzelheiten unter Einstellungen › Gemeinsamer Speicherort"));
+                    let what = if n == 1 { t!("1 Feld wurde", "1 field was").to_string() } else { tf!("{n} Felder wurden", "{n} fields were") };
+                    self.toast(ctx, tf!("Abgleich: {what} auf zwei Geräten unterschiedlich geändert – Einzelheiten unter Einstellungen › Gemeinsamer Speicherort", "Sync: {what} changed differently on two devices – details under Settings › Shared storage location"));
                 }
                 // First what the marks say goes, then what is shared comes in.
                 let removed = self.follow_key_marks();
@@ -1539,9 +1541,9 @@ impl App {
                 self.note_shared(&done.keys);
                 let _ = self.import_ssh_files(done.cfg.as_deref(), done.known.as_deref());
                 if !removed.is_empty() {
-                    self.toast(ctx, format!("Aus dem Ordner .ssh entfernt (veraltet oder nicht mehr geteilt): {}", removed.join(", ")));
+                    self.toast(ctx, tf!("Aus dem Ordner .ssh entfernt (veraltet oder nicht mehr geteilt): {}", "Removed from the .ssh folder (obsolete or no longer shared): {}", removed.join(", ")));
                 } else if keys > 0 {
-                    self.toast(ctx, format!("{keys} SSH-Schlüssel vom gemeinsamen Speicherort übernommen"));
+                    self.toast(ctx, tf!("{keys} SSH-Schlüssel vom gemeinsamen Speicherort übernommen", "{keys} SSH keys imported from the shared storage location"));
                 }
                 if !self.demo {
                     save_json("sync_base.json", &done.merged);
@@ -1559,7 +1561,7 @@ impl App {
                         info.devices.sort_by(|a, b| b.last_seen.cmp(&a.last_seen));
                     }
                     r.info = Some(info);
-                    let text = if done.wrote { "Änderungen geteilt" } else { "Auf dem neuesten Stand" };
+                    let text = if done.wrote { t!("Änderungen geteilt", "Changes shared") } else { t!("Auf dem neuesten Stand", "Up to date") };
                     r.status = Some((text.into(), false, model::now()));
                     if first {
                         r.config.enabled = true;
@@ -1573,7 +1575,7 @@ impl App {
                         saved &= token.is_some_and(|tk| crate::secrets::set(KEYRING_SERVICE, KEYRING_TOKEN, &tk));
                     }
                     rt(|r| r.password_saved = saved);
-                    self.toast(ctx, "Mit dem gemeinsamen Speicherort verbunden");
+                    self.toast(ctx, t!("Mit dem gemeinsamen Speicherort verbunden", "Connected to the shared storage location"));
                 }
             }
         }
@@ -1663,13 +1665,13 @@ impl App {
             rt(|r| (r.config.enabled, r.password.is_some(), r.job.is_some(), r.joining));
         ui.label(
             RichText::new(
-                "Alle registrierten Geräte teilen Hosts, Gruppen, Snippets, Portweiterleitungen, Verlauf, \
+                t!("Alle registrierten Geräte teilen Hosts, Gruppen, Snippets, Portweiterleitungen, Verlauf, \
                  SSH-Schlüssel, SSH-Konfiguration und bekannte Server – Änderungen erscheinen nach wenigen \
                  Sekunden überall. Entweder über den Sync-Server auf dem Docker-Host (Port 8797, \
                  im Heimnetz oder über dessen Tailscale) oder über einen Ordner, den Syncthing auf allen \
                  Geräten gleich hält. Verschlüsselt wird auf dem Gerät, der Speicher \
                  sieht nur eine verschlüsselte Datei. Ohne Verbindung arbeiten Sie mit der Kopie auf diesem \
-                 Gerät weiter; Änderungen werden nachgereicht.",
+                 Gerät weiter; Änderungen werden nachgereicht.", "All registered devices share hosts, groups, snippets, port forwardings, history, SSH keys, SSH config and known servers – changes appear everywhere within a few seconds. Either via the sync server on the Docker host (port 8797, on the home network or via its Tailscale) or via a folder that Syncthing keeps identical on all devices. Encryption happens on the device; the storage only sees an encrypted file. Without a connection you keep working with the copy on this device; changes are delivered later."),
             )
             .color(theme::TEXT_DIM()),
         );
@@ -1678,14 +1680,14 @@ impl App {
 
         if enabled && !has_pw {
             // Registered, but the password couldn't be read back from the system.
-            ui.label(RichText::new("Bitte das Sync-Passwort eingeben, um weiter zu synchronisieren.").color(theme::WARN()));
+            ui.label(RichText::new(t!("Bitte das Sync-Passwort eingeben, um weiter zu synchronisieren.", "Please enter the sync password to keep syncing.")).color(theme::WARN()));
             let mut go = false;
             ui.horizontal(|ui| {
                 rt(|r| {
                     let resp = ui.add(egui::TextEdit::singleline(&mut r.unlock_pw).password(true).desired_width(220.0));
                     go = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
                 });
-                go |= accent_button(ui, "Entsperren").clicked();
+                go |= accent_button(ui, t!("Entsperren", "Unlock")).clicked();
             });
             if go {
                 rt(|r| {
@@ -1701,9 +1703,9 @@ impl App {
                 rt(|r| (r.config.clone(), r.status.clone(), r.info.clone(), r.password_saved));
             ui.horizontal(|ui| {
                 let (text, err) = match (&status, running) {
-                    (_, true) => ("Synchronisiere …".to_string(), false),
+                    (_, true) => (t!("Synchronisiere …", "Syncing …").to_string(), false),
                     (Some((s, e, when)), _) => (format!("{s} · {}", model::ago(*when)), *e),
-                    (None, _) => ("Wartet …".to_string(), false),
+                    (None, _) => (t!("Wartet …", "Waiting …").to_string(), false),
                 };
                 let col = if err { theme::WARN() } else { theme::ACCENT() };
                 ui.label(RichText::new(format!("● {text}")).color(col));
@@ -1714,26 +1716,26 @@ impl App {
             }
             if !saved {
                 ui.label(
-                    RichText::new("Das Passwort konnte nicht im System gespeichert werden; nach einem Neustart wird es erneut abgefragt.")
+                    RichText::new(t!("Das Passwort konnte nicht im System gespeichert werden; nach einem Neustart wird es erneut abgefragt.", "The password could not be saved in the system; it will be asked for again after a restart."))
                         .small()
                         .color(theme::WARN()),
                 );
             }
             ui.add_space(6.0);
             if let Some(info) = info {
-                ui.label(RichText::new(format!("Registrierte Geräte ({}) · Stand {}", info.devices.len(), info.revision)).strong());
+                ui.label(RichText::new(tf!("Registrierte Geräte ({}) · Stand {}", "Registered devices ({}) · Revision {}", info.devices.len(), info.revision)).strong());
                 let mut remove: Option<String> = None;
                 for d in &info.devices {
                     ui.horizontal(|ui| {
                         ui.label(RichText::new(&d.name).color(theme::TEXT()));
                         ui.label(RichText::new(platform_name(&d.platform)).small().color(theme::TEXT_DIM()));
-                        ui.label(RichText::new(format!("zuletzt {}", model::ago(d.last_seen))).small().color(theme::TEXT_DIM()));
+                        ui.label(RichText::new(tf!("zuletzt {}", "last seen {}", model::ago(d.last_seen))).small().color(theme::TEXT_DIM()));
                         if d.id == cfg.device_id {
-                            ui.label(RichText::new("dieses Gerät").small().color(theme::ACCENT()));
+                            ui.label(RichText::new(t!("dieses Gerät", "this device")).small().color(theme::ACCENT()));
                         } else if cfg.uses_server()
                             && ui
-                                .small_button("Entfernen")
-                                .on_hover_text("Aus der Liste des Servers austragen. Ein noch benutztes Gerät meldet sich beim nächsten Abgleich von selbst wieder an.")
+                                .small_button(t!("Entfernen", "Remove"))
+                                .on_hover_text(t!("Aus der Liste des Servers austragen. Ein noch benutztes Gerät meldet sich beim nächsten Abgleich von selbst wieder an.", "Remove from the server's list. A device that is still in use registers itself again at the next sync."))
                                 .clicked()
                         {
                             remove = Some(d.id.clone());
@@ -1754,19 +1756,19 @@ impl App {
                             });
                         }
                         Ok(r) => self.toast(&ctx, http::explain(&r)),
-                        Err(e) => self.toast(&ctx, format!("Gerät nicht entfernt: {e}")),
+                        Err(e) => self.toast(&ctx, tf!("Gerät nicht entfernt: {e}", "Device not removed: {e}")),
                     }
                 }
             }
             let conflicts = rt(|r| r.conflicts.clone());
             if !conflicts.is_empty() {
                 ui.add_space(8.0);
-                ui.label(RichText::new(format!("Unterschiedlich geändert ({})", conflicts.len())).strong());
+                ui.label(RichText::new(tf!("Unterschiedlich geändert ({})", "Changed differently ({})", conflicts.len())).strong());
                 ui.label(
                     RichText::new(
-                        "Diese Felder wurden auf zwei Geräten verschieden geändert, bevor sie sich abgleichen konnten. \
+                        t!("Diese Felder wurden auf zwei Geräten verschieden geändert, bevor sie sich abgleichen konnten. \
                          Es gilt der Stand vom gemeinsamen Speicherort; was hier stand, steht daneben – außer bei \
-                         Kennwörtern, Notizen und Befehlen, die nur genannt werden.",
+                         Kennwörtern, Notizen und Befehlen, die nur genannt werden.", "These fields were changed differently on two devices before they could sync. The state from the shared storage location applies; what was here is listed next to it – except for passwords, notes and commands, which are only named."),
                     )
                     .small()
                     .color(theme::TEXT_DIM()),
@@ -1777,7 +1779,7 @@ impl App {
                         ui.label(RichText::new(format!("{} · {}", c.detail(), model::ago(c.time))).small().color(theme::TEXT_DIM()));
                     });
                 }
-                if ui.small_button("Liste leeren").on_hover_text("Nur die Liste; an den Hosts ändert sich nichts.").clicked() {
+                if ui.small_button(t!("Liste leeren", "Clear list")).on_hover_text(t!("Nur die Liste; an den Hosts ändert sich nichts.", "Only the list; nothing changes on the hosts.")).clicked() {
                     rt(|r| r.conflicts.clear());
                     remove_local("sync_conflicts.json");
                 }
@@ -1785,11 +1787,11 @@ impl App {
             ui.add_space(8.0);
             let mut disconnect = false;
             ui.horizontal(|ui| {
-                if ui.add_enabled(!running, egui::Button::new("Jetzt synchronisieren")).clicked() {
+                if ui.add_enabled(!running, egui::Button::new(t!("Jetzt synchronisieren", "Sync now"))).clicked() {
                     rt(|r| r.want_now = true);
                 }
                 let mut keys = cfg.include_keys;
-                if ui.checkbox(&mut keys, "SSH-Schlüssel mit teilen").changed() {
+                if ui.checkbox(&mut keys, t!("SSH-Schlüssel mit teilen", "Also share SSH keys")).changed() {
                     rt(|r| {
                         r.config.include_keys = keys;
                         r.want_now = true;
@@ -1798,8 +1800,8 @@ impl App {
                     save_json("sync.json", &c);
                 }
                 disconnect = ui
-                    .button(RichText::new("Trennen").color(theme::DANGER()))
-                    .on_hover_text("Dieses Gerät synchronisiert nicht mehr; die Daten hier und im Ordner bleiben erhalten.")
+                    .button(RichText::new(t!("Trennen", "Disconnect")).color(theme::DANGER()))
+                    .on_hover_text(t!("Dieses Gerät synchronisiert nicht mehr; die Daten hier und im Ordner bleiben erhalten.", "This device no longer syncs; the data here and in the folder is kept."))
                     .clicked();
             });
             if disconnect {
@@ -1819,7 +1821,7 @@ impl App {
                 });
                 let c = rt(|r| r.config.clone());
                 save_json("sync.json", &c);
-                self.toast(&ctx, "Vom gemeinsamen Speicherort getrennt");
+                self.toast(&ctx, t!("Vom gemeinsamen Speicherort getrennt", "Disconnected from the shared storage location"));
             }
             return;
         }
@@ -1848,13 +1850,13 @@ impl App {
         });
         rt(|r| {
             ui.horizontal(|ui| {
-                ui.radio_value(&mut r.form_server_mode, true, "Sync-Server (Docker-Host, Port 8797)");
-                ui.radio_value(&mut r.form_server_mode, false, "Gemeinsamer Ordner (Syncthing)");
+                ui.radio_value(&mut r.form_server_mode, true, t!("Sync-Server (Docker-Host, Port 8797)", "Sync server (Docker host, port 8797)"));
+                ui.radio_value(&mut r.form_server_mode, false, t!("Gemeinsamer Ordner (Syncthing)", "Shared folder (Syncthing)"));
             });
             ui.add_space(4.0);
             if r.form_server_mode {
                 ui.horizontal(|ui| {
-                    ui.label("Server-Adresse");
+                    ui.label(t!("Server-Adresse", "Server address"));
                     if ui
                         .add(egui::TextEdit::singleline(&mut r.form_server).hint_text(DEFAULT_SERVER).desired_width(300.0))
                         .changed()
@@ -1863,56 +1865,56 @@ impl App {
                     }
                 });
                 ui.horizontal(|ui| {
-                    ui.label("Zugangsschlüssel");
+                    ui.label(t!("Zugangsschlüssel", "Access key"));
                     if ui
-                        .add(egui::TextEdit::singleline(&mut r.form_token).password(true).hint_text("Zugangsschlüssel des Servers").desired_width(300.0))
+                        .add(egui::TextEdit::singleline(&mut r.form_token).password(true).hint_text(t!("Zugangsschlüssel des Servers", "Server access key")).desired_width(300.0))
                         .changed()
                     {
                         r.probed = None;
                     }
                     probe = ui
-                        .add_enabled(r.probe.is_none() && !r.form_server.trim().is_empty() && !r.form_token.trim().is_empty(), egui::Button::new("Verbindung prüfen"))
+                        .add_enabled(r.probe.is_none() && !r.form_server.trim().is_empty() && !r.form_token.trim().is_empty(), egui::Button::new(t!("Verbindung prüfen", "Check connection")))
                         .clicked();
                 });
                 match &r.probed {
                     Some(Ok(true)) => {
-                        ui.label(RichText::new("✔ Server erreicht – dort liegen schon Daten.").small().color(theme::ACCENT()));
+                        ui.label(RichText::new(t!("✔ Server erreicht – dort liegen schon Daten.", "✔ Server reached – data already exists there.")).small().color(theme::ACCENT()));
                     }
                     Some(Ok(false)) => {
-                        ui.label(RichText::new("✔ Server erreicht – noch leer, Ihre Daten werden dort angelegt.").small().color(theme::ACCENT()));
+                        ui.label(RichText::new(t!("✔ Server erreicht – noch leer, Ihre Daten werden dort angelegt.", "✔ Server reached – still empty, your data will be created there.")).small().color(theme::ACCENT()));
                     }
                     Some(Err(e)) => {
                         ui.label(RichText::new(e).small().color(theme::WARN()));
                     }
                     None if r.probe.is_some() => {
-                        ui.label(RichText::new("Prüfe …").small().color(theme::TEXT_DIM()));
+                        ui.label(RichText::new(t!("Prüfe …", "Checking …")).small().color(theme::TEXT_DIM()));
                     }
                     None => {}
                 }
             } else {
                 ui.horizontal(|ui| {
-                    ui.label("Ordner");
+                    ui.label(t!("Ordner", "Folder"));
                     ui.add(
                         egui::TextEdit::singleline(&mut r.form_folder)
-                            .hint_text(r"C:\Users\…\Sync\SSH Commander   (von Syncthing geteilter Ordner)")
+                            .hint_text(t!(r"C:\Users\…\Sync\SSH Commander   (von Syncthing geteilter Ordner)", "C:\\Users\\…\\Sync\\SSH Commander   (folder shared by Syncthing)"))
                             .desired_width(380.0),
                     );
-                    pick = ui.button("Wählen …").clicked();
+                    pick = ui.button(t!("Wählen …", "Choose …")).clicked();
                 });
             }
             ui.horizontal(|ui| {
-                ui.label("Gerätename");
+                ui.label(t!("Gerätename", "Device name"));
                 ui.add(egui::TextEdit::singleline(&mut r.form_name).desired_width(200.0));
             });
             ui.horizontal(|ui| {
-                ui.label(if exists { "Passwort des Speicherorts" } else { "Neues Passwort" });
+                ui.label(if exists { t!("Passwort des Speicherorts", "Storage location password") } else { t!("Neues Passwort", "New password") });
                 ui.add(egui::TextEdit::singleline(&mut r.form_pw1).password(true).desired_width(200.0));
                 if !exists {
-                    ui.label("wiederholen");
+                    ui.label(t!("wiederholen", "repeat"));
                     ui.add(egui::TextEdit::singleline(&mut r.form_pw2).password(true).desired_width(200.0));
                 }
             });
-            ui.checkbox(&mut r.form_keys, "SSH-Schlüssel mit teilen (auch die privaten, verschlüsselt)");
+            ui.checkbox(&mut r.form_keys, t!("SSH-Schlüssel mit teilen (auch die privaten, verschlüsselt)", "Also share SSH keys (including private ones, encrypted)"));
             let short = r.form_pw1.chars().count() < 8;
             let differ = !exists && r.form_pw1 != r.form_pw2;
             let place_missing = if r.form_server_mode {
@@ -1922,20 +1924,20 @@ impl App {
             };
             let hint = if place_missing {
                 if r.form_server_mode {
-                    "Adresse und Zugangsschlüssel des Servers eingeben (den Schlüssel legt der Betreiber des Servers fest)."
+                    t!("Adresse und Zugangsschlüssel des Servers eingeben (den Schlüssel legt der Betreiber des Servers fest).", "Enter the server's address and access key (the key is in the infrastructure vault).")
                 } else {
-                    "Wählen Sie einen Ordner, den alle Geräte erreichen."
+                    t!("Wählen Sie einen Ordner, den alle Geräte erreichen.", "Choose a folder that all devices can reach.")
                 }
             } else if r.form_server_mode && r.probed.is_none() {
-                "Bitte zuerst „Verbindung prüfen“."
+                t!("Bitte zuerst „Verbindung prüfen“.", "Please “Check connection” first.")
             } else if exists {
-                "Hier gibt es schon einen Speicherort – mit dessen Passwort registrieren Sie dieses Gerät."
+                t!("Hier gibt es schon einen Speicherort – mit dessen Passwort registrieren Sie dieses Gerät.", "A storage location already exists here – register this device with its password.")
             } else if short {
-                "Neuer Speicherort: Passwort mit mindestens 8 Zeichen wählen."
+                t!("Neuer Speicherort: Passwort mit mindestens 8 Zeichen wählen.", "New storage location: choose a password of at least 8 characters.")
             } else if differ {
-                "Die Passwörter stimmen nicht überein."
+                t!("Die Passwörter stimmen nicht überein.", "The passwords do not match.")
             } else {
-                "Neuer Speicherort: Ihre jetzigen Daten werden dort angelegt."
+                t!("Neuer Speicherort: Ihre jetzigen Daten werden dort angelegt.", "New storage location: your current data is created there.")
             };
             let warn = !place_missing && (short || differ);
             ui.label(RichText::new(hint).small().color(if warn { theme::WARN() } else { theme::TEXT_DIM() }));
@@ -1946,17 +1948,17 @@ impl App {
             let probed_ok = !r.form_server_mode || matches!(r.probed, Some(Ok(_)));
             let ok = !place_missing && probed_ok && !short && !differ && !joining && !running;
             connect = ui
-                .add_enabled(ok, accent_btn(if exists { "Gerät registrieren" } else { "Speicherort anlegen" }))
+                .add_enabled(ok, accent_btn(if exists { t!("Gerät registrieren", "Register device") } else { t!("Speicherort anlegen", "Create storage location") }))
                 .clicked();
             if joining || running {
                 ui.horizontal(|ui| {
                     ui.spinner();
-                    ui.label("Verbinde …");
+                    ui.label(t!("Verbinde …", "Connecting …"));
                 });
             }
         });
         if probe && self.demo {
-            self.toast(&ctx, "In der Vorschau nicht verfügbar");
+            self.toast(&ctx, t!("In der Vorschau nicht verfügbar", "Not available in demo mode"));
         } else if probe {
             let (url, token) = rt(|r| (r.form_server.trim().to_string(), r.form_token.trim().to_string()));
             let (tx, rx) = channel();
@@ -1971,12 +1973,12 @@ impl App {
             });
         }
         if pick {
-            if let Some(dir) = rfd::FileDialog::new().set_title("Gemeinsamen Speicherort wählen").pick_folder() {
+            if let Some(dir) = rfd::FileDialog::new().set_title(t!("Gemeinsamen Speicherort wählen", "Choose shared storage location")).pick_folder() {
                 rt(|r| r.form_folder = dir.to_string_lossy().into_owned());
             }
         }
         if connect && self.demo {
-            self.toast(&ctx, "In der Vorschau nicht verfügbar");
+            self.toast(&ctx, t!("In der Vorschau nicht verfügbar", "Not available in demo mode"));
         } else if connect {
             // A new "SSH Commander" folder inside the Syncthing folder is created on the spot.
             let folder_ok = server_mode
@@ -1985,7 +1987,7 @@ impl App {
                     f.is_dir() || (f.parent().is_some_and(|p| p.is_dir()) && std::fs::create_dir_all(f).is_ok())
                 });
             if !folder_ok {
-                rt(|r| r.status = Some(("Diesen Ordner gibt es nicht oder er ist nicht erreichbar.".into(), true, model::now())));
+                rt(|r| r.status = Some((t!("Diesen Ordner gibt es nicht oder er ist nicht erreichbar.", "That folder doesn't exist or isn't reachable.").into(), true, model::now())));
                 return;
             }
             rt(|r| {
