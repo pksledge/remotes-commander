@@ -2178,10 +2178,12 @@ mod tests {
         assert_eq!(key_name(" id_rsa "), "id_rsa");
         let ssh = Path::new("/Users/x/.ssh");
         let here = |f: &Path| f == Path::new("/Users/x/.ssh/id_ed25519_server") || f == Path::new("/opt/keys/eigen");
+        // Compared as paths: Windows joins with a backslash, the file is the same.
+        let want = ssh.join("id_ed25519_server");
         // A PC's path on a Mac: the key of that name in .ssh here.
-        assert_eq!(key_path_with(r"C:\Users\user\.ssh\id_ed25519_server", Some(ssh), &here), "/Users/x/.ssh/id_ed25519_server");
+        assert_eq!(Path::new(&key_path_with(r"D:\Schluessel\.ssh\id_ed25519_server", Some(ssh), &here)), want);
         // Another Mac's or a Linux path: the same.
-        assert_eq!(key_path_with("/home/user/.ssh/id_ed25519_server", Some(ssh), &here), "/Users/x/.ssh/id_ed25519_server");
+        assert_eq!(Path::new(&key_path_with("/home/user/.ssh/id_ed25519_server", Some(ssh), &here)), want);
         // A path that exists here is taken as it is, wherever it lies.
         assert_eq!(key_path_with("/opt/keys/eigen", Some(ssh), &here), "/opt/keys/eigen");
         // No key of that name here: the path stays, and ssh says what is missing.

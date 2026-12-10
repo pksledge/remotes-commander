@@ -4,3 +4,6 @@
 # Das Linux-Paket wird in einem Container gebaut: Dockerfile, Desktop-Eintrag und
 # Skripte brauchen LF, auch nach einem Checkout unter Windows.
 linux/* text eol=lf
+# Signierte Testdaten: Byte für Byte wie veröffentlicht, sonst stimmt die Signatur unter
+# Windows nicht (dort würde Git die Zeilenenden umschreiben).
+src/testdaten/* -text

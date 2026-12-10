@@ -357,11 +357,16 @@ fn master_unlock_in(path: &Path, password: &str) -> Result<[u8; 32], String> {
 /// The files are bound to Windows Hello: every Windows installation that does not use
 /// the master password.
 pub fn hello_mode() -> bool {
+    // Tests choose hello mode themselves (`Hello::set`); without it they run with the
+    // test key as on a Mac – also on Windows, where no one confirms Windows Hello.
     #[cfg(test)]
-    if HELLO_TEST.with(|h| h.get()).is_some() {
-        return true;
+    {
+        HELLO_TEST.with(|h| h.get()).is_some()
     }
-    cfg!(windows) && !master_mode()
+    #[cfg(not(test))]
+    {
+        cfg!(windows) && !master_mode()
+    }
 }
 
 /// Hello mode, and Windows Hello has not released the key (not yet, or `lock` took it
