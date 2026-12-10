@@ -34,7 +34,28 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+      # libvpx für das Bild des eingebauten RustDesk-Clients, statisch für beide Architekturen.
+      # make-macos-app.sh bricht ohne sie ab (gewollt). vcpkg auf demselben Stand wie lokal;
+      # das Ergebnis wird zwischengespeichert, damit nicht jeder Lauf libvpx neu baut.
+      - name: libvpx-Zwischenspeicher
+        id: vpx-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/vcpkg-installed
+          key: libvpx-osx-arm64-x64-vcpkg-e6d62cc9ce8f8d9687df14521118f2ec3c10ee6a
+      - name: libvpx bauen (vcpkg, arm64-osx und x64-osx)
+        if: steps.vpx-cache.outputs.cache-hit != 'true'
+        run: |
+          brew install nasm yasm pkgconf
+          git clone https://github.com/microsoft/vcpkg.git "$RUNNER_TEMP/vcpkg"
+          git -C "$RUNNER_TEMP/vcpkg" checkout -q e6d62cc9ce8f8d9687df14521118f2ec3c10ee6a
+          "$RUNNER_TEMP/vcpkg/bootstrap-vcpkg.sh" -disableMetrics
+          for t in arm64-osx x64-osx; do
+            "$RUNNER_TEMP/vcpkg/vcpkg" install "libvpx:$t" --x-install-root="$RUNNER_TEMP/vcpkg-installed"
+          done
       - name: Mac-App bauen (Apple Silicon und Intel)
+        env:
+          RD_VPX_ROOT: ${{ runner.temp }}/vcpkg-installed
         run: sh make-macos-app.sh
       - uses: actions/upload-artifact@v4
         with:
