@@ -60,6 +60,8 @@ fn run(shared: &Arc<Shared>, host: &str, settings: &VncSettings, rx: Receiver<In
             proto::ENC_RAW,
             proto::ENC_DESKTOP_SIZE,
             proto::ENC_LAST_RECT,
+            proto::ENC_CURSOR,
+            proto::ENC_X_CURSOR,
         ],
     )
     .map_err(io_msg)?;
@@ -67,7 +69,8 @@ fn run(shared: &Arc<Shared>, host: &str, settings: &VncSettings, rx: Receiver<In
     let mut surface = Surface::new(width, height);
     {
         let mut f = shared.frame.lock().unwrap();
-        *f = Frame { width, height, rgba: surface.rgba.clone(), name: name.clone() };
+        *f = Frame { width, height, rgba: surface.rgba.clone(), name: name.clone(), damage: Default::default() };
+        f.damage.set_full();
     }
     shared.mark_dirty();
     shared.set_status(Status::Connected);
@@ -76,6 +79,7 @@ fn run(shared: &Arc<Shared>, host: &str, settings: &VncSettings, rx: Receiver<In
     stream.set_read_timeout(Some(Duration::from_millis(20))).ok();
 
     let mut view_only = settings.view_only;
+    let mut damage = super::Damage::default();
     let mut last_request = std::time::Instant::now();
     let connected_at = std::time::Instant::now();
     loop {
@@ -88,9 +92,9 @@ fn run(shared: &Arc<Shared>, host: &str, settings: &VncSettings, rx: Receiver<In
             Err(e) => return Err(io_msg(e)),
         }
 
-        match read_message(&mut stream, &mut surface, shared) {
+        match read_message(&mut stream, &mut surface, shared, &mut damage) {
             Ok(true) => {
-                publish(shared, &surface);
+                publish(shared, &surface, &mut damage);
                 proto::framebuffer_update_request(&mut stream, true, surface.width, surface.height).map_err(io_msg)?;
                 last_request = std::time::Instant::now();
             }
@@ -212,13 +216,13 @@ fn read_reason(stream: &mut TcpStream) -> io::Result<String> {
 }
 
 /// Reads one server message. Returns true when a framebuffer update was applied.
-fn read_message(stream: &mut TcpStream, surface: &mut Surface, shared: &Arc<Shared>) -> io::Result<bool> {
+fn read_message(stream: &mut TcpStream, surface: &mut Surface, shared: &Arc<Shared>, damage: &mut super::Damage) -> io::Result<bool> {
     let msg = proto::read_u8(stream)?;
     // From here the message body must arrive, so drop the read timeout.
     stream.set_read_timeout(Some(Duration::from_secs(20)))?;
     let r = match msg {
         proto::FRAMEBUFFER_UPDATE => {
-            framebuffer_update(stream, surface)?;
+            framebuffer_update(stream, surface, damage, shared)?;
             Ok(true)
         }
         proto::SET_COLOUR_MAP => {
@@ -242,7 +246,7 @@ fn read_message(stream: &mut TcpStream, surface: &mut Surface, shared: &Arc<Shar
     r
 }
 
-fn framebuffer_update(stream: &mut TcpStream, surface: &mut Surface) -> io::Result<()> {
+fn framebuffer_update(stream: &mut TcpStream, surface: &mut Surface, damage: &mut super::Damage, shared: &Arc<Shared>) -> io::Result<()> {
     proto::read_vec(stream, 1)?; // padding
     let rects = proto::read_u16(stream)?;
     for _ in 0..rects {
@@ -257,14 +261,36 @@ fn framebuffer_update(stream: &mut TcpStream, surface: &mut Surface) -> io::Resu
             proto::ENC_RRE => decode::rre(surface, stream, rx, ry, rw, rh)?,
             proto::ENC_HEXTILE => decode::hextile(surface, stream, rx, ry, rw, rh)?,
             proto::ENC_ZRLE => decode::zrle(surface, stream, rx, ry, rw, rh)?,
-            proto::ENC_DESKTOP_SIZE => surface.resize(rw, rh),
+            proto::ENC_DESKTOP_SIZE => {
+                surface.resize(rw, rh);
+                damage.set_full();
+                continue;
+            }
             proto::ENC_LAST_RECT => break,
+            // The pointer: x/y are its hotspot, not a place on the screen.
+            proto::ENC_CURSOR | proto::ENC_X_CURSOR => {
+                let c = if enc == proto::ENC_CURSOR {
+                    decode::rich_cursor(stream, rx, ry, rw, rh)?
+                } else {
+                    decode::x_cursor(stream, rx, ry, rw, rh)?
+                };
+                *shared.cursor.lock().unwrap() = Some(c);
+                continue;
+            }
             other => {
                 return Err(io::Error::new(io::ErrorKind::InvalidData, format!("Unbekannte Kodierung {other}")));
             }
         }
+        damage.add(clip(surface.width, surface.height, [rx, ry, rw, rh]));
     }
     Ok(())
+}
+
+/// A rectangle cut to the screen (a server may send one that reaches past the edge).
+fn clip(width: u16, height: u16, [x, y, w, h]: [u16; 4]) -> [u16; 4] {
+    let x = x.min(width);
+    let y = y.min(height);
+    [x, y, w.min(width - x), h.min(height - y)]
 }
 
 /// Applies any pending input from the UI. Returns false when the UI asked to close.
@@ -282,19 +308,79 @@ fn apply_input(stream: &mut TcpStream, rx: &Receiver<Input>, view_only: &mut boo
     }
 }
 
-fn publish(shared: &Arc<Shared>, surface: &Surface) {
+/// Hands the changed parts of the screen to the UI. Only the changed rows are copied;
+/// a whole 5K Retina screen is almost 60 MB, a moving cursor a few kilobytes.
+fn publish(shared: &Arc<Shared>, surface: &Surface, damage: &mut super::Damage) {
     let mut f = shared.frame.lock().unwrap();
-    if f.width != surface.width || f.height != surface.height {
+    let damage = damage.take();
+    if f.width != surface.width || f.height != surface.height || damage.full || f.rgba.len() != surface.rgba.len() {
         f.width = surface.width;
         f.height = surface.height;
+        f.rgba.clear();
+        f.rgba.extend_from_slice(&surface.rgba);
+        f.damage.set_full();
+    } else {
+        copy_rects(&mut f.rgba, &surface.rgba, surface.width, &damage.rects);
+        for r in damage.rects {
+            f.damage.add(r);
+        }
     }
-    f.rgba.clear();
-    f.rgba.extend_from_slice(&surface.rgba);
     shared.mark_dirty();
+}
+
+/// Copies the given rectangles row by row from `src` to `dst` (both RGBA, `width` wide).
+fn copy_rects(dst: &mut [u8], src: &[u8], width: u16, rects: &[[u16; 4]]) {
+    let stride = width as usize * 4;
+    for &[x, y, w, h] in rects {
+        for row in y as usize..(y as usize + h as usize) {
+            let a = row * stride + x as usize * 4;
+            let b = a + w as usize * 4;
+            dst[a..b].copy_from_slice(&src[a..b]);
+        }
+    }
 }
 
 fn io_msg(e: io::Error) -> String {
     e.to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rectangles_past_the_edge_are_cut_to_the_screen() {
+        assert_eq!(clip(100, 50, [90, 40, 20, 20]), [90, 40, 10, 10]);
+        assert_eq!(clip(100, 50, [120, 10, 5, 5]), [100, 10, 0, 5]);
+        assert_eq!(clip(100, 50, [0, 0, 100, 50]), [0, 0, 100, 50]);
+    }
+
+    #[test]
+    fn only_the_changed_rectangles_are_copied() {
+        let (w, h) = (4u16, 3u16);
+        let src: Vec<u8> = (0..(w as usize * h as usize * 4)).map(|i| i as u8).collect();
+        let mut dst = vec![0u8; src.len()];
+        copy_rects(&mut dst, &src, w, &[[1, 1, 2, 1]]);
+        for (i, (&d, &s)) in dst.iter().zip(&src).enumerate() {
+            let (px, py) = ((i / 4) % w as usize, (i / 4) / w as usize);
+            let inside = py == 1 && (1..3).contains(&px);
+            assert_eq!(d, if inside { s } else { 0 }, "pixel {px},{py}");
+        }
+    }
+
+    #[test]
+    fn too_many_rectangles_become_one_full_upload() {
+        let mut d = super::super::Damage::default();
+        for i in 0..super::super::Damage::MAX_RECTS {
+            d.add([i as u16, 0, 1, 1]);
+        }
+        assert!(!d.full);
+        d.add([0, 0, 1, 1]);
+        assert!(d.full && d.rects.is_empty());
+        d.add([0, 0, 0, 5]);
+        assert!(d.take().full);
+        assert_eq!(d, Default::default());
+    }
 }
 
 #[cfg(test)]

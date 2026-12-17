@@ -708,6 +708,7 @@ impl App {
         let host_id = self.sessions[i].host_id;
         let mut reconnect = false;
         let mut send_cad = false;
+        let mut type_clip = false;
         egui::Panel::top("vnc_bar")
             .exact_size(34.0)
             .frame(egui::Frame::new().fill(crate::theme::TERM_PANEL()).inner_margin(Margin::symmetric(12, 6)))
@@ -734,6 +735,17 @@ impl App {
                         {
                             send_cad = true;
                         }
+                        if matches!(status, Status::Connected)
+                            && ui
+                                .button(t!("Zwischenablage eintippen", "Type clipboard"))
+                                .on_hover_text(t!(
+                                    "Tippt den Text aus der Zwischenablage hier auf dem entfernten Rechner ein – für Server wie die Mac-Bildschirmfreigabe, die die Zwischenablage nicht übernehmen",
+                                    "Types the text on the clipboard here on the remote computer – for servers like Mac Screen Sharing that do not take the clipboard"
+                                ))
+                                .clicked()
+                        {
+                            type_clip = true;
+                        }
                     });
                 });
             });
@@ -754,6 +766,23 @@ impl App {
                     self.vnc_clip = text.clone();
                     shared.send(Input::Cut(text));
                 }
+            }
+        }
+        if type_clip {
+            use crate::vnc::keysym;
+            match arboard::Clipboard::new().and_then(|mut c| c.get_text()) {
+                Ok(text) if !text.is_empty() => {
+                    let (keys, cut) = keysym::text_keysyms(&text);
+                    for k in keys {
+                        shared.send(Input::Key { keysym: k, down: true });
+                        shared.send(Input::Key { keysym: k, down: false });
+                    }
+                    if cut {
+                        let max = keysym::MAX_TYPED_CHARS;
+                        self.toast(&ctx, tf!("Nur die ersten {max} Zeichen eingetippt", "Only the first {max} characters typed"));
+                    }
+                }
+                _ => self.toast(&ctx, t!("Kein Text in der Zwischenablage", "No text on the clipboard")),
             }
         }
         if send_cad {

@@ -1,6 +1,6 @@
 # Remotes! Commander 2 – Funktionen
 
-Diese Beschreibung gibt den Stand des Quelltexts wieder (Desktop-App 2.2.17,
+Diese Beschreibung gibt den Stand des Quelltexts wieder (Desktop-App 2.2.18,
 Sync-Server 1.5.2). Sie beschreibt, was der Code tut – nicht, was geplant ist.
 
 ## Inhalt
@@ -191,7 +191,11 @@ Terminal); ein **geänderter** Hostschlüssel wird nie bestätigt.
 Ein **eingebauter VNC-Betrachter** (RFB) meldet sich mit nichts, mit dem VNC-Kennwort
 oder – bei einem Mac – mit Benutzername und Kennwort des Mac an (Apples
 Anmeldeverfahren). Einstellbar sind Port, „nur zusehen“ und die Skalierung. Die
-Zwischenablage geht in beide Richtungen.
+Zwischenablage geht in beide Richtungen. Die Bildschirmfreigabe eines Mac übernimmt sie
+nicht; dafür tippt der Knopf **„Zwischenablage eintippen“** den Text von hier dort ein.
+Gegenüber einem Mac kommt ⌘ als Command an, der Mauszeiger zeigt die Form des
+entfernten Rechners, das Bild ist auf Retina-Bildschirmen scharf, und das Trackpad
+scrollt auch waagerecht.
 
 Der zweite Weg (Rechtsklick) ist am Mac die Bildschirmfreigabe von macOS, unter Windows
 ein installierter UltraVNC Viewer.

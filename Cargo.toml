@@ -1,6 +1,6 @@
 [package]
 name = "remotes_commander"
-version = "2.2.17"
+version = "2.2.18"
 license = "AGPL-3.0-only"
 edition = "2024"
 

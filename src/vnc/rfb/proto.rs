@@ -18,6 +18,8 @@ pub const ENC_HEXTILE: i32 = 5;
 pub const ENC_ZRLE: i32 = 16;
 pub const ENC_DESKTOP_SIZE: i32 = -223;
 pub const ENC_LAST_RECT: i32 = -224;
+pub const ENC_CURSOR: i32 = -239;
+pub const ENC_X_CURSOR: i32 = -240;
 
 /// The 16-byte PIXEL_FORMAT we set: 32 bpp, depth 24, little-endian, true colour,
 /// red/green/blue max 255 at shifts 16/8/0 — i.e. BGRA in memory, which we turn to RGBA.

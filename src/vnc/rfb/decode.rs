@@ -268,3 +268,83 @@ fn put_tile(s: &mut Surface, tx: u16, ty: u16, tw: u16, i: usize, px: [u8; 4]) {
     let y = ty as usize + i / tw as usize;
     s.put(x, y, px);
 }
+
+/// The Cursor pseudo-encoding (RichCursor, -239): `w`×`h` pixels in our format, then a
+/// bitmask, one bit per pixel (rows padded to whole bytes, highest bit first), 1 = shown.
+pub fn rich_cursor(r: &mut impl Read, hot_x: u16, hot_y: u16, w: u16, h: u16) -> io::Result<super::Cursor> {
+    let (wu, hu) = (w as usize, h as usize);
+    let pixels = read_vec(r, wu * hu * 4)?;
+    let mask = read_vec(r, (wu + 7) / 8 * hu)?;
+    let mut rgba = Vec::with_capacity(wu * hu * 4);
+    for y in 0..hu {
+        for x in 0..wu {
+            let i = (y * wu + x) * 4;
+            let mut px = pixel32(&pixels[i..i + 4]);
+            px[3] = if bit(&mask, wu, x, y) { 255 } else { 0 };
+            rgba.extend_from_slice(&px);
+        }
+    }
+    Ok(super::Cursor { width: w, height: h, hot_x, hot_y, rgba })
+}
+
+/// The XCursor pseudo-encoding (-240): two colours (R,G,B each), a bitmap choosing
+/// between them and a bitmask as in `rich_cursor`. Nothing follows when the size is zero.
+pub fn x_cursor(r: &mut impl Read, hot_x: u16, hot_y: u16, w: u16, h: u16) -> io::Result<super::Cursor> {
+    let (wu, hu) = (w as usize, h as usize);
+    if wu == 0 || hu == 0 {
+        return Ok(super::Cursor { width: 0, height: 0, hot_x, hot_y, rgba: Vec::new() });
+    }
+    let colours = read_vec(r, 6)?;
+    let bits = read_vec(r, (wu + 7) / 8 * hu)?;
+    let mask = read_vec(r, (wu + 7) / 8 * hu)?;
+    let mut rgba = Vec::with_capacity(wu * hu * 4);
+    for y in 0..hu {
+        for x in 0..wu {
+            let c = if bit(&bits, wu, x, y) { &colours[0..3] } else { &colours[3..6] };
+            let a = if bit(&mask, wu, x, y) { 255 } else { 0 };
+            rgba.extend_from_slice(&[c[0], c[1], c[2], a]);
+        }
+    }
+    Ok(super::Cursor { width: w, height: h, hot_x, hot_y, rgba })
+}
+
+/// Bit (x, y) of a bitmap whose rows are padded to whole bytes, highest bit first.
+fn bit(bits: &[u8], width: usize, x: usize, y: usize) -> bool {
+    bits[y * ((width + 7) / 8) + x / 8] & (0x80 >> (x % 8)) != 0
+}
+
+#[cfg(test)]
+mod cursor_tests {
+    use super::*;
+
+    #[test]
+    fn rich_cursor_takes_colours_and_mask() {
+        // 2×2: pixels in B,G,R,x; mask 10 / 01.
+        let mut data = vec![];
+        for (b, g, r) in [(1, 2, 3), (4, 5, 6), (7, 8, 9), (10, 11, 12)] {
+            data.extend_from_slice(&[b, g, r, 0]);
+        }
+        data.extend_from_slice(&[0b1000_0000, 0b0100_0000]);
+        let c = rich_cursor(&mut &data[..], 1, 0, 2, 2).unwrap();
+        assert_eq!((c.width, c.height, c.hot_x, c.hot_y), (2, 2, 1, 0));
+        assert_eq!(&c.rgba[0..4], &[3, 2, 1, 255]);
+        assert_eq!(&c.rgba[4..8], &[6, 5, 4, 0]);
+        assert_eq!(&c.rgba[8..12], &[9, 8, 7, 0]);
+        assert_eq!(&c.rgba[12..16], &[12, 11, 10, 255]);
+    }
+
+    #[test]
+    fn x_cursor_picks_foreground_or_background() {
+        // 9 wide: rows take two bytes. Bitmap: first pixel foreground; mask: first and ninth shown.
+        let mut data = vec![255, 255, 255, 0, 0, 0];
+        data.extend_from_slice(&[0b1000_0000, 0]);
+        data.extend_from_slice(&[0b1000_0000, 0b1000_0000]);
+        let c = x_cursor(&mut &data[..], 0, 0, 9, 1).unwrap();
+        assert_eq!(&c.rgba[0..4], &[255, 255, 255, 255]);
+        assert_eq!(&c.rgba[4..8], &[0, 0, 0, 0]);
+        assert_eq!(&c.rgba[32..36], &[0, 0, 0, 255]);
+        // Zero size: hidden, and no bytes are read.
+        let hidden = x_cursor(&mut &[][..], 0, 0, 0, 0).unwrap();
+        assert_eq!(hidden.width, 0);
+    }
+}
