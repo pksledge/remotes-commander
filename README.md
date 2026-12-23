@@ -22,9 +22,9 @@ ein Klick auf das Bild öffnet es auf YouTube:
 **Website:** [www.remotes-commander.de](https://www.remotes-commander.de) ·
 **Handbuch (PDF):** [Deutsch](docs/manual-de.pdf) · [English](docs/manual-en.pdf)
 
-Video und Handbuch zeigen noch die Oberfläche vor 2.5; die Bilder unten sind aktuell.
+Das Video zeigt noch die Oberfläche vor 2.5; Handbuch und Bilder sind aktuell.
 
-*Video in German with German and English subtitles · website · manual in German and English. Video and manual still show the interface before 2.5; the pictures below are current.*
+*Video in German with German and English subtitles · website · manual in German and English. The video still shows the interface before 2.5; manual and pictures are current.*
 
 ![Hostliste mit Detailbereich (macOS)](docs/bilder/macos-details.png)
 
