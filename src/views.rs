@@ -1473,9 +1473,9 @@ impl App {
                     ui.set_min_height(52.0);
                     let proto = Protocol::ALL.into_iter().find(|p| e.kind.starts_with(p.short()));
                     let (r, _) = ui.allocate_exact_size(Vec2::splat(42.0), egui::Sense::hover());
-                    ui.painter().rect_filled(r, 10.0, theme::SURFACE_HI());
+                    ui.painter().rect_filled(r, 10.0, proto.map_or(theme::SURFACE_HI(), |p| theme::tint(theme::PROTO(p), 0.16)));
                     match proto {
-                        Some(p) => protocol_icon(ui.painter(), p, r.center(), theme::SYMBOL()),
+                        Some(p) => protocol_icon(ui.painter(), p, r.center(), theme::PROTO(p)),
                         None => nav_icon(ui.painter(), Section::History, r.center(), theme::SYMBOL()),
                     }
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {

@@ -70,7 +70,7 @@ struct PlaceholderSheet: View {
                 }
                 Section(tr("Werte", "Values")) {
                     ForEach(names, id: \.self) { name in
-                        TextField(name, text: Binding(get: { values[name] ?? "" }, set: { values[name] = $0 }))
+                        TextField(name, text: Binding(get: { values[name] ?? "" }, set: { values[name] = $0 }), prompt: Text(verbatim: "")).beschriftet(name)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
                     }

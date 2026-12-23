@@ -187,8 +187,8 @@ struct GenerateKeySheet: View {
     var body: some View {
         NavigationStack {
             HausFormular {
-                TextField("Name", text: $name).textInputAutocapitalization(.never).autocorrectionDisabled()
-                TextField(tr("Kommentar, z. B. ich@ipad", "Comment, e.g. me@ipad"), text: $comment).textInputAutocapitalization(.never)
+                TextField("Name", text: $name, prompt: Text(verbatim: "")).beschriftet("Name").textInputAutocapitalization(.never).autocorrectionDisabled()
+                TextField(tr("Kommentar", "Comment"), text: $comment, prompt: Text(tr("z. B. ich@ipad", "e.g. me@ipad"))).beschriftet(tr("Kommentar", "Comment")).textInputAutocapitalization(.never)
                 Section {
                     Text(tr("Ed25519 – modern, kurz und von allen aktuellen Servern unterstützt.", "Ed25519 – modern, short and supported by all current servers."))
                         .font(.footnote).foregroundStyle(Haus.leise)
@@ -224,7 +224,7 @@ struct ImportKeySheet: View {
     var body: some View {
         NavigationStack {
             HausFormular {
-                TextField("Name", text: $name).textInputAutocapitalization(.never).autocorrectionDisabled()
+                TextField("Name", text: $name, prompt: Text(verbatim: "")).beschriftet("Name").textInputAutocapitalization(.never).autocorrectionDisabled()
                 Section(tr("Privater Schlüssel (OpenSSH-Format)", "Private key (OpenSSH format)")) {
                     TextEditor(text: $privateKey)
                         .font(.footnote.monospaced())

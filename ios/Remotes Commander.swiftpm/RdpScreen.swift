@@ -512,12 +512,14 @@ struct RdpScreen: View {
                     text: model.askNote.isEmpty
                         ? tr("Remotedesktop meldet sich schon beim Verbinden an. Das Kennwort wird nur für diese Verbindung verwendet und hier nicht gespeichert.", "Remote Desktop signs in while connecting. The password is used only for this connection and is not saved here.")
                         : model.askNote) {
-            TextField(tr("Benutzer (auch DOMÄNE\\benutzer)", "User (also DOMAIN\\user)"), text: $model.user)
+            TextField(tr("Benutzer", "User"), text: $model.user, prompt: Text(tr("auch DOMÄNE\\benutzer", "also DOMAIN\\user")))
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .hausFeld()
-            SecureField(tr("Kennwort", "Password"), text: $model.password)
+                .beschriftet(tr("Benutzer", "User"))
+            SecureField(tr("Kennwort", "Password"), text: $model.password, prompt: Text(verbatim: ""))
                 .hausFeld()
+                .beschriftet(tr("Kennwort", "Password"))
                 .onSubmit { model.begin() }
             Button(tr("Verbinden", "Connect")) { model.begin() }
                 .buttonStyle(.hauptBreit)

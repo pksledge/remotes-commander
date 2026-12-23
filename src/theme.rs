@@ -11,6 +11,8 @@
 use eframe::egui::{self, Color32, CornerRadius, FontFamily, FontId, Stroke, TextStyle};
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use crate::model::Protocol;
+
 static DARK: AtomicBool = AtomicBool::new(true);
 
 pub fn is_dark() -> bool {
@@ -46,6 +48,8 @@ pub fn ON_ACCENT() -> Color32 { pick(rgb(0xff, 0xff, 0xff), rgb(0x03, 0x0f, 0x05
 pub fn ONLINE() -> Color32 { pick(rgb(0x0f, 0x7a, 0x45), rgb(0x4f, 0xf8, 0x90)) }
 pub fn DANGER() -> Color32 { pick(rgb(0xc9, 0x2a, 0x2a), rgb(0xf8, 0x4b, 0x4b)) }
 pub fn WARN() -> Color32 { pick(rgb(0x8a, 0x62, 0x00), rgb(0xe9, 0xb9, 0x49)) }
+/// The favourite star.
+pub fn GOLD() -> Color32 { pick(rgb(0xb0, 0x7d, 0x0a), rgb(0xe9, 0xb9, 0x49)) }
 /// Red as text: a little lighter on the dark ground than the shape beside it.
 pub fn DANGER_TEXT() -> Color32 { pick(rgb(0xb4, 0x1f, 0x1f), rgb(0xff, 0x80, 0x80)) }
 /// The ground and the line of a card that asks for attention.
@@ -63,7 +67,21 @@ pub fn TERM_PANEL_HI() -> Color32 { rgb(0x16, 0x1d, 0x25) }
 pub fn TERM_DIM() -> Color32 { rgb(0xa9, 0xb4, 0xbc) }
 pub fn TERM_TAB() -> Color32 { rgb(0x0f, 0x25, 0x16) }
 
-/// Pictograms are grey: which kind of connection it is, their shape says.
+/// One colour per kind of connection, so a pictogram is recognised before it is read.
+pub fn PROTO(p: Protocol) -> Color32 {
+    match p {
+        Protocol::Ssh => pick(rgb(0x0f, 0x7a, 0x45), rgb(0x4f, 0xf8, 0x90)),
+        Protocol::Rdp => pick(rgb(0x0b, 0x6f, 0xc4), rgb(0x3d, 0xa5, 0xf9)),
+        Protocol::Vnc => pick(rgb(0x7a, 0x3f, 0xc8), rgb(0xb8, 0x8c, 0xf7)),
+        Protocol::RustDesk => pick(rgb(0xb8, 0x56, 0x0d), rgb(0xf5, 0x9a, 0x4a)),
+        Protocol::TeamViewer => pick(rgb(0x00, 0x7f, 0x86), rgb(0x1f, 0xc8, 0xd0)),
+        Protocol::Web => pick(rgb(0x8a, 0x66, 0x00), rgb(0xe3, 0xb8, 0x3c)),
+        Protocol::PowerShell => pick(rgb(0x4c, 0x55, 0xc9), rgb(0x8e, 0x98, 0xf8)),
+        Protocol::Smb => pick(rgb(0xb0, 0x3a, 0x6e), rgb(0xf0, 0x7a, 0xb0)),
+    }
+}
+
+/// Every other pictogram is grey.
 pub fn SYMBOL() -> Color32 { pick(rgb(0x3b, 0x47, 0x50), rgb(0xc4, 0xcd, 0xd4)) }
 
 /// The heavier cut of the text face, for headings and names. egui's `strong()` only

@@ -234,8 +234,8 @@ struct CreateBackupSheet: View {
         NavigationStack {
             HausFormular {
                 Section {
-                    SecureField(tr("Passwort", "Password"), text: $pw1)
-                    SecureField(tr("Passwort wiederholen", "Repeat password"), text: $pw2)
+                    SecureField(tr("Passwort", "Password"), text: $pw1, prompt: Text(verbatim: "")).beschriftet(tr("Passwort", "Password"))
+                    SecureField(tr("Passwort wiederholen", "Repeat password"), text: $pw2, prompt: Text(verbatim: "")).beschriftet(tr("Passwort wiederholen", "Repeat password"))
                 } footer: {
                     Text(hint).foregroundStyle(valid ? Haus.leise : Theme.warn)
                 }
@@ -301,7 +301,7 @@ struct ReadBackupSheet: View {
         NavigationStack {
             HausFormular {
                 Section {
-                    SecureField(tr("Passwort des Backups", "Backup password"), text: $pw)
+                    SecureField(tr("Passwort des Backups", "Backup password"), text: $pw, prompt: Text(verbatim: "")).beschriftet(tr("Passwort des Backups", "Backup password"))
                         .onSubmit(read)
                 }
                 Section {

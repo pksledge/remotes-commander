@@ -159,16 +159,20 @@ final class AppState: ObservableObject {
     }
 
     /// Saves without telling the sync (used when the sync itself brings changes).
-    func saveQuietly() {
+    /// False: not written, the last good state is still on disk.
+    @discardableResult
+    func saveQuietly() -> Bool {
         // A page added just now gets its number; a page renamed or moved to another
         // address takes the workspaces that show it along.
         var numbered = vault
         if numbered.numberWebPages() { vault = numbered }
+        var saved = false
         if let data = try? JSONEncoder.snake.encode(vault) {
-            try? data.write(to: vaultURL, options: [.atomic, .completeFileProtection])
+            saved = (try? data.write(to: vaultURL, options: [.atomic, .completeFileProtection])) != nil
         }
         try? sshConfig.write(to: configURL, atomically: true, encoding: .utf8)
         try? knownHosts.write(to: knownURL, atomically: true, encoding: .utf8)
+        return saved
     }
 
     // MARK: Hosts

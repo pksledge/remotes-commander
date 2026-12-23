@@ -134,11 +134,11 @@ struct SyncSection: View {
                         .font(.footnote).foregroundStyle(Theme.warn)
                 }
                 DisclosureGroup(tr("Adresse oder Zugangsschlüssel ändern", "Change address or access key"), isExpanded: $accessOpen) {
-                    TextField(tr("Server-Adresse (https://…)", "Server address (https://…)"), text: $server)
+                    TextField(tr("Server-Adresse", "Server address"), text: $server, prompt: Text("https://…")).beschriftet(tr("Server-Adresse", "Server address"))
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .keyboardType(.URL)
-                    SecureField(tr("Zugangsschlüssel (leer: bleibt)", "Access key (empty: unchanged)"), text: $token)
+                    SecureField(tr("Zugangsschlüssel", "Access key"), text: $token, prompt: Text(tr("leer: bleibt", "empty: unchanged"))).beschriftet(tr("Zugangsschlüssel", "Access key"))
                     if MiniHTTP.plainOutsideATunnel(server) {
                         Text(tr("http ohne Tailscale: unverschlüsselt.", "http without Tailscale: unencrypted.")).font(.footnote).foregroundStyle(Theme.warn)
                     }
@@ -201,12 +201,12 @@ struct SyncSection: View {
                 if sync.isError && !sync.status.isEmpty {
                     Label { Text(sync.status) } icon: { HausForm(.gelb) }.font(.subheadline)
                 }
-                TextField(tr("Server-Adresse", "Server address"), text: $server)
+                TextField(tr("Server-Adresse", "Server address"), text: $server, prompt: Text("https://…")).beschriftet(tr("Server-Adresse", "Server address"))
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .keyboardType(.URL)
                     .onChange(of: server) { _, _ in probed = nil }
-                SecureField(tr("Zugangsschlüssel des Servers", "Server access key"), text: $token)
+                SecureField(tr("Zugangsschlüssel des Servers", "Server access key"), text: $token, prompt: Text(verbatim: "")).beschriftet(tr("Zugangsschlüssel des Servers", "Server access key"))
                     .onChange(of: token) { _, _ in probed = nil }
                 Button(tr("Verbindung prüfen", "Check connection"), action: probe)
                     .disabled(server.isEmpty || token.isEmpty || busy)
@@ -216,9 +216,9 @@ struct SyncSection: View {
                 }
                 if let probeError { Text(probeError).font(.footnote).foregroundStyle(Theme.warn) }
                 if probed != nil {
-                    TextField(tr("Gerätename", "Device name"), text: $deviceName)
-                    SecureField(probed == true ? tr("Passwort des Speicherorts", "Storage location password") : tr("Neues Passwort", "New password"), text: $password)
-                    if probed == false { SecureField(tr("Passwort wiederholen", "Repeat password"), text: $password2) }
+                    TextField(tr("Gerätename", "Device name"), text: $deviceName, prompt: Text(verbatim: "")).beschriftet(tr("Gerätename", "Device name"))
+                    SecureField(probed == true ? tr("Passwort des Speicherorts", "Storage location password") : tr("Neues Passwort", "New password"), text: $password, prompt: Text(verbatim: "")).beschriftet(probed == true ? tr("Passwort des Speicherorts", "Storage location password") : tr("Neues Passwort", "New password"))
+                    if probed == false { SecureField(tr("Passwort wiederholen", "Repeat password"), text: $password2, prompt: Text(verbatim: "")).beschriftet(tr("Passwort wiederholen", "Repeat password")) }
                     Toggle(tr("SSH-Schlüssel mit teilen", "Also share SSH keys"), isOn: $includeKeys)
                     Button(probed == true ? tr("Gerät registrieren", "Register device") : tr("Speicherort anlegen", "Create storage location"), action: register)
                         .disabled(!valid || busy)
@@ -311,7 +311,7 @@ struct SnippetImportSheet: View {
                     HausFuss(tr("Eine Zeile je Befehl, „Name: Befehl“, oder „# Name“ über mehrzeiligen Befehlen; dazu JSON und Tabellen (CSV).", "One line per command, “Name: command”, or “# Name” above multi-line commands; also JSON and tables (CSV)."))
                 }
                 Section {
-                    TextField(tr("Kategorie", "Category"), text: $group)
+                    TextField(tr("Kategorie", "Category"), text: $group, prompt: Text(verbatim: "")).beschriftet(tr("Kategorie", "Category"))
                     Toggle(tr("Kategorien aus der Datei behalten", "Keep categories from the file"), isOn: $keepGroups)
                 }
                 Section(tr("\(found.count) erkannt, \(fresh.count) neu", "\(found.count) found, \(fresh.count) new")) {

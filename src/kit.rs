@@ -275,7 +275,7 @@ pub fn session_tab(ui: &mut egui::Ui, title: &str, mark: TabMark, live: bool, ac
     let icol = if active { theme::ACCENT() } else if live { theme::SYMBOL() } else { theme::UNKNOWN() };
     match mark {
         TabMark::Home => nav_icon(p, Section::Hosts, ic, icol),
-        TabMark::Proto(pr) => protocol_icon(p, pr, ic, icol),
+        TabMark::Proto(pr) => protocol_icon(p, pr, ic, if live { theme::PROTO(pr) } else { theme::UNKNOWN() }),
         TabMark::Local => protocol_icon(p, Protocol::PowerShell, ic, icol),
     }
     p.galley(Pos2::new(r.left() + 36.0, r.center().y - g.size().y / 2.0), g, tcol);
@@ -331,9 +331,12 @@ pub fn proto_button(ui: &mut egui::Ui, id: egui::Id, rect: Rect, proto: Protocol
     let resp = ui.interact(rect, id, Sense::click());
     let hot = resp.hovered();
     let p = ui.painter();
-    p.rect_filled(rect, 10.0, if hot { theme::ACCENT_DARK() } else { theme::SURFACE_HI() });
-    p.rect_stroke(rect, 10.0, Stroke::new(1.0, if hot { theme::ACCENT() } else { theme::BORDER() }), StrokeKind::Inside);
-    protocol_icon(p, proto, rect.center(), if hot { theme::ACCENT() } else { theme::SYMBOL() });
+    let col = theme::PROTO(proto);
+    p.rect_filled(rect, 10.0, theme::tint(col, if hot { 0.34 } else { 0.14 }));
+    if hot {
+        p.rect_stroke(rect, 10.0, Stroke::new(1.0, col), StrokeKind::Inside);
+    }
+    protocol_icon(p, proto, rect.center(), col);
     let tip = if proto == Protocol::Smb {
         tf!("{} · {hint}\nKlick: im Dateimanager öffnen", "{} · {hint}\nClick: open in file manager", proto.name())
     } else if hint.is_empty() {
@@ -353,8 +356,7 @@ pub fn proto_button(ui: &mut egui::Ui, id: egui::Id, rect: Rect, proto: Protocol
 
 /// The picture of a machine by its kind, in a tinted square.
 pub fn machine_glyph(p: &egui::Painter, r: Rect, kind: &str, col: Color32) {
-    p.rect_filled(r, 10.0, theme::SURFACE_HI());
-    p.rect_stroke(r, 10.0, Stroke::new(1.0, theme::BORDER()), StrokeKind::Inside);
+    p.rect_filled(r, 10.0, theme::tint(col, 0.16));
     let c = r.center();
     let st = Stroke::new(1.6, col);
     let line = |a: (f32, f32), b: (f32, f32)| {
@@ -519,7 +521,7 @@ pub fn filter_row(ui: &mut egui::Ui, text: &str, count: usize, on: bool, mark: R
     match mark {
         RowMark::None => {}
         RowMark::Proto(pr) => {
-            protocol_icon(p, pr, Pos2::new(x + 8.0, r.center().y), if on { theme::ACCENT() } else { theme::TEXT_DIM() });
+            protocol_icon(p, pr, Pos2::new(x + 8.0, r.center().y), theme::PROTO(pr));
             x += 26.0;
         }
         RowMark::State(s) => {
@@ -569,7 +571,8 @@ pub fn eyebrow(ui: &mut egui::Ui, text: &str) {
 /// A star to mark a favourite. Returns true when clicked.
 pub fn star(ui: &mut egui::Ui, rect: Rect, id: egui::Id, on: bool) -> bool {
     let resp = ui.interact(rect, id, Sense::click());
-    let col = if on { theme::ACCENT() } else if resp.hovered() { theme::TEXT() } else { theme::UNKNOWN() };
+    // Gold, not green: beside the green "reachable" tick two green signs would look alike.
+    let col = if on { theme::GOLD() } else if resp.hovered() { theme::TEXT() } else { theme::UNKNOWN() };
     let c = rect.center();
     let mut pts = Vec::with_capacity(10);
     for i in 0..10 {

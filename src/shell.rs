@@ -1145,7 +1145,7 @@ impl App {
                 ui.add_space(6.0);
                 if can_quick {
                     ui.horizontal(|ui| {
-                        kit::chip(ui, "SSH", theme::SYMBOL());
+                        kit::chip(ui, "SSH", theme::PROTO(Protocol::Ssh));
                         ui.label(tf!("Schnellverbindung zu {}", "Quick connect to {}", quick.title()));
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             ui.label(RichText::new("Enter").monospace().small().color(theme::TEXT_DIM()));
@@ -1167,7 +1167,9 @@ impl App {
                         } else if resp.hovered() {
                             ui.painter().rect_filled(rr, 10.0, theme::SURFACE_HI());
                         }
-                        crate::widgets::protocol_icon(ui.painter(), *p, Pos2::new(rr.left() + 22.0, rr.center().y), if on { theme::ACCENT() } else { theme::SYMBOL() });
+                        let ir = Rect::from_center_size(Pos2::new(rr.left() + 22.0, rr.center().y), Vec2::splat(28.0));
+                        ui.painter().rect_filled(ir, 8.0, theme::tint(theme::PROTO(*p), 0.16));
+                        crate::widgets::protocol_icon(ui.painter(), *p, ir.center(), theme::PROTO(*p));
                         let half = rr.width() / 2.0 - 48.0;
                         let name = crate::widgets::fit(ui, name, FontId::proportional(16.0), half);
                         ui.painter().text(Pos2::new(rr.left() + 44.0, rr.center().y), Align2::LEFT_CENTER, name, FontId::proportional(16.0), theme::TEXT());

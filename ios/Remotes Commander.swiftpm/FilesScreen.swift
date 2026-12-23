@@ -1214,7 +1214,7 @@ struct FileRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            HausBild(symbol: symbol, farbe: entry.isDirectory ? Haus.text : Haus.sehrLeise)
+            HausBild(symbol: symbol, farbe: entry.isDirectory ? Haus.text : Haus.sehrLeise, getoent: false)
                 .overlay(alignment: .bottomTrailing) {
                     if entry.isLink {
                         Image(systemName: "arrow.up.right.circle.fill")

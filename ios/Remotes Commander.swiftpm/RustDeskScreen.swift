@@ -362,8 +362,9 @@ struct RustDeskScreen: View {
             HausWarten(text: model.text)
         case .needPassword:
             ask(title: tr("Passwort der Gegenstelle", "Password of the remote peer"), text: tr("Das Passwort, das RustDesk auf \(target.peer) zeigt oder fest hinterlegt hat. Es wird nicht gespeichert.", "The password RustDesk shows on \(target.peer) or has permanently set. It is not saved.")) {
-                SecureField(tr("Passwort", "Password"), text: $password)
+                SecureField(tr("Passwort", "Password"), text: $password, prompt: Text(verbatim: ""))
                     .hausFeld()
+                .beschriftet(tr("Passwort", "Password"))
                     .onSubmit { sendPassword() }
                 Button(tr("Anmelden", "Sign in")) { sendPassword() }
                     .buttonStyle(.haupt)
@@ -375,9 +376,10 @@ struct RustDeskScreen: View {
                 text: model.status == .need2faAgain
                     ? tr("Der Code war nicht richtig. Bitte den aktuellen Code aus der Authenticator-App eingeben – den Eintrag zur RustDesk-ID \(target.peer) (\(hostName)).", "The code was not correct. Please enter the current code from the authenticator app – the entry for RustDesk ID \(target.peer) (\(hostName)).")
                     : tr("Die Gegenstelle verlangt den Code aus der Authenticator-App: den Eintrag zur RustDesk-ID \(target.peer) (\(hostName)).", "The remote peer asks for the code from the authenticator app: the entry for RustDesk ID \(target.peer) (\(hostName)).")) {
-                TextField("Code", text: $code)
+                TextField("Code", text: $code, prompt: Text(verbatim: ""))
                     .keyboardType(.numberPad)
                     .hausFeld()
+                .beschriftet("Code")
                 Toggle(tr("Diesem Gerät künftig vertrauen", "Trust this device from now on"), isOn: $trust)
                 Text(tr("Die Gegenstelle fragt dann so lange nicht mehr nach dem Code, wie dort eingestellt ist. Gilt bei Anmeldung mit dem festen Passwort.", "The remote peer then stops asking for the code for as long as is set there. Applies when signing in with the permanent password."))
                     .font(.footnote).foregroundStyle(Haus.leise).multilineTextAlignment(.center)

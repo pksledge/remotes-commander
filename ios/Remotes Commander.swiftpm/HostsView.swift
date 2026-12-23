@@ -34,6 +34,20 @@ enum Way: String, CaseIterable, Identifiable, Hashable {
         }
     }
 
+    /// One colour per kind of connection, so a pictogram is recognised before it is read.
+    /// The same colours as in the desktop app (`theme::PROTO`).
+    var color: Color {
+        switch self {
+        case .ssh: return Haus.mint
+        case .rdp: return Color(red: 0x3d / 255, green: 0xa5 / 255, blue: 0xf9 / 255)
+        case .vnc: return Color(red: 0xb8 / 255, green: 0x8c / 255, blue: 0xf7 / 255)
+        case .rustdesk: return Color(red: 0xf5 / 255, green: 0x9a / 255, blue: 0x4a / 255)
+        case .teamviewer: return Color(red: 0x1f / 255, green: 0xc8 / 255, blue: 0xd0 / 255)
+        case .web: return Color(red: 0xe3 / 255, green: 0xb8 / 255, blue: 0x3c / 255)
+        case .powershell: return Color(red: 0x8e / 255, green: 0x98 / 255, blue: 0xf8 / 255)
+        }
+    }
+
     /// The name `Host.remoteLinks` gives the link of this way.
     var linkName: String? {
         switch self {
@@ -63,6 +77,8 @@ extension Host {
 
     /// The picture of the host's file share (which is not one of the ways).
     static let shareSymbol = "externaldrive.connected.to.line.below"
+    /// Pink, as in the desktop app: a share is not one of the `Way`s, but recognised the same.
+    static let shareColor = Color(red: 0xf0 / 255, green: 0x7a / 255, blue: 0xb0 / 255)
 
     func link(for w: Way, sshConfig: String = "") -> URL? {
         guard let n = w.linkName else { return nil }
@@ -150,6 +166,13 @@ enum HostFilter: Hashable {
         }
     }
 
+    var symbolColor: Color? {
+        if case .way(let w) = self { return w.color }
+        // Gold, as on the hosts themselves.
+        if case .favorites = self { return Haus.gelb }
+        return nil
+    }
+
     func keeps(_ h: Host) -> Bool {
         switch self {
         case .all: return true
@@ -204,7 +227,7 @@ struct HostsView: View {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
                             ForEach(filters, id: \.self) { f in
-                                HausWahl(titel: f.title, symbol: f.symbol, zahl: f == .duplicates ? duplicateHosts.count : app.vault.hosts.filter { f.keeps($0) }.count, an: filter == f) { filter = f }
+                                HausWahl(titel: f.title, symbol: f.symbol, symbolFarbe: f.symbolColor, zahl: f == .duplicates ? duplicateHosts.count : app.vault.hosts.filter { f.keeps($0) }.count, an: filter == f) { filter = f }
                             }
                         }
                     }
@@ -727,9 +750,10 @@ struct SessionStates<Inhalt: View>: View {
     }
 }
 
-/// A pictogram to tap: one way to the host.
+/// A pictogram to tap: one way to the host, in its colour.
 struct WayButton: View {
     let symbol: String
+    let color: Color
     let name: String
     let action: () -> Void
 
@@ -737,9 +761,9 @@ struct WayButton: View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.subheadline.weight(.medium))
-                .foregroundStyle(Haus.text)
+                .foregroundStyle(color)
                 .frame(width: 44, height: 44)
-                .background { RoundedRectangle(cornerRadius: 10).fill(Haus.flaeche).overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Haus.linie)) }
+                .background { RoundedRectangle(cornerRadius: 10).fill(color.opacity(0.16)) }
                 .contentShape(Rectangle())
         }
         .buttonStyle(.borderless)
@@ -757,6 +781,7 @@ struct HostRow: View {
     private struct Entry: Identifiable {
         let id: String
         let symbol: String
+        let color: Color
         let name: String
         let action: () -> Void
     }
@@ -764,17 +789,17 @@ struct HostRow: View {
     /// One button per way; a web host gets one per page (up to two here).
     private var entries: [Entry] {
         var out: [Entry] = []
+        if let wake, WakePlan.macHex(host.mac) != nil {
+            out.append(Entry(id: "wake", symbol: "power", color: Haus.gelb, name: tr("Aufwecken", "Wake"), action: wake))
+        }
         for w in host.ways where w != .powershell {
             if w == .web {
                 for (i, page) in host.web.prefix(2).enumerated() {
-                    out.append(Entry(id: "web\(i)", symbol: w.symbol, name: tr("\(page.displayName) öffnen", "Open \(page.displayName)")) { open(.web, i) })
+                    out.append(Entry(id: "web\(i)", symbol: w.symbol, color: w.color, name: tr("\(page.displayName) öffnen", "Open \(page.displayName)")) { open(.web, i) })
                 }
             } else {
-                out.append(Entry(id: w.rawValue, symbol: w.symbol, name: tr("\(w.name) öffnen", "Open \(w.name)")) { open(w, 0) })
+                out.append(Entry(id: w.rawValue, symbol: w.symbol, color: w.color, name: tr("\(w.name) öffnen", "Open \(w.name)")) { open(w, 0) })
             }
-        }
-        if let wake, WakePlan.macHex(host.mac) != nil {
-            out.append(Entry(id: "wake", symbol: "power", name: tr("Aufwecken", "Wake"), action: wake))
         }
         return out
     }
@@ -815,7 +840,7 @@ struct HostRow: View {
                 HStack(spacing: 6) {
                     Text(host.displayName).font(.body.weight(.medium)).foregroundStyle(Haus.text)
                     if host.favorite {
-                        Image(systemName: "star.fill").font(.footnote).foregroundStyle(Haus.mint).accessibilityLabel(tr("Favorit", "Favorite"))
+                        Image(systemName: "star.fill").font(.footnote).foregroundStyle(Haus.gelb).accessibilityLabel(tr("Favorit", "Favorite"))
                     }
                 }
                 Text(host.subtitle)
@@ -831,7 +856,7 @@ struct HostRow: View {
 
     private func buttons(_ all: [Entry], most: Int) -> some View {
         HStack(spacing: 7) {
-            ForEach(all.prefix(most)) { e in WayButton(symbol: e.symbol, name: e.name, action: e.action) }
+            ForEach(all.prefix(most)) { e in WayButton(symbol: e.symbol, color: e.color, name: e.name, action: e.action) }
             if all.count > most {
                 Menu {
                     ForEach(all.dropFirst(most)) { e in Button(e.name, systemImage: e.symbol, action: e.action) }
@@ -902,18 +927,18 @@ struct HostDetail: View {
                     } else {
                         ConnectionRow(way: w, title: w.name, detail: target(w)) { open(w, 0) }
                         if w == .teamviewer, !host.teamviewerId.filter({ $0.isNumber }).isEmpty, Host.teamviewerSessionLink(host.teamviewerLink) != nil {
-                            ConnectionRow(symbol: "link", title: tr("TeamViewer-Sitzungslink", "TeamViewer session link"), detail: tr("öffnet TeamViewer oder den Browser", "opens TeamViewer or the browser")) { open(.teamviewer, 1) }
+                            ConnectionRow(symbol: "link", color: w.color, title: tr("TeamViewer-Sitzungslink", "TeamViewer session link"), detail: tr("öffnet TeamViewer oder den Browser", "opens TeamViewer or the browser")) { open(.teamviewer, 1) }
                         }
                         if w == .ssh {
-                            ConnectionRow(symbol: "folder", title: tr("Dateien", "Files"), detail: "SFTP · \(host.subtitle)", action: files)
+                            ConnectionRow(symbol: "folder", color: w.color, title: tr("Dateien", "Files"), detail: "SFTP · \(host.subtitle)", action: files)
                         }
                     }
                 }
                 if host.smb {
-                    ConnectionRow(symbol: Host.shareSymbol, title: tr("Dateifreigabe", "File share"), detail: host.shareLink(host.address.trimmingCharacters(in: .whitespaces)), action: share)
+                    ConnectionRow(symbol: Host.shareSymbol, color: Host.shareColor, title: tr("Dateifreigabe", "File share"), detail: host.shareLink(host.address.trimmingCharacters(in: .whitespaces)), action: share)
                 }
                 if let mac = WakePlan.macHex(host.mac) {
-                    ConnectionRow(symbol: "power", title: tr("Aufwecken", "Wake"), detail: "Wake-on-LAN · \(WakePlan.pretty(mac))") { waking = host }
+                    ConnectionRow(symbol: "power", color: Haus.gelb, title: tr("Aufwecken", "Wake"), detail: "Wake-on-LAN · \(WakePlan.pretty(mac))") { waking = host }
                 }
             } header: {
                 Text(tr("Verbindungen", "Connections"))
@@ -949,6 +974,7 @@ struct HostDetail: View {
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 Button(action: favorite) { Label(host.favorite ? tr("Aus den Favoriten nehmen", "Remove from favorites") : tr("Zu den Favoriten", "Add to favorites"), systemImage: host.favorite ? "star.fill" : "star") }
+                    .tint(host.favorite ? Haus.gelb : Haus.mint)
                 Button(tr("Bearbeiten", "Edit"), action: edit)
             }
         }
@@ -968,20 +994,45 @@ struct HostDetail: View {
     }
 }
 
+/// The name of a kind of connection with its pictogram in its colour (host editor).
+struct VerbindungsTitel: View {
+    let title: String
+    let symbol: String
+    let color: Color
+    init(_ title: String, symbol: String, color: Color) {
+        self.title = title
+        self.symbol = symbol
+        self.color = color
+    }
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: symbol)
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(color)
+                .frame(width: 32, height: 32)
+                .background(color.opacity(0.16), in: RoundedRectangle(cornerRadius: 8))
+                .accessibilityHidden(true)
+            Text(title)
+        }
+    }
+}
+
 struct ConnectionRow: View {
     let symbol: String
+    let color: Color
     let title: String
     let detail: String
     var enabled = true
     let action: () -> Void
 
     init(way: Way, title: String, detail: String, enabled: Bool = true, action: @escaping () -> Void) {
-        self.init(symbol: way.symbol, title: title, detail: detail, enabled: enabled, action: action)
+        self.init(symbol: way.symbol, color: way.color, title: title, detail: detail, enabled: enabled, action: action)
     }
 
     /// A row that is not one of the ways (the host's files).
-    init(symbol: String, title: String, detail: String, enabled: Bool = true, action: @escaping () -> Void) {
+    init(symbol: String, color: Color, title: String, detail: String, enabled: Bool = true, action: @escaping () -> Void) {
         self.symbol = symbol
+        self.color = color
         self.title = title
         self.detail = detail
         self.enabled = enabled
@@ -991,10 +1042,10 @@ struct ConnectionRow: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 12) {
-                HausBild(symbol: symbol)
+                HausBild(symbol: symbol, farbe: color)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).fontWeight(.medium).foregroundStyle(Haus.text)
-                    Text(detail).font(.footnote.monospaced()).foregroundStyle(Haus.leise).lineLimit(1)
+                    Text(detail).font(.footnote.monospaced()).foregroundStyle(Haus.leise).lineLimit(1).minimumScaleFactor(0.75)
                 }
                 Spacer()
                 if enabled {
@@ -1041,44 +1092,47 @@ struct HostEditor: View {
         NavigationStack {
             HausFormular {
                 Section(tr("Allgemein", "General")) {
-                    TextField(tr("Bezeichnung", "Label"), text: $host.label)
-                    TextField(tr("Adresse (IP, Name oder SSH-Alias)", "Address (IP, name or SSH alias)"), text: $host.address)
+                    TextField(tr("Bezeichnung", "Label"), text: $host.label, prompt: Text(tr("z. B. Webserver", "e.g. Web server"))).beschriftet(tr("Bezeichnung", "Label"))
+                    TextField(tr("Adresse", "Address"), text: $host.address, prompt: Text(tr("IP, Name oder SSH-Alias", "IP, name or SSH alias"))).beschriftet(tr("Adresse", "Address"))
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                     // Taken when the first one doesn't answer (away from home, say).
-                    TextField(tr("Zweite Adresse, z. B. Tailscale-Name (optional)", "Second address, e.g. Tailscale name (optional)"), text: $host.address2)
+                    TextField(tr("Zweite Adresse", "Second address"), text: $host.address2, prompt: Text(tr("optional, z. B. Tailscale-Name", "optional, e.g. Tailscale name"))).beschriftet(tr("Zweite Adresse", "Second address"))
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                     Picker(tr("Art", "Type"), selection: $host.kind) {
                         ForEach(Self.kinds, id: \.0) { key, name in Text(tr(name)).tag(key) }
                     }
-                    TextField(tr("Gruppe", "Group"), text: $host.group)
-                    TextField(tr("Tags, durch Komma getrennt", "Tags, separated by commas"), text: $host.tags)
+                    TextField(tr("Gruppe", "Group"), text: $host.group, prompt: Text(tr("optional", "optional"))).beschriftet(tr("Gruppe", "Group"))
+                    TextField("Tags", text: $host.tags, prompt: Text(tr("durch Komma getrennt", "separated by commas"))).beschriftet("Tags")
                         .textInputAutocapitalization(.never)
                     Toggle(tr("Favorit", "Favorite"), isOn: $host.favorite)
-                    HStack {
-                        ForEach(0..<Theme.hostColors.count, id: \.self) { i in
-                            let on = ((host.color % Theme.hostColors.count) + Theme.hostColors.count) % Theme.hostColors.count == i
-                            Button { host.color = i } label: {
-                                Circle()
-                                    .fill(Theme.hostColor(i))
-                                    .frame(width: 26, height: 26)
-                                    .overlay { if on { Image(systemName: "checkmark").font(.footnote.weight(.bold)).foregroundStyle(Haus.grund) } }
-                                    .overlay(Circle().stroke(Haus.text, lineWidth: on ? 2 : 0).padding(-3))
-                                    .frame(maxWidth: .infinity, minHeight: 44)
-                                    .contentShape(Rectangle())
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(tr("Farbe", "Color")).font(.footnote).foregroundStyle(Haus.leise)
+                        HStack {
+                            ForEach(0..<Theme.hostColors.count, id: \.self) { i in
+                                let on = ((host.color % Theme.hostColors.count) + Theme.hostColors.count) % Theme.hostColors.count == i
+                                Button { host.color = i } label: {
+                                    Circle()
+                                        .fill(Theme.hostColor(i))
+                                        .frame(width: 26, height: 26)
+                                        .overlay { if on { Image(systemName: "checkmark").font(.footnote.weight(.bold)).foregroundStyle(Haus.grund) } }
+                                        .overlay(Circle().stroke(Haus.text, lineWidth: on ? 2 : 0).padding(-3))
+                                        .frame(maxWidth: .infinity, minHeight: 44)
+                                        .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.borderless)
+                                .accessibilityLabel(tr("Farbe \(i + 1)", "Color \(i + 1)"))
+                                .accessibilityAddTraits(on ? .isSelected : [])
                             }
-                            .buttonStyle(.borderless)
-                            .accessibilityLabel(tr("Farbe \(i + 1)", "Color \(i + 1)"))
-                            .accessibilityAddTraits(on ? .isSelected : [])
                         }
                     }
                 }
 
                 Section {
-                    Toggle(isOn: $host.ssh) { Label("SSH", systemImage: Way.ssh.symbol) }
+                    Toggle(isOn: $host.ssh) { VerbindungsTitel("SSH", symbol: Way.ssh.symbol, color: Way.ssh.color) }
                     if host.ssh {
-                        TextField(tr("Benutzername", "Username"), text: $host.username)
+                        TextField(tr("Benutzername", "Username"), text: $host.username, prompt: Text(verbatim: "")).beschriftet(tr("Benutzername", "Username"))
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
                         portRow("Port", $host.port, 22)
@@ -1091,8 +1145,8 @@ struct HostEditor: View {
                                 Text(tr("\(host.keyName) (vom PC)", "\(host.keyName) (from the PC)")).tag(host.identityFile)
                             }
                         }
-                        SecureField(tr("Kennwort (nur ohne Schlüssel)", "Password (only without a key)"), text: $host.password)
-                        TextField(tr("Nach Anmeldung ausführen (optional)", "Run after login (optional)"), text: $host.startupCommand)
+                        SecureField(tr("Kennwort", "Password"), text: $host.password, prompt: Text(tr("nur ohne Schlüssel", "only without a key"))).beschriftet(tr("Kennwort", "Password"))
+                        TextField(tr("Nach Anmeldung ausführen", "Run after login"), text: $host.startupCommand, prompt: Text(tr("optional", "optional"))).beschriftet(tr("Nach Anmeldung ausführen", "Run after login"))
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
                             .font(.system(.body, design: .monospaced))
@@ -1100,31 +1154,31 @@ struct HostEditor: View {
                 }
 
                 Section {
-                    Toggle(isOn: $host.rdp) { Label(tr("Remotedesktop", "Remote Desktop"), systemImage: Way.rdp.symbol) }
+                    Toggle(isOn: $host.rdp) { VerbindungsTitel(tr("Remotedesktop", "Remote Desktop"), symbol: Way.rdp.symbol, color: Way.rdp.color) }
                         .onChange(of: host.rdp) { _, on in
                             if on && host.rdpPort == 0 { host.rdpPort = 3389 }
                         }
                     if host.rdp {
                         portRow("Port", $host.rdpPort, 3389)
-                        TextField(tr("Windows-Benutzer", "Windows user"), text: $host.windowsUser)
+                        TextField(tr("Windows-Benutzer", "Windows user"), text: $host.windowsUser, prompt: Text(verbatim: "")).beschriftet(tr("Windows-Benutzer", "Windows user"))
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
-                        SecureField(tr("Windows-Kennwort (optional)", "Windows password (optional)"), text: $host.windowsPassword)
+                        SecureField(tr("Windows-Kennwort", "Windows password"), text: $host.windowsPassword, prompt: Text(tr("optional", "optional"))).beschriftet(tr("Windows-Kennwort", "Windows password"))
                     }
                 } footer: {
                     if host.rdp { HausFuss(tr("Öffnet den Rechner in dieser App. Ohne Kennwort fragt die App beim Verbinden; ein Benutzer aus einer Domäne als DOMÄNE\\benutzer.", "Opens the computer inside this app. Without a password the app asks when connecting; enter a domain user as DOMAIN\\user.")) }
                 }
 
                 Section {
-                    Toggle(isOn: $host.smb) { Label(tr("Dateifreigabe (SMB)", "File share (SMB)"), systemImage: Host.shareSymbol) }
+                    Toggle(isOn: $host.smb) { VerbindungsTitel(tr("Dateifreigabe (SMB)", "File share (SMB)"), symbol: Host.shareSymbol, color: Host.shareColor) }
                     if host.smb {
-                        TextField(tr("Freigabe, z. B. Daten oder Daten/Bilder", "Share, e.g. Data or Data/Pictures"), text: $host.smbShare)
+                        TextField(tr("Freigabe", "Share"), text: $host.smbShare, prompt: Text(tr("z. B. Daten oder Daten/Bilder", "e.g. Data or Data/Pictures"))).beschriftet(tr("Freigabe", "Share"))
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
-                        TextField(tr("Benutzer (leer = SSH-Benutzer)", "User (empty = SSH user)"), text: $host.windowsUser)
+                        TextField(tr("Benutzer", "User"), text: $host.windowsUser, prompt: Text(tr("leer = SSH-Benutzer", "empty = SSH user"))).beschriftet(tr("Benutzer", "User"))
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
-                        SecureField(tr("Kennwort (leer = SSH-Kennwort)", "Password (empty = SSH password)"), text: $host.windowsPassword)
+                        SecureField(tr("Kennwort", "Password"), text: $host.windowsPassword, prompt: Text(tr("leer = SSH-Kennwort", "empty = SSH password"))).beschriftet(tr("Kennwort", "Password"))
                     }
                 } footer: {
                     if host.smb {
@@ -1133,38 +1187,38 @@ struct HostEditor: View {
                 }
 
                 Section {
-                    Toggle(isOn: $host.vnc) { Label(tr("VNC / Bildschirmfreigabe", "VNC / Screen Sharing"), systemImage: Way.vnc.symbol) }
+                    Toggle(isOn: $host.vnc) { VerbindungsTitel(tr("VNC / Bildschirmfreigabe", "VNC / Screen Sharing"), symbol: Way.vnc.symbol, color: Way.vnc.color) }
                         .onChange(of: host.vnc) { _, on in
                             if on && host.vncPort == 0 { host.vncPort = 5900 }
                         }
                     if host.vnc {
                         portRow("Port", $host.vncPort, 5900)
-                        TextField(tr("Benutzer (Mac)", "User (Mac)"), text: $host.vncUser)
+                        TextField(tr("Benutzer (Mac)", "User (Mac)"), text: $host.vncUser, prompt: Text(verbatim: "")).beschriftet(tr("Benutzer (Mac)", "User (Mac)"))
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
-                        SecureField(tr("Kennwort", "Password"), text: $host.vncPassword)
+                        SecureField(tr("Kennwort", "Password"), text: $host.vncPassword, prompt: Text(verbatim: "")).beschriftet(tr("Kennwort", "Password"))
                     }
                 } footer: {
                     if host.vnc { HausFuss(tr("Öffnet den Bildschirm in dieser App. Am Mac mit Benutzer und Kennwort des Macs (Bildschirmfreigabe), sonst genügt das VNC-Kennwort.", "Opens the screen inside this app. On a Mac with the Mac's user and password (Screen Sharing), otherwise the VNC password is enough.")) }
                 }
 
                 Section {
-                    Toggle(isOn: $host.rustdesk) { Label("RustDesk", systemImage: Way.rustdesk.symbol) }
+                    Toggle(isOn: $host.rustdesk) { VerbindungsTitel("RustDesk", symbol: Way.rustdesk.symbol, color: Way.rustdesk.color) }
                     if host.rustdesk {
-                        TextField(tr("RustDesk-ID (leer = Adresse)", "RustDesk ID (empty = address)"), text: $host.rustdeskId)
+                        TextField(tr("RustDesk-ID", "RustDesk ID"), text: $host.rustdeskId, prompt: Text(tr("leer = Adresse", "empty = address"))).beschriftet(tr("RustDesk-ID", "RustDesk ID"))
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
-                        SecureField(tr("Kennwort", "Password"), text: $host.rustdeskPassword)
+                        SecureField(tr("Kennwort", "Password"), text: $host.rustdeskPassword, prompt: Text(verbatim: "")).beschriftet(tr("Kennwort", "Password"))
                     }
                 }
 
                 Section {
-                    Toggle(isOn: $host.teamviewer) { Label("TeamViewer", systemImage: Way.teamviewer.symbol) }
+                    Toggle(isOn: $host.teamviewer) { VerbindungsTitel("TeamViewer", symbol: Way.teamviewer.symbol, color: Way.teamviewer.color) }
                     if host.teamviewer {
-                        TextField(tr("TeamViewer-ID", "TeamViewer ID"), text: $host.teamviewerId)
+                        TextField(tr("TeamViewer-ID", "TeamViewer ID"), text: $host.teamviewerId, prompt: Text(verbatim: "")).beschriftet(tr("TeamViewer-ID", "TeamViewer ID"))
                             .keyboardType(.numbersAndPunctuation)
-                        SecureField(tr("Kennwort", "Password"), text: $host.teamviewerPassword)
-                        TextField(tr("Sitzungslink (optional)", "Session link (optional)"), text: $host.teamviewerLink)
+                        SecureField(tr("Kennwort", "Password"), text: $host.teamviewerPassword, prompt: Text(verbatim: "")).beschriftet(tr("Kennwort", "Password"))
+                        TextField(tr("Sitzungslink", "Session link"), text: $host.teamviewerLink, prompt: Text(tr("optional", "optional"))).beschriftet(tr("Sitzungslink", "Session link"))
                             .keyboardType(.URL)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
@@ -1176,16 +1230,16 @@ struct HostEditor: View {
 
                 ForEach($host.web.indices, id: \.self) { i in
                     Section {
-                        TextField("Name", text: $host.web[i].label)
-                        TextField(tr("Adresse, z. B. https://192.168.1.10:8006", "Address, e.g. https://192.168.1.10:8006"), text: $host.web[i].url)
+                        TextField("Name", text: $host.web[i].label, prompt: Text(tr("z. B. Proxmox", "e.g. Proxmox"))).beschriftet("Name")
+                        TextField(tr("Adresse", "Address"), text: $host.web[i].url, prompt: Text("https://192.168.1.10:8006")).beschriftet(tr("Adresse", "Address"))
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
                             .keyboardType(.URL)
                             .font(.system(.body, design: .monospaced))
-                        TextField(tr("Benutzer", "User"), text: $host.web[i].username)
+                        TextField(tr("Benutzer", "User"), text: $host.web[i].username, prompt: Text(verbatim: "")).beschriftet(tr("Benutzer", "User"))
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
-                        SecureField(tr("Kennwort", "Password"), text: $host.web[i].password)
+                        SecureField(tr("Kennwort", "Password"), text: $host.web[i].password, prompt: Text(verbatim: "")).beschriftet(tr("Kennwort", "Password"))
                         Toggle(tr("Anmeldung ausfüllen", "Fill in login"), isOn: $host.web[i].fill)
                         if host.web[i].fill {
                             Toggle(tr("… und gleich anmelden", "… and sign in right away"), isOn: $host.web[i].submit)
@@ -1193,7 +1247,7 @@ struct HostEditor: View {
                         Toggle(tr("Eigenes Zertifikat annehmen", "Accept self-signed certificate"), isOn: $host.web[i].selfSigned)
                         Button(tr("Seite entfernen", "Remove page"), role: .destructive) { host.web.remove(at: i) }
                     } header: {
-                        Label(tr("Web · Seite \(i + 1)", "Web · Page \(i + 1)"), systemImage: Way.web.symbol)
+                        VerbindungsTitel(tr("Web · Seite \(i + 1)", "Web · Page \(i + 1)"), symbol: Way.web.symbol, color: Way.web.color)
                     }
                 }
 
@@ -1210,7 +1264,7 @@ struct HostEditor: View {
                 }
 
                 Section {
-                    TextField(tr("MAC-Adresse, z. B. 00:11:22:33:44:55", "MAC address, e.g. 00:11:22:33:44:55"), text: $host.mac)
+                    TextField(tr("MAC-Adresse", "MAC address"), text: $host.mac, prompt: Text("00:11:22:33:44:55")).beschriftet(tr("MAC-Adresse", "MAC address"))
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .font(.system(.body, design: .monospaced))

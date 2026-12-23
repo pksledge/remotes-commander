@@ -75,8 +75,8 @@ fn note(ui: &mut egui::Ui, t: &str) {
 fn page_head(ui: &mut egui::Ui, p: Protocol, about: &str, on: Option<&mut bool>) {
     ui.horizontal(|ui| {
         let (r, _) = ui.allocate_exact_size(Vec2::splat(44.0), Sense::hover());
-        ui.painter().rect_filled(r, 10.0, theme::SURFACE_HI());
-        protocol_icon(ui.painter(), p, r.center(), theme::SYMBOL());
+        ui.painter().rect_filled(r, 10.0, theme::tint(theme::PROTO(p), 0.16));
+        protocol_icon(ui.painter(), p, r.center(), theme::PROTO(p));
         // Room for the switch and its word first, so a long description wraps
         // instead of squeezing "eingeschaltet" onto two lines.
         let reserve = if on.is_some() {
@@ -165,7 +165,7 @@ impl App {
                         }
                         Page::Proto(pr) => {
                             let is_on = h.has(pr);
-                            protocol_icon(p, pr, ic, if on { theme::ACCENT() } else if is_on { theme::SYMBOL() } else { theme::UNKNOWN() });
+                            protocol_icon(p, pr, ic, if is_on { theme::PROTO(pr) } else { theme::UNKNOWN() });
                             (pr.short(), Some(is_on))
                         }
                     };

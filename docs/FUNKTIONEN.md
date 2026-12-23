@@ -1,6 +1,6 @@
 # Remotes! Commander 2 – Funktionen
 
-Diese Beschreibung gibt den Stand des Quelltexts wieder (Desktop-App 2.5.0,
+Diese Beschreibung gibt den Stand des Quelltexts wieder (Desktop-App 2.5.2,
 Sync-Server 1.5.2). Sie beschreibt, was der Code tut – nicht, was geplant ist.
 
 ## Inhalt
@@ -825,6 +825,8 @@ im Datenordner.
 ## Die App für iPhone und iPad
 
 ![Hostliste (iPhone)](bilder/ios-hosts.png)
+
+![Host bearbeiten (iPhone)](bilder/ios-formular.png)
 
 Die App liest und schreibt **dieselben Daten** wie die Desktop-App: dasselbe
 Backup-Format, dieselben Abgleichsregeln, dieselben Schlüssel-Markierungen,

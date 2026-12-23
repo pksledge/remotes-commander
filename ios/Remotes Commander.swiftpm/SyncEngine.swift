@@ -390,8 +390,11 @@ final class SyncEngine: ObservableObject {
             while !Task.isCancelled {
                 guard let self, self.config.enabled else { return }
                 let since = self.revision
+                // While offline only a short question: the notice goes as soon as the server
+                // answers, not when its 25 s are over.
+                let wait = self.offline || fails > 0 ? 1 : 25
                 do {
-                    let r = try await self.call("GET", "/api/v1/wait?since=\(since)&timeout=25", timeout: 25)
+                    let r = try await self.call("GET", "/api/v1/wait?since=\(since)&timeout=\(wait)", timeout: TimeInterval(wait))
                     let rev = (r.json["revision"] as? NSNumber)?.uint64Value ?? since
                     if r.status == 200 {
                         fails = 0
@@ -401,7 +404,10 @@ final class SyncEngine: ObservableObject {
                         fails += 1
                     }
                 } catch {
-                    if !self.offline {
+                    if Task.isCancelled { return }
+                    // One broken request says nothing: iOS cuts the waiting one when the app
+                    // goes into the background. Only the second failure in a row is "offline".
+                    if fails > 0, !self.offline {
                         self.offline = true
                         self.status = tr("Offline – Änderungen bleiben auf diesem Gerät und werden nachgereicht.", "Offline – changes stay on this device and are sent later.")
                         self.isError = true
@@ -601,9 +607,11 @@ final class SyncEngine: ObservableObject {
                 KeyShare.note(keys.map { KeyMarks.fingerprint($0.publicKey) })
                 if let cfg { app.sshConfig = cfg }
                 if let known { app.knownHosts = known }
-                app.saveQuietly()
                 base = merged
-                saveBase()
+                // The shared state is remembered on disk only when the hosts are there: with
+                // old hosts beside a new shared state, the next start would take the old
+                // values for a change made here and overwrite the other devices'.
+                if app.saveQuietly() { saveBase() }
                 revision = rev
                 lastSync = t
                 offline = false
@@ -618,9 +626,12 @@ final class SyncEngine: ObservableObject {
             let text = error.localizedDescription
             // By the kind of failure, not by its words – those depend on the language.
             let unreachable = (error as? MiniHTTP.Failure)?.isOffline ?? false
-            offline = unreachable
-            isError = true
-            status = unreachable ? tr("Offline – Änderungen bleiben auf diesem Gerät und werden nachgereicht.", "Offline – changes stay on this device and are sent later.") : text
+            // The first failure is tried again quietly, see `startWatching`.
+            if !unreachable || offline || retries > 0 {
+                offline = unreachable
+                isError = true
+                status = unreachable ? tr("Offline – Änderungen bleiben auf diesem Gerät und werden nachgereicht.", "Offline – changes stay on this device and are sent later.") : text
+            }
             if config.enabled {
                 retryTask?.cancel()
                 let pause = syncRetryNanoseconds(retries)

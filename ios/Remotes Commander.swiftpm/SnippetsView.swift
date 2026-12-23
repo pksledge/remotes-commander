@@ -285,8 +285,8 @@ struct SnippetEditor: View {
     var body: some View {
         NavigationStack {
             HausFormular {
-                TextField("Name", text: $snippet.name)
-                TextField(tr("Kategorie (leer = Meine Snippets)", "Category (empty = My snippets)"), text: $snippet.group)
+                TextField("Name", text: $snippet.name, prompt: Text(verbatim: "")).beschriftet("Name")
+                TextField(tr("Kategorie", "Category"), text: $snippet.group, prompt: Text(tr("leer = Meine Snippets", "empty = My snippets"))).beschriftet(tr("Kategorie", "Category"))
                 Section(tr("Befehl", "Command")) {
                     TextEditor(text: $snippet.command)
                         .font(.system(.body, design: .monospaced))

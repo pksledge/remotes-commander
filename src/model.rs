@@ -1496,14 +1496,13 @@ impl Vault {
         number_web_pages(&mut self.hosts, &mut self.workspaces)
     }
 
-    pub fn save(&self) {
-        let Some(path) = Self::path() else { return };
+    /// False: not written, the last good state is still on disk.
+    pub fn save(&self) -> bool {
+        let Some(path) = Self::path() else { return false };
         if let Some(dir) = path.parent() {
             let _ = std::fs::create_dir_all(dir);
         }
-        if let Ok(text) = serde_json::to_string_pretty(self) {
-            let _ = crate::protect::write(&path, &text);
-        }
+        serde_json::to_string_pretty(self).is_ok_and(|text| crate::protect::write(&path, &text).is_ok())
     }
 
     /// Adds the hosts from ~/.ssh/config that are not in the vault yet. Returns how many.

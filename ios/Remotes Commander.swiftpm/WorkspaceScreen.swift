@@ -222,7 +222,7 @@ struct WorkspaceEditor: View {
         NavigationStack {
             HausFormular {
                 Section {
-                    TextField(tr("Name, z. B. Server 1 · Proxmox", "Name, e.g. Server 1 · Proxmox"), text: $workspace.name)
+                    TextField("Name", text: $workspace.name, prompt: Text(tr("z. B. Server 1 · Proxmox", "e.g. Server 1 · Proxmox"))).beschriftet("Name")
                 } footer: {
                     HausFuss(tr("Ohne Namen heißt er nach seinen beiden Seiten.", "Without a name it is called after its two sides."))
                 }
@@ -487,7 +487,7 @@ struct WorkspaceScreen: View {
         let here = w == .powershell
             ? tr("PowerShell-Fernzugriff gibt es nur am PC und am Mac.", "PowerShell remoting is only available on PC and Mac.")
             : tr("\(w.name) läuft auf dem iPhone und iPad in einer eigenen App und lässt sich hier nicht daneben anzeigen.", "\(w.name) runs in its own app on iPhone and iPad and cannot be shown side by side here.")
-        return HausHinweis(symbol: w.symbol, titel: "\(w.name) · \(h.displayName)", text: here) {
+        return HausHinweis(symbol: w.symbol, symbolFarbe: w.color, titel: "\(w.name) · \(h.displayName)", text: here) {
             if w != .powershell, let url = h.link(for: w, sshConfig: app.sshConfig) {
                 Button(tr("\(w.name) öffnen", "Open \(w.name)")) {
                     app.noteConnection(h, target: h.address, kind: w.name)

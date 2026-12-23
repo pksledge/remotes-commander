@@ -656,6 +656,14 @@ fn save_json<T: Serialize>(name: &str, value: &T) {
     }
 }
 
+/// The hosts are written before the shared state is remembered, and it is remembered only
+/// if that worked. The other way round, an app that ends in between starts with old hosts
+/// and a new shared state: the old values then look like a change made here and overwrite
+/// what the other devices changed.
+fn hosts_before_base(saved: bool, save: impl FnOnce() -> bool) -> bool {
+    saved || save()
+}
+
 fn remove_local(name: &str) {
     if let Some(dir) = local_dir() {
         let _ = std::fs::remove_file(dir.join(name));
@@ -1560,7 +1568,10 @@ impl App {
                 } else if keys > 0 {
                     self.toast(ctx, tf!("{keys} SSH-Schlüssel vom gemeinsamen Speicherort übernommen", "{keys} SSH keys imported from the shared storage location"));
                 }
-                if !self.demo {
+                if !self.demo && hosts_before_base(!self.dirty, || {
+                    self.vault.number_web_pages();
+                    self.vault.save()
+                }) {
                     save_json("sync_base.json", &done.merged);
                 }
                 let first = joining;
@@ -2357,6 +2368,23 @@ mod tests {
 
     fn snap(hosts: Vec<Host>) -> Snapshot {
         Snapshot { hosts, ..Default::default() }
+    }
+
+    /// Old hosts beside a newer shared state (the app ended in between) would push the old
+    /// address over the one changed elsewhere. So the hosts come first, and without them the
+    /// old shared state stays – then the other device's change arrives as it should.
+    #[test]
+    fn old_hosts_never_stand_beside_a_newer_shared_state() {
+        let old = snap(vec![host(1, "PC", "192.0.2.1")]);
+        let new = snap(vec![host(1, "PC", "192.0.2.2")]);
+        assert_eq!(merge(Some(&new), &old, &new).hosts[0].address, "192.0.2.1", "what the order prevents");
+        assert_eq!(merge(Some(&old), &old, &new).hosts[0].address, "192.0.2.2");
+        assert_eq!(merge(Some(&old), &new, &new).hosts[0].address, "192.0.2.2");
+        let mut tried = false;
+        assert!(!hosts_before_base(false, || { tried = true; false }), "not saved: the shared state is not remembered");
+        assert!(tried);
+        assert!(hosts_before_base(false, || true));
+        assert!(hosts_before_base(true, || unreachable!()));
     }
 
     #[test]

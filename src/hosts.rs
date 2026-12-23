@@ -860,11 +860,8 @@ impl App {
         let p = ui.painter();
         let name = fit(ui, h.display_name(), theme::heavy(16.0), tw);
         p.text(Pos2::new(text_x, r.top() + 25.0), Align2::LEFT_CENTER, name, theme::heavy(16.0), theme::TEXT());
-        let silent = self.reach.status(h.id) == Some(false);
-        let sub = if silent { t!("antwortet nicht", "not responding").to_string() } else { where_line(h) };
-        let font = if silent { FontId::proportional(14.0) } else { FontId::monospace(13.0) };
-        let sub = fit(ui, &sub, font.clone(), tw + 24.0);
-        p.text(Pos2::new(text_x, r.top() + 47.0), Align2::LEFT_CENTER, sub, font, if silent { theme::WARN() } else { theme::TEXT_DIM() });
+        let sub = fit(ui, &where_line(h), FontId::monospace(13.0), tw + 24.0);
+        p.text(Pos2::new(text_x, r.top() + 47.0), Align2::LEFT_CENTER, sub, FontId::monospace(13.0), theme::TEXT_DIM());
         // The pictograms sit on the left of the bottom line.
         let mut probe = None;
         let used = {
@@ -874,6 +871,14 @@ impl App {
             }
             n as f32 * (PIC + GAP) - if n > 0 { GAP } else { 0.0 }
         };
+        // Beside them, where there is room, what the triangle on the picture means.
+        if self.reach.status(h.id) == Some(false) {
+            let g = ui.painter().layout_no_wrap(t!("antwortet nicht", "not responding").to_string(), FontId::proportional(14.0), theme::WARN());
+            let at = Pos2::new(r.right() - 14.0 - g.size().x, r.top() + 91.0 - g.size().y / 2.0);
+            if at.x > r.left() + 14.0 + used + 10.0 {
+                ui.painter().galley(at, g, theme::WARN());
+            }
+        }
         self.pictograms(ui, h, Pos2::new(r.left() + 14.0 + used, r.top() + 91.0), PIC, &mut probe);
         if probe.is_some() {
             *act = probe;
@@ -1181,7 +1186,11 @@ fn check_line(ui: &mut egui::Ui, l: &crate::check::Line) {
         ui.spacing_mut().item_spacing.x = 8.0;
         if l.mark == crate::check::Mark::Info {
             // Not a state: something the check found out on the way.
-            ui.add_space(18.0);
+            let (r, _) = ui.allocate_exact_size(Vec2::splat(16.0), Sense::hover());
+            let (c, s) = (r.center(), Stroke::new(1.5, theme::TEXT_DIM()));
+            ui.painter().line_segment([c - Vec2::new(5.0, 0.0), c + Vec2::new(5.0, 0.0)], s);
+            ui.painter().line_segment([c + Vec2::new(1.0, -4.0), c + Vec2::new(5.0, 0.0)], s);
+            ui.painter().line_segment([c + Vec2::new(1.0, 4.0), c + Vec2::new(5.0, 0.0)], s);
         } else {
             kit::state_mark(ui, l.mark.state(), 16.0);
         }
@@ -1201,15 +1210,18 @@ fn connection_row(ui: &mut egui::Ui, key: (u64, u8, usize), p: Protocol, name: &
     let hot = resp.hovered();
     let painter = ui.painter();
     painter.rect_filled(r, 12.0, if hot { theme::SURFACE_HI() } else { theme::BG() });
-    painter.rect_stroke(r, 12.0, Stroke::new(1.0, if hot { theme::ACCENT().gamma_multiply(0.6) } else { theme::BORDER() }), StrokeKind::Inside);
-    protocol_icon(painter, p, Pos2::new(r.left() + 24.0, r.center().y), if hot { theme::ACCENT() } else { theme::SYMBOL() });
+    painter.rect_stroke(r, 12.0, Stroke::new(1.0, if hot { theme::PROTO(p).gamma_multiply(0.7) } else { theme::BORDER() }), StrokeKind::Inside);
+    let col = theme::PROTO(p);
+    let ir = Rect::from_center_size(Pos2::new(r.left() + 26.0, r.center().y), Vec2::splat(34.0));
+    painter.rect_filled(ir, 9.0, theme::tint(col, 0.16));
+    protocol_icon(painter, p, ir.center(), col);
     let alt_w = painter.layout_no_wrap(alt_label.to_string(), FontId::proportional(14.0), theme::TEXT()).size().x + 20.0;
-    let tw = r.width() - 46.0 - alt_w - 18.0;
+    let tw = r.width() - 52.0 - alt_w - 18.0;
     let n = fit(ui, name, FontId::proportional(16.0), tw);
     let t = fit(ui, target, FontId::monospace(12.5), tw);
     let painter = ui.painter();
-    painter.text(Pos2::new(r.left() + 46.0, r.center().y - 11.0), Align2::LEFT_CENTER, n, FontId::proportional(16.0), theme::TEXT());
-    painter.text(Pos2::new(r.left() + 46.0, r.center().y + 12.0), Align2::LEFT_CENTER, t, FontId::monospace(12.5), theme::TEXT_DIM());
+    painter.text(Pos2::new(r.left() + 52.0, r.center().y - 11.0), Align2::LEFT_CENTER, n, FontId::proportional(16.0), theme::TEXT());
+    painter.text(Pos2::new(r.left() + 52.0, r.center().y + 12.0), Align2::LEFT_CENTER, t, FontId::monospace(12.5), theme::TEXT_DIM());
     let ar = Rect::from_min_size(Pos2::new(r.right() - alt_w - 9.0, r.center().y - 16.0), Vec2::new(alt_w, 32.0));
     let alt = ui.interact(ar, ui.scope_id().with(("alt", key)), Sense::click());
     let painter = ui.painter();

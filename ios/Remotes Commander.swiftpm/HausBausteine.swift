@@ -265,17 +265,26 @@ struct HausFuss: View {
     }
 }
 
-/// A picture on a quiet tile. Grey unless `farbe` says something (a colour someone chose).
+/// A picture on a quiet tile. Grey unless `farbe` says something (a colour someone chose,
+/// a kind of connection): then the tile is tinted with it.
 struct HausBild: View {
     let symbol: String
-    var farbe: Color = Haus.leise
+    /// Without a colour of its own: grey on the plain surface.
+    var farbe: Color?
+    var getoent = true
     @ScaledMetric(relativeTo: .body) private var seite: CGFloat = 40
     var body: some View {
         Image(systemName: symbol)
             .font(.body.weight(.medium))
-            .foregroundStyle(farbe)
+            .foregroundStyle(farbe ?? Haus.leise)
             .frame(width: min(seite, 60), height: min(seite, 60))
-            .background { RoundedRectangle(cornerRadius: 10).fill(Haus.flaeche).overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Haus.linie)) }
+            .background {
+                if let farbe, getoent {
+                    RoundedRectangle(cornerRadius: 10).fill(farbe.opacity(0.16))
+                } else {
+                    RoundedRectangle(cornerRadius: 10).fill(Haus.flaeche).overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Haus.linie))
+                }
+            }
             .accessibilityHidden(true)
     }
 }
@@ -284,13 +293,15 @@ struct HausBild: View {
 struct HausWahl: View {
     let titel: String
     var symbol: String?
+    /// A colour of its own for the picture (the kinds of connection have one).
+    var symbolFarbe: Color?
     var zahl: Int?
     let an: Bool
     let action: () -> Void
     var body: some View {
         Button(action: action) {
             HStack(spacing: 7) {
-                if let symbol { Image(systemName: symbol).font(.footnote) }
+                if let symbol { Image(systemName: symbol).font(.footnote).foregroundStyle(symbolFarbe ?? (an ? Haus.mint : Haus.text)) }
                 Text(titel).font(.subheadline.weight(.medium))
                 if let zahl { Text("\(zahl)").font(.footnote).monospacedDigit().foregroundStyle(an ? Haus.mint : Haus.sehrLeise) }
             }
@@ -388,6 +399,7 @@ extension HausStatusleiste where Rechts == EmptyView {
 struct HausHinweis<Weiter: View>: View {
     var zustand: HausZustand?
     var symbol: String?
+    var symbolFarbe: Color?
     let titel: String
     var text: String?
     @ViewBuilder let weiter: Weiter
@@ -395,7 +407,7 @@ struct HausHinweis<Weiter: View>: View {
         ScrollView {
             VStack(spacing: 14) {
                 if let symbol {
-                    Image(systemName: symbol).font(.largeTitle).foregroundStyle(zustand?.farbe ?? Haus.leise)
+                    Image(systemName: symbol).font(.largeTitle).foregroundStyle(zustand?.farbe ?? symbolFarbe ?? Haus.leise)
                 } else if let zustand {
                     HausForm(zustand).font(.largeTitle)
                 }
@@ -453,6 +465,21 @@ struct HausAbdruecke: View {
     }
 }
 
+/// A field with its name above it. A placeholder alone is gone as soon as the field is
+/// filled, and then nobody can tell the second address from a tag.
+struct HausBeschriftung: ViewModifier {
+    let name: String
+    func body(content: Content) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(name).font(.footnote).foregroundStyle(Haus.leise)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityHidden(true)
+            content.accessibilityLabel(name)
+        }
+        .padding(.vertical, 2)
+    }
+}
+
 /// A field on its own (outside a form).
 struct HausFeld: ViewModifier {
     func body(content: Content) -> some View {
@@ -467,4 +494,5 @@ struct HausFeld: ViewModifier {
 
 extension View {
     func hausFeld() -> some View { modifier(HausFeld()) }
+    func beschriftet(_ name: String) -> some View { modifier(HausBeschriftung(name: name)) }
 }
