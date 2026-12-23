@@ -117,7 +117,7 @@ Namen unter `example.org`).
 | ![Dateien (Linux)](docs/bilder/linux-dateien.png) Dateien (Linux) | ![Einstellungen (Linux)](docs/bilder/linux-einstellungen.png) Einstellungen (Linux) |
 | ![Host-Editor SMB (macOS)](docs/bilder/macos-editor-smb.png) Host-Editor, Dateifreigabe (macOS) | ![Mehrfach eingetragen (macOS)](docs/bilder/macos-doppelt.png) Mehrfach eingetragene Rechner (macOS) |
 
-**Windows** (das Windows-Programm, aufgenommen unter Wine; einzelne Symbolzeichen fehlen dort)
+**Windows**
 
 | | |
 |---|---|
@@ -132,7 +132,27 @@ Namen unter `example.org`).
 | ![Hosts](docs/bilder/ios-hosts.png) Hosts | ![Arbeitsbereich](docs/bilder/ios-arbeitsbereich.png) Arbeitsbereich | ![Verbindung prüfen](docs/bilder/ios-pruefen.png) Verbindung prüfen | ![Snippets](docs/bilder/ios-snippets.png) Snippets |
 | ![Schlüssel](docs/bilder/ios-schluessel.png) Schlüssel | ![Sync](docs/bilder/ios-sync.png) Sync | ![Verlauf](docs/bilder/ios-verlauf.png) Verlauf | ![Einstellungen](docs/bilder/ios-einstellungen.png) Einstellungen |
 
-Weitere Aufnahmen liegen in [`docs/bilder/`](docs/bilder/).
+**Helle Darstellung**
+
+| | |
+|---|---|
+| ![Hostliste mit Einzelheiten, hell (macOS)](docs/bilder/macos-details-hell.png) Hostliste mit Einzelheiten, hell (macOS) | ![Alle prüfen, hell (macOS)](docs/bilder/macos-alle-pruefen-hell.png) Alle prüfen, hell (macOS) |
+
+**English interface**
+
+| | |
+|---|---|
+| ![Host list with details (macOS)](docs/bilder/en/macos-details.png) Host list with details (macOS) | ![Host list with details, light (macOS)](docs/bilder/en/macos-details-light.png) Host list with details, light (macOS) |
+| ![Edit host (macOS)](docs/bilder/en/macos-host-form.png) Edit host (macOS) | ![Quick connect with Ctrl/Cmd+K (macOS)](docs/bilder/en/macos-quick-connect.png) Quick connect with Ctrl/Cmd+K (macOS) |
+| ![Terminal with snippets (macOS)](docs/bilder/en/macos-terminal.png) Terminal with snippets (macOS) | ![New workspace (macOS)](docs/bilder/en/macos-workspace.png) New workspace (macOS) |
+| ![Files over SFTP (macOS)](docs/bilder/en/macos-files.png) Files over SFTP (macOS) | ![One command on several hosts (macOS)](docs/bilder/en/macos-snippet-targets.png) One command on several hosts (macOS) |
+| ![Check all hosts (macOS)](docs/bilder/en/macos-check-all.png) Check all hosts (macOS) | ![Sync and backup (macOS)](docs/bilder/en/macos-sync.png) Sync and backup (macOS) |
+
+| | | |
+|---|---|---|
+| ![Hosts (iPhone)](docs/bilder/en/ios-hosts.png) Hosts (iPhone) | ![Workspace (iPhone)](docs/bilder/en/ios-workspace.png) Workspace (iPhone) | ![Snippets (iPhone)](docs/bilder/en/ios-snippets.png) Snippets (iPhone) |
+
+Weitere Aufnahmen liegen in [`docs/bilder/`](docs/bilder/), englische in [`docs/bilder/en/`](docs/bilder/en/).
 
 ---
 
