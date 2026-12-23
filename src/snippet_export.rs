@@ -131,13 +131,12 @@ impl App {
         let list = items(&self.vault, p.group.as_deref(), p.with_targets);
         let secret: Vec<&str> = list.iter().filter(|i| looks_secret(&i.befehl)).map(|i| i.name.as_str()).collect();
         let (mut save, mut close) = (false, false);
-        let frame = egui::Frame::popup(&ctx.global_style()).inner_margin(egui::Margin::same(20)).corner_radius(10.0);
-        egui::Modal::new(egui::Id::unique("snippet_export")).frame(frame).show(ctx, |ui| {
+        crate::kit::modal(ctx, "snippet_export", |ui| {
             ui.set_width(520.0);
             ui.heading(t!("Snippets exportieren", "Export snippets"));
             ui.label(RichText::new(t!("Die eigenen Snippets als Datei – zum Aufheben, zum Vergleichen oder für ein anderes Gerät. Die eingebauten Pakete sind nicht dabei, die hat jede App.", "Your own snippets as a file – to keep, to compare or for another device. The built-in packs are not included; every app has those.")).color(theme::TEXT_DIM()));
             ui.add_space(10.0);
-            ui.label(RichText::new(t!("Welche", "Which")).strong());
+            ui.label(RichText::new(t!("Welche", "Which")).font(crate::theme::heavy(16.0)));
             ui.horizontal_wrapped(|ui| {
                 if ui.selectable_label(p.group.is_none(), tf!("Alle eigenen ({})", "All own ({})", self.vault.snippets.len())).clicked() {
                     p.group = None;
@@ -150,14 +149,14 @@ impl App {
                     }
                 }
             });
-            ui.checkbox(&mut p.with_targets, t!("Ziel-Hosts mitnehmen (nach Namen)", "Include target hosts (by name)"));
+            crate::kit::check(ui, &mut p.with_targets, t!("Ziel-Hosts mitnehmen (nach Namen)", "Include target hosts (by name)"));
             ui.add_space(8.0);
-            ui.label(RichText::new(t!("Als", "As")).strong());
+            ui.label(RichText::new(t!("Als", "As")).font(crate::theme::heavy(16.0)));
             ui.horizontal(|ui| {
-                ui.radio_value(&mut p.kind, 0, t!("JSON – lesbar, lässt sich wieder importieren", "JSON – readable, can be imported again"));
+                crate::kit::radio(ui, &mut p.kind, 0, t!("JSON – lesbar, lässt sich wieder importieren", "JSON – readable, can be imported again"));
             });
-            ui.radio_value(&mut p.kind, 1, t!("Markdown – für den Vault, je Snippet Überschrift und Codeblock", "Markdown – for the vault, a heading and code block per snippet"));
-            ui.radio_value(&mut p.kind, 2, t!("Verschlüsselt mit Passwort (.rcsnip) – lässt sich wieder importieren", "Encrypted with password (.rcsnip) – can be imported again"));
+            crate::kit::radio(ui, &mut p.kind, 1, t!("Markdown – für den Vault, je Snippet Überschrift und Codeblock", "Markdown – for the vault, a heading and code block per snippet"));
+            crate::kit::radio(ui, &mut p.kind, 2, t!("Verschlüsselt mit Passwort (.rcsnip) – lässt sich wieder importieren", "Encrypted with password (.rcsnip) – can be imported again"));
             if p.kind == 2 {
                 ui.horizontal(|ui| {
                     ui.add(egui::TextEdit::singleline(&mut p.password).password(true).hint_text(t!("Passwort", "Password")).desired_width(200.0));

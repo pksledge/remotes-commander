@@ -363,7 +363,7 @@ impl App {
         let names: Vec<String> =
             paths.iter().filter_map(|p| p.file_name().map(|n| n.to_string_lossy().into_owned())).collect();
         let ops = paths.iter().map(|p| if p.is_dir() { format!("put -r {}", ql(p)) } else { format!("put {}", ql(p)) }).collect();
-        let note = format!("Hochgeladen: {}", names.join(", "));
+        let note = tf!("Hochgeladen: {}", "Uploaded: {}", names.join(", "));
         self.sftp_run(ctx, ops, t!("Lade hoch …", "Uploading …"), Some(note));
     }
 
@@ -379,7 +379,7 @@ impl App {
             self.vault.hosts.iter().map(|h| (h.id, h.display_name().to_string())).collect();
         let mut pick = None;
         ui.horizontal(|ui| {
-            ui.heading(t!("Dateien (SFTP)", "Files (SFTP)"));
+            ui.heading(t!("Dateien", "Files"));
             ui.add_space(12.0);
             let sel = self
                 .files
@@ -398,7 +398,7 @@ impl App {
                 ui.spinner();
                 ui.label(RichText::new(b).color(theme::TEXT_DIM()));
             } else if let Some((msg, err)) = &self.files.status {
-                ui.label(RichText::new(msg).color(if *err { theme::WARN() } else { theme::TEXT_DIM() }));
+                crate::kit::state_line(ui, if *err { crate::kit::State::Attention } else { crate::kit::State::Good }, msg);
             }
         });
         if let Some(id) = pick {
@@ -419,13 +419,7 @@ impl App {
                 }
             });
         }
-        ui.label(
-            RichText::new(tf!(
-                "Links dieser Rechner, rechts der Host. Doppelklick öffnet Ordner; Dateien können Sie auch aus dem {} auf das Fenster ziehen.", "Left is this computer, right is the host. Double-click opens folders; you can also drag files from the {} onto the window.",
-                crate::kit::file_manager()
-            ))
-                .color(theme::TEXT_DIM()),
-        );
+        ui.label(RichText::new(tf!("Doppelklick öffnet Ordner. Dateien können Sie auch aus dem {} auf das Fenster ziehen.", "Double-click opens folders. You can also drag files from the {} onto the window.", crate::kit::file_manager())).small().color(theme::TEXT_DIM()));
         ui.add_space(10.0);
 
         // Files dropped from Explorer go to the host's current folder.
@@ -434,6 +428,7 @@ impl App {
             self.upload(&ctx, dropped);
         }
 
+        let host_name = self.files.host_id.and_then(|id| self.vault.host(id)).map(|h| h.display_name().to_string()).unwrap_or_else(|| "Host".into());
         let connected = self.files.host_id.is_some() && !self.files.remote_path.is_empty();
         let busy = self.files.busy.is_some();
         let w = (ui.available_width() - 16.0) / 2.0;
@@ -444,7 +439,7 @@ impl App {
             ui.spacing_mut().item_spacing.x = 16.0;
             // ── This PC ──
             pane(ui, w, h, |ui| {
-                ui.label(RichText::new(t!("DIESER RECHNER", "THIS COMPUTER")).small().strong().color(theme::TEXT_DIM()));
+                crate::kit::eyebrow(ui, t!("Dieser Rechner", "This computer"));
                 ui.horizontal_wrapped(|ui| {
                     let can = connected && !busy && self.files.local_sel.is_some();
                     if ui.add_enabled(can, accent_btn(t!("Hochladen  →", "Upload  →"))).on_hover_text(t!("Ausgewähltes zum Host übertragen", "Transfer selection to the host")).clicked() {
@@ -463,7 +458,7 @@ impl App {
                         local_act = Some("goto");
                     }
                 });
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     for (label, dir) in [
                         ("Downloads", dirs::download_dir()),
                         (t!("Dokumente", "Documents"), dirs::document_dir()),
@@ -488,7 +483,7 @@ impl App {
             });
             // ── Host ──
             pane(ui, w, h, |ui| {
-                ui.label(RichText::new("HOST").small().strong().color(theme::TEXT_DIM()));
+                crate::kit::eyebrow(ui, &host_name);
                 ui.horizontal_wrapped(|ui| {
                     let can = connected && !busy && self.files.remote_sel.is_some();
                     if ui.add_enabled(can, accent_btn(t!("←  Herunterladen", "←  Download"))).on_hover_text(t!("Ausgewähltes in den linken Ordner übertragen", "Transfer selection to the left folder")).clicked() {
@@ -500,10 +495,10 @@ impl App {
                     if ui.add_enabled(can, egui::Button::new(t!("Umbenennen", "Rename"))).clicked() {
                         remote_act = Some("rename");
                     }
-                    if ui.add_enabled(can, egui::Button::new(RichText::new(t!("Löschen", "Delete")).color(theme::DANGER()))).clicked() {
+                    if ui.add_enabled(can, egui::Button::new(RichText::new(t!("Löschen", "Delete")).color(theme::DANGER_TEXT()))).clicked() {
                         remote_act = Some("delete");
                     }
-                    if ui.add_enabled(self.files.host_id.is_some() && !busy, egui::Button::new(t!("↻  Neu laden", "↻  Reload"))).clicked() {
+                    if ui.add_enabled(self.files.host_id.is_some() && !busy, egui::Button::new(t!("Neu laden", "Reload"))).clicked() {
                         remote_act = Some("reload");
                     }
                 });
@@ -543,7 +538,7 @@ impl App {
                         ui.horizontal(|ui| {
                             let what = if *is_dir { t!("Ordner", "Folder") } else { t!("Datei", "File") };
                             ui.label(RichText::new(tf!("{what} „{name}“ auf dem Host löschen?", "Delete {what} “{name}” on the host?")).color(theme::WARN()));
-                            if ui.add(egui::Button::new(RichText::new(t!("Löschen", "Delete")).color(egui::Color32::WHITE)).fill(theme::DANGER())).clicked() {
+                            if crate::kit::danger_button(ui, t!("Löschen", "Delete")).clicked() {
                                 let cmd = if *is_dir { "rmdir" } else { "rm" };
                                 commit = Some(vec![format!("{cmd} {}", q(name))]);
                             }
@@ -564,7 +559,7 @@ impl App {
                 if self.files.host_id.is_none() {
                     empty_state(ui, t!("Kein Host gewählt", "No host selected"), t!("Wählen Sie oben einen Host oder öffnen Sie „Dateien“ aus einem Terminal.", "Choose a host above or open “Files” from a terminal."));
                 } else if !connected && !busy {
-                    empty_state(ui, t!("Nicht verbunden", "Not connected"), t!("Mit ↻ erneut versuchen.", "Retry with ↻."));
+                    empty_state(ui, t!("Nicht verbunden", "Not connected"), t!("Mit „Neu laden“ erneut versuchen.", "Try again with “Reload”."));
                 } else {
                     let entries = self.files.remote_entries.clone();
                     if let Some(open) = list(ui, "remote", &entries, &mut self.files.remote_sel) {
@@ -636,7 +631,7 @@ impl App {
                 if let Some(s) = sel {
                     let get = if sel_dir.unwrap_or(false) { "get -r" } else { "get" };
                     let ops = vec![format!("lcd {}", ql(&self.files.local_path)), format!("{get} {}", q(&s))];
-                    self.sftp_run(&ctx, ops, t!("Lade herunter …", "Downloading …"), Some(format!("Heruntergeladen: {s}")));
+                    self.sftp_run(&ctx, ops, t!("Lade herunter …", "Downloading …"), Some(tf!("Heruntergeladen: {s}", "Downloaded: {s}")));
                 }
             }
             _ => {}
@@ -647,7 +642,8 @@ impl App {
 fn pane(ui: &mut egui::Ui, w: f32, h: f32, add: impl FnOnce(&mut egui::Ui)) {
     egui::Frame::new()
         .fill(theme::SURFACE())
-        .corner_radius(10)
+        .stroke(egui::Stroke::new(1.0, theme::BORDER()))
+        .corner_radius(12)
         .inner_margin(Margin::same(12))
         .show(ui, |ui| {
             ui.set_width(w - 24.0);
@@ -666,14 +662,14 @@ fn list(ui: &mut egui::Ui, id: &str, entries: &[Entry], sel: &mut Option<String>
     egui::ScrollArea::vertical().id_salt(id).auto_shrink([false, false]).show(ui, |ui| {
         for e in entries {
             let selected = sel.as_deref() == Some(e.name.as_str());
-            let (r, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 30.0), Sense::click());
+            let (r, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 38.0), Sense::click());
             let p = ui.painter();
             if selected {
-                p.rect_filled(r, 6.0, theme::ACCENT_DARK());
+                p.rect_filled(r, 8.0, theme::ACCENT_DARK());
             } else if resp.hovered() {
-                p.rect_filled(r, 6.0, theme::SURFACE_HI());
+                p.rect_filled(r, 8.0, theme::SURFACE_HI());
             }
-            let icon_c = if e.is_dir { theme::HOST_COLORS()[5] } else { theme::TEXT_DIM() };
+            let icon_c = if e.is_dir { theme::SYMBOL() } else { theme::UNKNOWN() };
             let ic = egui::Pos2::new(r.left() + 16.0, r.center().y);
             if e.is_dir {
                 let body = egui::Rect::from_center_size(ic + Vec2::new(0.0, 1.0), Vec2::new(16.0, 11.0));
@@ -683,10 +679,10 @@ fn list(ui: &mut egui::Ui, id: &str, entries: &[Entry], sel: &mut Option<String>
                 let page = egui::Rect::from_center_size(ic, Vec2::new(11.0, 14.0));
                 p.rect_stroke(page, 1.5, (1.4, icon_c), egui::StrokeKind::Middle);
             }
-            let font = egui::FontId::proportional(14.0);
+            let font = egui::FontId::proportional(16.0);
             let size_text = if e.is_dir { String::new() } else { human_size(e.size) };
             let right = format!("{size_text}   {}", e.modified);
-            let gr = p.layout_no_wrap(right, egui::FontId::proportional(12.0), theme::TEXT_DIM());
+            let gr = p.layout_no_wrap(right, egui::FontId::proportional(14.0), theme::TEXT_DIM());
             let name_w = r.width() - 44.0 - gr.size().x - 12.0;
             let clip = egui::Rect::from_min_size(egui::Pos2::new(r.left() + 32.0, r.top()), Vec2::new(name_w.max(40.0), r.height()));
             ui.painter_at(clip).text(egui::Pos2::new(clip.left(), r.center().y), egui::Align2::LEFT_CENTER, &e.name, font, theme::TEXT());

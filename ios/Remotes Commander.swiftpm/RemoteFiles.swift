@@ -118,17 +118,17 @@ enum RemoteFailure: Error, Equatable {
 
     var text: String {
         switch self {
-        case .closed: return "Die Verbindung ist geschlossen."
-        case .lost: return "Die Verbindung zum Server wurde getrennt."
-        case .exists(let n): return "„\(n)“ gibt es dort schon."
-        case .isFolder(let n): return "„\(n)“ ist auf dem Server ein Ordner – eine Datei kann nicht so heißen."
-        case .badName(let n): return "„\(n)“ ist kein gültiger Name."
+        case .closed: return tr("Die Verbindung ist geschlossen.", "The connection is closed.")
+        case .lost: return tr("Die Verbindung zum Server wurde getrennt.", "The connection to the server was lost.")
+        case .exists(let n): return tr("„\(n)“ gibt es dort schon.", "“\(n)” already exists there.")
+        case .isFolder(let n): return tr("„\(n)“ ist auf dem Server ein Ordner – eine Datei kann nicht so heißen.", "“\(n)” is a folder on the server – a file cannot have that name.")
+        case .badName(let n): return tr("„\(n)“ ist kein gültiger Name.", "“\(n)” is not a valid name.")
         case .local(let t): return t
-        case .leftAs(let n): return "Die Datei ist vollständig hochgeladen, ließ sich aber nicht umbenennen. Sie liegt als „\(n)“ im Ordner."
-        case .notReplaced(let n): return "„\(n)“ ließ sich nicht ersetzen: Der Server hat den Austausch verweigert – etwa weil die Datei dort geöffnet oder schreibgeschützt ist oder der Ordner es nicht erlaubt. Die bisherige Datei ist unverändert."
-        case .noSafeReplace(let n): return "„\(n)“ lässt sich hier nicht gefahrlos ersetzen: In diesem Ordner darf keine neue Datei daneben angelegt werden, oder Eigentümer und Rechte lassen sich nicht übernehmen. Direkt überschreiben würde die Datei bei einem Abbruch zerstören – deshalb bleibt sie, wie sie ist."
-        case .swapBroken(let old, let new): return "Der Austausch brach mittendrin ab. Verloren ist nichts: Die bisherige Datei liegt als „\(old)“ im Ordner, die neue vollständig als „\(new)“. Eine der beiden wieder auf den richtigen Namen umbenennen."
-        case .oldLeftAs(let n): return "Die Datei ist ersetzt. Die bisherige Fassung ließ sich nicht entfernen und liegt noch als „\(n)“ im Ordner."
+        case .leftAs(let n): return tr("Die Datei ist vollständig hochgeladen, ließ sich aber nicht umbenennen. Sie liegt als „\(n)“ im Ordner.", "The file was uploaded completely but could not be renamed. It is in the folder as “\(n)”.")
+        case .notReplaced(let n): return tr("„\(n)“ ließ sich nicht ersetzen: Der Server hat den Austausch verweigert – etwa weil die Datei dort geöffnet oder schreibgeschützt ist oder der Ordner es nicht erlaubt. Die bisherige Datei ist unverändert.", "“\(n)” could not be replaced: the server refused the swap – for example because the file is open or write-protected there, or the folder does not allow it. The existing file is unchanged.")
+        case .noSafeReplace(let n): return tr("„\(n)“ lässt sich hier nicht gefahrlos ersetzen: In diesem Ordner darf keine neue Datei daneben angelegt werden, oder Eigentümer und Rechte lassen sich nicht übernehmen. Direkt überschreiben würde die Datei bei einem Abbruch zerstören – deshalb bleibt sie, wie sie ist.", "“\(n)” cannot be replaced safely here: no new file may be created next to it in this folder, or owner and permissions cannot be carried over. Overwriting it directly would destroy the file if interrupted – so it stays as it is.")
+        case .swapBroken(let old, let new): return tr("Der Austausch brach mittendrin ab. Verloren ist nichts: Die bisherige Datei liegt als „\(old)“ im Ordner, die neue vollständig als „\(new)“. Eine der beiden wieder auf den richtigen Namen umbenennen.", "The swap was interrupted midway. Nothing is lost: the previous file is in the folder as “\(old)”, the new one, complete, as “\(new)”. Rename one of the two back to the correct name.")
+        case .oldLeftAs(let n): return tr("Die Datei ist ersetzt. Die bisherige Fassung ließ sich nicht entfernen und liegt noch als „\(n)“ im Ordner.", "The file has been replaced. The previous version could not be removed and is still in the folder as “\(n)”.")
         }
     }
 }

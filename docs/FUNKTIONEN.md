@@ -1,6 +1,6 @@
 # Remotes! Commander 2 – Funktionen
 
-Diese Beschreibung gibt den Stand des Quelltexts wieder (Desktop-App 2.2.18,
+Diese Beschreibung gibt den Stand des Quelltexts wieder (Desktop-App 2.5.0,
 Sync-Server 1.5.2). Sie beschreibt, was der Code tut – nicht, was geplant ist.
 
 ## Inhalt
@@ -59,7 +59,11 @@ die Geräte ihre Daten verschlüsselt abgleichen.
 
 Die Oberfläche der Desktop-App gibt es auf Deutsch und Englisch (seit 2.2.17). Sie folgt
 der Systemsprache; unter Optionen → Darstellung → „Sprache · Language“ lässt sie sich je
-Gerät fest einstellen. Die App für iPhone und iPad ist deutsch.
+Gerät fest einstellen. Die App für iPhone und iPad gibt es ebenso in beiden Sprachen.
+
+Seit 2.5.0 beginnt jede Übersicht mit einem Satz, wie es steht. Zustände haben überall
+eine eigene Form und Farbe: Kreis mit Haken (in Ordnung), Dreieck (braucht einen Blick),
+Achteck mit Kreuz (gestört), Kreis mit Strich (nicht bekannt oder nicht eingerichtet).
 
 ![Hostliste (macOS)](bilder/macos-hosts.png)
 
@@ -79,7 +83,7 @@ Die Seite *Hosts* hat drei Spalten:
   (einschließlich *Ohne Gruppe*), die Verbindungsarten, die Tags und – sobald es solche
   Einträge gibt – *Mehrfach eingetragen*
 - **in der Mitte** die Hosts als **Liste** oder als **Kacheln**, mit einem Piktogramm je
-  Verbindungsart und einem Punkt für die Erreichbarkeit
+  Verbindungsart und einem Zeichen für die Erreichbarkeit
 - **rechts** alles zum gewählten Host: Verbindungen, Adressen, Sprung-Host,
   MAC-Adresse, Schlüssel, zweite Adresse, letzte Sitzung, letzter Versuch, Notizen.
   Der Bereich lässt sich ausblenden.
@@ -456,12 +460,13 @@ veraltet, oder gehört zu einem anderen Gerät.
 
 ## Erreichbarkeit prüfen
 
-### Der Punkt in der Hostliste
+### Das Zeichen in der Hostliste
 
 Im Hintergrund öffnet die App eine TCP-Verbindung zum Port jedes Hosts (SSH, sonst RDP,
-WinRM, VNC oder der Port der ersten Webseite) und zeigt einen grünen oder roten Punkt.
+WinRM, VNC oder der Port der ersten Webseite) und zeigt
+einen grünen Haken oder ein gelbes Dreieck.
 Gesendet wird nichts, angemeldet wird nicht. Hosts hinter einem Sprung-Host und reine
-RustDesk-Hosts bekommen keinen Punkt.
+RustDesk-Hosts bekommen kein Zeichen.
 
 ### Verbindung prüfen
 
@@ -639,7 +644,7 @@ Unter „Registrierte Geräte“ steht, welches Gerät wann zuletzt da war. Eine
 ohne dass das Gerät neu registriert wird. Sync-Passwort und Zugangsschlüssel liegen im
 Kennwortspeicher des Systems bzw. in der geschützten Datei (siehe nächster Abschnitt).
 
-Der Punkt oben im Fenster zeigt den Zustand: nicht eingerichtet, synchronisiert,
+Das Zeichen oben rechts im Fenster zeigt den Zustand: nicht eingerichtet, synchronisiert,
 synchronisiert gerade, oder Speicherort nicht erreichbar.
 
 ---

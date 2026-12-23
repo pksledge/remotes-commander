@@ -5,10 +5,19 @@
 use eframe::egui::{self, Align, Align2, FontId, Layout, Margin, Pos2, Rect, RichText, Sense, Stroke, StrokeKind, Vec2};
 
 use crate::app::{App, Confirm};
-use crate::kit;
+use crate::kit::{self, RowMark};
 use crate::model::{self, Host, Protocol};
 use crate::theme;
 use crate::widgets::{accent_button, empty_state, fit, protocol_icon};
+
+/// Widths of the column on the left, the details on the right, and the least the list
+/// in the middle needs.
+const FILTER_W: f32 = 236.0;
+const DETAILS_W: f32 = 372.0;
+const LIST_MIN: f32 = 500.0;
+/// Size of a connection's pictogram and the gap between two.
+const PIC: f32 = 38.0;
+const GAP: f32 = 7.0;
 
 #[derive(Clone, Default, PartialEq)]
 pub enum HostFilter {
@@ -36,6 +45,15 @@ impl HostFilter {
             HostFilter::Proto(p) => p.name().to_string(),
             HostFilter::Tag(t) => format!("#{t}"),
             HostFilter::Duplicates(_) => t!("Mehrfach eingetragen", "Entered multiple times").into(),
+        }
+    }
+
+    /// As the column on the left has room for it: „VNC“ for „VNC / Bildschirmfreigabe“.
+    fn short(&self) -> String {
+        let t = self.title();
+        match self {
+            HostFilter::Proto(_) => t.split(['(', '/']).next().unwrap_or(&t).trim().to_string(),
+            _ => t,
         }
     }
 
@@ -107,12 +125,11 @@ fn target_of(h: &Host, p: Protocol) -> String {
 impl App {
     pub(crate) fn new_host(&mut self) {
         let id = self.vault.new_id();
-        let color = id as usize % theme::HOST_COLORS().len();
         let group = match &self.filter {
             HostFilter::Group(g) => g.clone(),
             _ => String::new(),
         };
-        self.editor = Some((Host { id, port: 22, color, group, ..Default::default() }, true));
+        self.editor = Some((Host { id, port: 22, group, ..Default::default() }, true));
         self.editor_page = Default::default();
     }
 
@@ -136,15 +153,40 @@ impl App {
                 *ids = twice.clone();
             }
         }
-        self.filter_column(ui, &twice);
-        if !self.vault.details_hidden {
-            if let Some(h) = self.selected.and_then(|id| self.vault.host(id)).cloned() {
-                self.details_panel(ui, &h, &mut act);
+        // The list keeps the room it needs: in a narrow window the column on the left goes
+        // into a button, in a very narrow one the details take the place of the list.
+        let room = ui.available_width();
+        let chosen = if self.vault.details_hidden { None } else { self.selected.and_then(|id| self.vault.host(id)).cloned() };
+        let details_w = if chosen.is_some() { DETAILS_W } else { 0.0 };
+        let column = room >= FILTER_W + LIST_MIN + details_w;
+        if column {
+            egui::Panel::left("host_filter")
+                .resizable(false)
+                .exact_size(FILTER_W)
+                .frame(egui::Frame::new().fill(theme::SIDEBAR()).inner_margin(Margin::symmetric(10, 14)))
+                .show(ui, |ui| {
+                    egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| self.filter_column(ui, &twice));
+                });
+        }
+        match chosen {
+            Some(h) if room < LIST_MIN + DETAILS_W => {
+                egui::CentralPanel::default()
+                    .frame(egui::Frame::new().fill(theme::BG()).inner_margin(Margin::same(18)))
+                    .show(ui, |ui| self.details_panel(ui, &h, &mut act));
+            }
+            chosen => {
+                if let Some(h) = chosen {
+                    egui::Panel::right("host_details")
+                        .resizable(false)
+                        .exact_size(DETAILS_W)
+                        .frame(egui::Frame::new().fill(theme::SURFACE()).inner_margin(Margin::same(18)))
+                        .show(ui, |ui| self.details_panel(ui, &h, &mut act));
+                }
+                egui::CentralPanel::default()
+                    .frame(egui::Frame::new().fill(theme::BG()).inner_margin(Margin { left: 22, right: 22, top: 16, bottom: 0 }))
+                    .show(ui, |ui| self.host_list(ui, &mut act, (!column).then_some(&twice)));
             }
         }
-        egui::CentralPanel::default()
-            .frame(egui::Frame::new().fill(theme::BG()).inner_margin(Margin { left: 22, right: 22, top: 16, bottom: 0 }))
-            .show(ui, |ui| self.host_list(ui, &mut act));
         if let Some(a) = act {
             self.do_act(&ctx, a);
         }
@@ -249,90 +291,80 @@ impl App {
         let workspaces: Vec<(u64, String, String)> =
             self.vault.workspaces.iter().map(|w| (w.id, w.name.clone(), format!("{} | {}", side(&w.left), side(&w.right)))).collect();
         let (mut ws_open, mut ws_edit, mut ws_new) = (None, None, false);
-        egui::Panel::left("host_filter")
-            .resizable(false)
-            .exact_size(214.0)
-            .frame(egui::Frame::new().fill(theme::SURFACE()).inner_margin(Margin::symmetric(10, 14)))
-            .show(ui, |ui| {
-                egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+        {
+            {
+                {
                     ui.spacing_mut().item_spacing.y = 2.0;
-                    let mut row = |ui: &mut egui::Ui, f: HostFilter, dot: Option<egui::Color32>| {
+                    let mut row = |ui: &mut egui::Ui, f: HostFilter, mark: RowMark| {
                         let n = count(&f);
-                        if kit::filter_row(ui, &f.title(), n, self.filter == f, dot).clicked() {
+                        if kit::filter_row(ui, &f.short(), n, self.filter == f, mark).clicked() {
                             pick = Some(f);
                         }
                     };
-                    kit::eyebrow(ui, t!("ansicht", "view"));
-                    ui.add_space(4.0);
-                    row(ui, HostFilter::All, None);
-                    row(ui, HostFilter::Favorites, None);
-                    row(ui, HostFilter::Recent, None);
+                    row(ui, HostFilter::All, RowMark::None);
+                    row(ui, HostFilter::Favorites, RowMark::None);
+                    row(ui, HostFilter::Recent, RowMark::None);
                     if !twice.is_empty() {
-                        row(ui, HostFilter::Duplicates(twice.to_vec()), Some(theme::WARN()));
+                        row(ui, HostFilter::Duplicates(twice.to_vec()), RowMark::State(kit::State::Attention));
                     }
-                    ui.add_space(14.0);
-                    // The workspaces as a block of their own, as on the iPad: a tinted frame,
-                    // the heading in the accent colour with the split-window mark.
-                    egui::Frame::new()
-                        .fill(theme::ACCENT().gamma_multiply(0.07))
-                        .stroke(Stroke::new(1.0, theme::ACCENT().gamma_multiply(0.35)))
-                        .corner_radius(8.0)
-                        .inner_margin(Margin::same(6))
-                        .show(ui, |ui| {
-                            kit::workspace_eyebrow(ui);
-                            ui.add_space(4.0);
-                        for (id, name, sides) in &workspaces {
-                            // As on the iPad: a mark of its own, not taken for a group of hosts.
-                            let r = kit::workspace_row(ui, name, sides)
-                                .on_hover_text(tf!("Öffnet 2 Verbindungen nebeneinander: {sides}\nRechtsklick: bearbeiten", "Opens 2 connections side by side: {sides}\nRight-click: edit"));
-                            if r.clicked() {
+                    ui.add_space(16.0);
+                    kit::eyebrow(ui, t!("Arbeitsbereiche", "Workspaces"));
+                    ui.add_space(3.0);
+                    for (id, name, sides) in &workspaces {
+                        // As on the iPad: a mark of its own, not taken for a group of hosts.
+                        let r = kit::workspace_row(ui, name, sides)
+                            .on_hover_text(tf!("Öffnet 2 Verbindungen nebeneinander: {sides}\nRechtsklick: bearbeiten", "Opens 2 connections side by side: {sides}\nRight-click: edit"));
+                        if r.clicked() {
+                            ws_open = Some(*id);
+                        }
+                        r.context_menu(|ui| {
+                            if ui.button(t!("Öffnen", "Open")).clicked() {
                                 ws_open = Some(*id);
+                                ui.close();
                             }
-                            r.context_menu(|ui| {
-                                if ui.button(t!("Öffnen", "Open")).clicked() {
-                                    ws_open = Some(*id);
-                                    ui.close();
-                                }
-                                if ui.button(t!("Bearbeiten …", "Edit …")).clicked() {
-                                    ws_edit = Some(*id);
-                                    ui.close();
-                                }
-                            });
-                        }
-                        if ui.add(egui::Button::new(RichText::new(t!("+ Arbeitsbereich", "+ Workspace")).size(12.5).color(theme::ACCENT())).frame(false)).clicked() {
-                            ws_new = true;
-                        }
+                            if ui.button(t!("Bearbeiten …", "Edit …")).clicked() {
+                                ws_edit = Some(*id);
+                                ui.close();
+                            }
                         });
-                    ui.add_space(14.0);
-                    kit::eyebrow(ui, t!("gruppen", "groups"));
-                    ui.add_space(4.0);
+                    }
+                    if ui.add(egui::Button::new(RichText::new(t!("+  Arbeitsbereich", "+  Workspace")).color(theme::ACCENT())).frame(false)).on_hover_text(t!("Zwei Verbindungen nebeneinander unter einem Namen", "Two connections side by side under one name")).clicked() {
+                        ws_new = true;
+                    }
+                    ui.add_space(16.0);
+                    kit::eyebrow(ui, t!("Gruppen", "Groups"));
+                    ui.add_space(3.0);
                     for g in &groups {
-                        row(ui, HostFilter::Group(g.clone()), None);
+                        row(ui, HostFilter::Group(g.clone()), RowMark::None);
                     }
                     if hosts.iter().any(|h| h.group.trim().is_empty()) && !groups.is_empty() {
-                        row(ui, HostFilter::NoGroup, None);
+                        row(ui, HostFilter::NoGroup, RowMark::None);
                     }
                     if groups.is_empty() {
                         ui.label(RichText::new(t!("Noch keine Gruppen – im Host eintragen", "No groups yet – enter one in the host")).small().color(theme::TEXT_DIM()));
                     }
-                    ui.add_space(14.0);
-                    kit::eyebrow(ui, t!("verbindungsart", "connection type"));
-                    ui.add_space(4.0);
+                    ui.add_space(16.0);
+                    kit::eyebrow(ui, t!("Verbindungsart", "Connection type"));
+                    ui.add_space(3.0);
                     for p in Protocol::ALL {
                         if hosts.iter().any(|h| h.has(p)) {
-                            row(ui, HostFilter::Proto(p), Some(theme::PROTO(p)));
+                            row(ui, HostFilter::Proto(p), RowMark::Proto(p));
                         }
                     }
                     if !tags.is_empty() {
-                        ui.add_space(14.0);
-                        kit::eyebrow(ui, "tags");
-                        ui.add_space(4.0);
-                        for (t, _) in tags.iter().take(14) {
-                            row(ui, HostFilter::Tag(t.clone()), None);
+                        ui.add_space(16.0);
+                        kit::eyebrow(ui, "Tags");
+                        ui.add_space(3.0);
+                        // The most used ones first; every tag can be reached.
+                        let shown = kit::first_ones(ui, "alle_tags", tags.len(), 6);
+                        for (t, _) in tags.iter().take(shown) {
+                            row(ui, HostFilter::Tag(t.clone()), RowMark::None);
                         }
+                        kit::more_link(ui, "alle_tags", tags.len(), 6);
                     }
-                });
-            });
+                }
+            }
+        }
         if let Some(f) = pick {
             self.filter = f;
         }
@@ -350,78 +382,79 @@ impl App {
 
     // ── Middle: the hosts ───────────────────────────────────────────────
 
-    fn host_list(&mut self, ui: &mut egui::Ui, act: &mut Option<Act>) {
+    fn host_list(&mut self, ui: &mut egui::Ui, act: &mut Option<Act>, filter_button: Option<&Vec<u64>>) {
         let ctx = ui.ctx().clone();
         let tiles = self.vault.host_layout == "kacheln";
-        // Header: what is shown, search, layout, sort, new.
+        // Head: what is shown and the one main button; below it searching and the view.
         ui.horizontal(|ui| {
-            ui.label(RichText::new(self.filter.title()).size(20.0).strong());
             let n = self.vault.hosts.iter().filter(|h| self.filter.keeps(h) && model::host_matches(h, &self.search)).count();
-            ui.label(RichText::new(n.to_string()).size(13.0).color(theme::TEXT_DIM()));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if accent_button(ui, t!("+  Neuer Host", "+  New host")).on_hover_text(crate::kit::shortcut("N")).clicked() {
                     *act = Some(Act::New);
                 }
-                // A second, plain way to a workspace: the link in the side bar was hardly seen.
-                if accent_button(ui, t!("+  Arbeitsbereich", "+  Workspace")).on_hover_text(t!("Zwei Verbindungen nebeneinander unter einem Namen", "Two connections side by side under one name")).clicked() {
-                    self.ws_edit = Some(model::Workspace::default());
-                }
-                self.host_sort_menu(ui);
-                let checking = self.check_all.is_some();
-                if ui
-                    .add(egui::Button::new(t!("Alle prüfen", "Check all")).fill(if checking { theme::ACCENT_DARK() } else { theme::SURFACE_HI() }))
-                    .on_hover_text(t!("Prüft alle hier gezeigten Hosts auf einmal: Adresse, Ports, SSH-Anmeldung, Webseiten. Es wird nichts verändert.", "Checks all hosts shown here at once: address, ports, SSH login, web pages. Nothing is changed."))
-                    .clicked()
-                {
-                    if checking {
-                        self.check_all = None;
-                    } else {
-                        self.start_check_all(&ctx);
-                    }
-                }
                 let details = !self.vault.details_hidden;
-                if ui
-                    .add(egui::Button::new("Details").fill(if details { theme::ACCENT_DARK() } else { theme::SURFACE_HI() }))
-                    .on_hover_text(t!("Den Bereich rechts mit allem zum gewählten Host ein- oder ausblenden", "Show or hide the pane on the right with everything about the selected host"))
-                    .clicked()
-                {
+                if kit::choice(ui, details, "Details").on_hover_text(t!("Den Bereich rechts mit allem zum gewählten Host ein- oder ausblenden", "Show or hide the pane on the right with everything about the selected host")).clicked() {
                     self.vault.details_hidden = details;
                     self.dirty = true;
                 }
-                for (key, label, tip) in [("kacheln", t!("Kacheln", "Tiles"), t!("Hosts als Kacheln", "Hosts as tiles")), ("", t!("Liste", "List"), t!("Hosts als Liste", "Hosts as list"))] {
-                    let on = (key == "kacheln") == tiles;
-                    if ui.add(egui::Button::new(label).fill(if on { theme::ACCENT_DARK() } else { theme::SURFACE_HI() })).on_hover_text(tip).clicked() && !on {
-                        self.vault.host_layout = key.to_string();
-                        self.dirty = true;
+                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                    if let Some(twice) = filter_button {
+                        let b = ui.button(format!("{}  ▾", fit(ui, &self.filter.title(), FontId::proportional(15.5), (ui.available_width() - 90.0).max(60.0)))).on_hover_text(t!("Ansicht, Arbeitsbereiche, Gruppen, Verbindungsart, Tags", "View, workspaces, groups, connection type, tags"));
+                        egui::Popup::menu(&b).show(|ui| {
+                            ui.set_width(FILTER_W);
+                            egui::ScrollArea::vertical().max_height(ctx.content_rect().height() - 190.0).show(ui, |ui| self.filter_column(ui, twice));
+                        });
+                    } else {
+                        let title = fit(ui, &self.filter.title(), theme::heavy(26.0), (ui.available_width() - 40.0).max(60.0));
+                        ui.label(RichText::new(title).font(theme::heavy(26.0)));
                     }
-                }
+                    ui.label(RichText::new(n.to_string()).color(theme::TEXT_DIM()));
+                });
             });
         });
-        ui.add_space(10.0);
+        ui.add_space(8.0);
+        if self.check_all.is_none() {
+            self.hosts_situation(ui);
+        }
         // One line for searching and for a quick connection.
         let quick = model::parse_quick(&self.search);
         let any_match = self.vault.hosts.iter().any(|h| model::host_matches(h, &self.search));
         let can_quick = !self.search.trim().is_empty() && !any_match && !quick.address.is_empty();
         ui.horizontal(|ui| {
-            let w = ui.available_width() - if can_quick { 190.0 } else { 0.0 };
-            let r = ui.add(
-                egui::TextEdit::singleline(&mut self.search)
-                    .hint_text(t!("Suchen: Name, Adresse, Gruppe, Tag, Notiz …   oder   benutzer@adresse für eine Schnellverbindung", "Search: name, address, group, tag, note …   or   user@address for a quick connect"))
-                    .desired_width(w)
-                    .margin(Margin::symmetric(10, 7)),
-            );
-            if self.focus_search {
-                self.focus_search = false;
-                r.request_focus();
-            }
-            let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-            if can_quick && (accent_button(ui, t!("Per SSH verbinden", "Connect via SSH")).clicked() || enter) {
-                self.quick = self.search.clone();
-                self.search.clear();
-                self.quick_connect(&ctx);
-            }
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let mut go = false;
+                if can_quick {
+                    go = accent_button(ui, t!("Per SSH verbinden", "Connect via SSH")).clicked();
+                } else if !self.vault.hosts.is_empty() && self.check_all.is_none() {
+                    for (key, label, tip) in [("kacheln", t!("Kacheln", "Tiles"), t!("Hosts als Kacheln", "Hosts as tiles")), ("", t!("Liste", "List"), t!("Hosts als Liste", "Hosts as list"))] {
+                        let on = (key == "kacheln") == tiles;
+                        if kit::choice(ui, on, label).on_hover_text(tip).clicked() && !on {
+                            self.vault.host_layout = key.to_string();
+                            self.dirty = true;
+                        }
+                    }
+                    self.host_sort_menu(ui);
+                }
+                let r = ui.add(
+                    egui::TextEdit::singleline(&mut self.search)
+                        .hint_text(t!("Suchen – oder benutzer@adresse", "Search – or user@address"))
+                        .desired_width(ui.available_width())
+                        .margin(Margin::symmetric(12, 8)),
+                );
+                if self.focus_search {
+                    self.focus_search = false;
+                    r.request_focus();
+                }
+                let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                r.on_hover_text(t!("Sucht in Name, Adresse, Gruppe, Tag und Notiz. Mit benutzer@adresse entsteht eine Schnellverbindung per SSH.", "Searches name, address, group, tag and note. user@address makes a quick connection over SSH."));
+                if can_quick && (go || enter) {
+                    self.quick = self.search.clone();
+                    self.search.clear();
+                    self.quick_connect(&ctx);
+                }
+            });
         });
-        ui.add_space(10.0);
+        ui.add_space(12.0);
 
         if self.check_all.is_some() {
             self.check_all_list(ui);
@@ -461,7 +494,7 @@ impl App {
             let single = names.len() == 1 && names[0].is_empty();
             for g in names {
                 let hs: Vec<Host> = shown.iter().filter(|h| h.group.trim() == g).cloned().collect();
-                let title = if single { String::new() } else if g.is_empty() { t!("ohne gruppe", "no group").to_string() } else { g };
+                let title = if single { String::new() } else if g.is_empty() { t!("Ohne Gruppe", "No group").to_string() } else { g };
                 blocks.push((title, hs));
             }
         } else if matches!(self.filter, HostFilter::Duplicates(_)) {
@@ -481,12 +514,12 @@ impl App {
                 if !title.is_empty() {
                     ui.horizontal(|ui| {
                         kit::eyebrow(ui, title);
-                        ui.label(RichText::new(hosts.len().to_string()).size(10.5).color(theme::TEXT_DIM()));
+                        ui.label(RichText::new(hosts.len().to_string()).small().color(theme::TEXT_DIM()));
                     });
                     ui.add_space(2.0);
                 }
                 if tiles {
-                    let w = crate::widgets::card_width(ui.available_width(), 270.0, 10.0);
+                    let w = crate::widgets::card_width(ui.available_width(), 290.0, 10.0);
                     ui.horizontal_wrapped(|ui| {
                         ui.spacing_mut().item_spacing = Vec2::new(10.0, 10.0);
                         for h in hosts {
@@ -502,6 +535,56 @@ impl App {
                 ui.add_space(16.0);
             }
         });
+    }
+
+    /// The first line of the page: do the hosts answer? Which ones don't, by name.
+    fn hosts_situation(&mut self, ui: &mut egui::Ui) {
+        let total = self.vault.hosts.len();
+        if total == 0 {
+            return;
+        }
+        let (mut up, mut down) = (0, Vec::new());
+        for h in &self.vault.hosts {
+            match self.reach.status(h.id) {
+                Some(true) => up += 1,
+                Some(false) => down.push(h.display_name().to_string()),
+                None => {}
+            }
+        }
+        let open = total - up - down.len();
+        let mut line: Vec<String> = Vec::new();
+        let (state, sentence) = match down.len() {
+            0 if up == 0 => (kit::State::Unknown, if total == 1 { t!("1 Host bereit", "1 host ready").to_string() } else { tf!("{total} Hosts bereit", "{total} hosts ready") }),
+            0 if open == 0 => (kit::State::Good, if total == 1 { t!("Der Host antwortet", "The host responds").to_string() } else { tf!("Alle {total} Hosts antworten", "All {total} hosts respond") }),
+            0 => (kit::State::Good, tf!("{up} von {total} Hosts antworten", "{up} of {total} hosts respond")),
+            1 => (kit::State::Attention, tf!("„{}“ antwortet nicht", "“{}” does not respond", down[0])),
+            n => (kit::State::Attention, tf!("{n} Hosts antworten nicht", "{n} hosts do not respond")),
+        };
+        if down.len() > 1 {
+            let mut names = down.iter().take(3).cloned().collect::<Vec<_>>().join(", ");
+            if down.len() > 3 {
+                names.push_str(&tf!(" und {} weitere", " and {} more", down.len() - 3));
+            }
+            line.push(names);
+        }
+        if !down.is_empty() && up > 0 {
+            line.push(tf!("{up} antworten", "{up} respond"));
+        }
+        if open > 0 {
+            line.push(if up + down.len() == 0 { t!("Noch nicht geprüft", "Not checked yet").to_string() } else { tf!("{open} nicht geprüft", "{open} not checked") });
+        }
+        let ctx = ui.ctx().clone();
+        let mut check = false;
+        kit::situation(ui, state, &sentence, &line.join(" · "), |ui| {
+            check = ui
+                .button(t!("Alle prüfen", "Check all"))
+                .on_hover_text(t!("Prüft alle hier gezeigten Hosts auf einmal: Adresse, Ports, SSH-Anmeldung, Webseiten. Es wird nichts verändert.", "Checks all hosts shown here at once: address, ports, SSH login, web pages. Nothing is changed."))
+                .clicked();
+        });
+        ui.add_space(10.0);
+        if check {
+            self.start_check_all(&ctx);
+        }
     }
 
     /// "Alle prüfen": the hosts the list shows right now are checked at once.
@@ -545,27 +628,40 @@ impl App {
             by_rank.then_with(|| model::natural_cmp(a.0.display_name(), b.0.display_name()))
         });
         let (mut again, mut close) = (false, false);
+        let (state, sentence) = if !done {
+            (kit::State::Unknown, tf!("{} von {} Hosts geprüft", "{} of {} hosts checked", batch.reports.len() - counts.running, batch.reports.len()))
+        } else if counts.fail == 1 {
+            (kit::State::Broken, t!("1 Host ist nicht in Ordnung", "1 host is not OK").to_string())
+        } else if counts.fail > 1 {
+            (kit::State::Broken, tf!("{} Hosts sind nicht in Ordnung", "{} hosts are not OK", counts.fail))
+        } else if counts.warn > 0 {
+            (kit::State::Attention, if counts.warn == 1 { t!("1 Host hat einen Hinweis", "1 host has a note").to_string() } else { tf!("{} Hosts haben einen Hinweis", "{} hosts have a note", counts.warn) })
+        } else if counts.ok > 0 {
+            (kit::State::Good, t!("Alles in Ordnung", "Everything is OK").to_string())
+        } else {
+            (kit::State::Unknown, t!("Nichts zu prüfen", "Nothing to check").to_string())
+        };
+        let parts = [(kit::State::Good, counts.ok), (kit::State::Attention, counts.warn), (kit::State::Broken, counts.fail), (kit::State::Unknown, counts.nothing + counts.running)];
+        kit::situation(ui, state, &sentence, &counts.text(), |ui| {
+            kit::segment_ring(ui, &parts, &(if done { counts.ok } else { batch.reports.len() - counts.running }).to_string(), 64.0);
+        });
+        ui.add_space(8.0);
         ui.horizontal(|ui| {
-            kit::eyebrow(ui, t!("verbindungsprüfung", "connection check"));
+            if kit::choice(ui, problems_only, t!("Nur Auffälliges", "Problems only"))
+                .on_hover_text(t!("Nur die Hosts zeigen, bei denen etwas nicht in Ordnung ist oder einen Hinweis hat", "Show only hosts that have a problem or a note"))
+                .clicked()
+            {
+                problems_only = !problems_only;
+            }
+            if ui.add_enabled(done, egui::Button::new(t!("Erneut prüfen", "Check again"))).clicked() {
+                again = true;
+            }
+            if ui.button(t!("Zurück zur Liste", "Back to the list")).clicked() {
+                close = true;
+            }
             if !done {
                 ui.spinner();
             }
-            ui.label(RichText::new(counts.text()).size(12.5).color(theme::TEXT_DIM()));
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if ui.button(t!("Schließen", "Close")).on_hover_text(t!("Zurück zur Liste der Hosts", "Back to the host list")).clicked() {
-                    close = true;
-                }
-                if ui.add_enabled(done, egui::Button::new(t!("Erneut prüfen", "Check again"))).clicked() {
-                    again = true;
-                }
-                if ui
-                    .add(egui::Button::new(t!("Nur Auffälliges", "Problems only")).fill(if problems_only { theme::ACCENT_DARK() } else { theme::SURFACE_HI() }))
-                    .on_hover_text(t!("Nur die Hosts zeigen, bei denen etwas nicht in Ordnung ist oder einen Hinweis hat", "Show only hosts that have a problem or a note"))
-                    .clicked()
-                {
-                    problems_only = !problems_only;
-                }
-            });
         });
         ui.add_space(6.0);
         let mut select: Option<(u64, std::sync::Arc<std::sync::Mutex<Report>>)> = None;
@@ -578,42 +674,34 @@ impl App {
                     continue;
                 }
                 shown += 1;
-                let (r, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 40.0), Sense::click());
+                let (r, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 56.0), Sense::click());
                 let is_open = open == Some(h.id);
                 let p = ui.painter();
                 if is_open {
-                    p.rect_filled(r, 8.0, theme::ACCENT_DARK());
+                    p.rect_filled(r, 10.0, theme::ACCENT_DARK());
                 } else if resp.hovered() {
-                    p.rect_filled(r, 8.0, theme::SURFACE());
+                    p.rect_filled(r, 10.0, theme::SURFACE());
                 }
-                let (col, text) = if !report.done {
-                    (theme::TEXT_DIM(), if report.lines.is_empty() { t!("wartet …", "waiting …").to_string() } else { t!("prüft …", "checking …").to_string() })
+                let text = if report.done {
+                    v.text.clone()
+                } else if report.lines.is_empty() {
+                    t!("wartet …", "waiting …").to_string()
                 } else {
-                    let col = match v.mark {
-                        Mark::Ok => theme::ONLINE(),
-                        Mark::Warn => theme::WARN(),
-                        Mark::Fail => theme::DANGER(),
-                        Mark::Info => theme::TEXT_DIM(),
-                    };
-                    (col, v.text.clone())
+                    t!("prüft …", "checking …").to_string()
                 };
-                let dot = Pos2::new(r.left() + 16.0, r.center().y);
-                if report.done && v.mark != Mark::Info {
-                    p.circle_filled(dot, 5.0, col);
-                } else {
-                    p.circle_stroke(dot, 4.5, Stroke::new(1.5, col));
-                }
-                let name_w = (r.width() * 0.26).clamp(140.0, 300.0);
-                let text_x = r.left() + 34.0;
-                let name = fit(ui, h.display_name(), FontId::proportional(14.0), name_w);
-                let sub = fit(ui, &where_line(h), FontId::monospace(11.0), name_w);
+                let state = if report.done { v.mark.state() } else { kit::State::Unknown };
+                kit::state_shape(p, Pos2::new(r.left() + 20.0, r.center().y), 20.0, state);
+                let name_w = (r.width() * 0.28).clamp(150.0, 300.0);
+                let text_x = r.left() + 42.0;
+                let name = fit(ui, h.display_name(), theme::heavy(16.0), name_w);
+                let sub = fit(ui, &where_line(h), FontId::monospace(13.0), name_w);
                 let rest_x = text_x + name_w + 16.0;
-                let rest = fit(ui, &text, FontId::proportional(12.5), r.right() - 12.0 - rest_x);
+                let rest = fit(ui, &text, FontId::proportional(14.5), r.right() - 12.0 - rest_x);
                 let p = ui.painter();
-                p.text(Pos2::new(text_x, r.center().y - 8.0), Align2::LEFT_CENTER, name, FontId::proportional(14.0), theme::TEXT());
-                p.text(Pos2::new(text_x, r.center().y + 9.0), Align2::LEFT_CENTER, sub, FontId::monospace(11.0), theme::TEXT_DIM());
-                let rest_col = if report.done && v.mark == Mark::Fail { theme::DANGER() } else if report.done && v.mark == Mark::Ok { theme::TEXT() } else { theme::TEXT_DIM() };
-                p.text(Pos2::new(rest_x, r.center().y), Align2::LEFT_CENTER, rest, FontId::proportional(12.5), rest_col);
+                p.text(Pos2::new(text_x, r.center().y - 11.0), Align2::LEFT_CENTER, name, theme::heavy(16.0), theme::TEXT());
+                p.text(Pos2::new(text_x, r.center().y + 12.0), Align2::LEFT_CENTER, sub, FontId::monospace(13.0), theme::TEXT_DIM());
+                let rest_col = if report.done && v.mark == Mark::Ok { theme::TEXT() } else { state.text() };
+                p.text(Pos2::new(rest_x, r.center().y), Align2::LEFT_CENTER, rest, FontId::proportional(14.5), rest_col);
                 if resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(t!("Zeigt, was im Einzelnen geprüft wurde", "Shows what was checked in detail")).clicked() {
                     open = if is_open { None } else { Some(h.id) };
                     select = Some((h.id, shared.clone()));
@@ -621,13 +709,13 @@ impl App {
                 if is_open {
                     ui.add_space(4.0);
                     ui.horizontal(|ui| {
-                        ui.add_space(34.0);
+                        ui.add_space(42.0);
                         ui.vertical(|ui| {
                             for l in &report.lines {
                                 check_line(ui, l);
                             }
                             if !report.done {
-                                ui.label(RichText::new(t!("prüft …", "checking …")).size(12.0).color(theme::TEXT_DIM()));
+                                ui.label(RichText::new(t!("prüft …", "checking …")).small().color(theme::TEXT_DIM()));
                             }
                         });
                     });
@@ -637,7 +725,7 @@ impl App {
             if shown == 0 {
                 ui.add_space(24.0);
                 let text = if rows.is_empty() { t!("Kein geprüfter Host passt zur Suche.", "No checked host matches the search.") } else { t!("Nichts Auffälliges: alle geprüften Hosts sind in Ordnung.", "Nothing unusual: all checked hosts are fine.") };
-                ui.vertical_centered(|ui| ui.label(RichText::new(text).size(13.0).color(theme::TEXT_DIM())));
+                ui.vertical_centered(|ui| ui.label(RichText::new(text).color(theme::TEXT_DIM())));
             }
             ui.add_space(16.0);
         });
@@ -660,7 +748,7 @@ impl App {
     pub(crate) fn host_sort_menu(&mut self, ui: &mut egui::Ui) {
         let key = if self.vault.list_sort.is_empty() { model::DEFAULT_SORT } else { self.vault.list_sort.as_str() };
         let current = model::SORT_ITEMS.iter().find(|s| s.0 == key).map(|s| crate::i18n::tr(s.1)).unwrap_or(t!("Neueste zuerst", "Newest first"));
-        let b = ui.add(egui::Button::new(format!("⇅ {current}")).fill(theme::SURFACE_HI())).on_hover_text(t!("Reihenfolge", "Sort order"));
+        let b = ui.add(egui::Button::new(format!("{current}  ▾")).fill(theme::SURFACE())).on_hover_text(t!("Reihenfolge", "Sort order"));
         egui::Popup::menu(&b).show(|ui| {
             for (key, label, _, _) in model::SORT_ITEMS.iter() {
                 if ui.selectable_label(current == crate::i18n::tr(label), crate::i18n::tr(label)).clicked() {
@@ -685,7 +773,7 @@ impl App {
                 items.push((p, 0, target_of(h, p)));
             }
         }
-        let gap = 5.0;
+        let gap = GAP;
         let total = items.len() as f32 * (size + gap) - if items.is_empty() { 0.0 } else { gap };
         let mut x = right.x - total;
         for (p, n, hint) in items {
@@ -700,53 +788,56 @@ impl App {
     }
 
     fn host_row(&self, ui: &mut egui::Ui, h: &Host, keys: &[(String, String)], act: &mut Option<Act>) {
-        let (r, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 50.0), Sense::click());
+        let (r, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 62.0), Sense::click());
         let selected = self.selected == Some(h.id);
         let p = ui.painter();
         if selected {
-            p.rect_filled(r, 8.0, theme::ACCENT_DARK());
-            p.rect_stroke(r, 8.0, Stroke::new(1.0, theme::ACCENT().gamma_multiply(0.5)), StrokeKind::Inside);
+            p.rect_filled(r, 12.0, theme::ACCENT_DARK());
+            p.rect_stroke(r, 12.0, Stroke::new(1.0, theme::ACCENT().gamma_multiply(0.45)), StrokeKind::Inside);
         } else if resp.hovered() {
-            p.rect_filled(r, 8.0, theme::SURFACE());
+            p.rect_filled(r, 12.0, theme::SURFACE());
         }
         let col = theme::HOST_COLORS()[h.color % theme::HOST_COLORS().len()];
-        let star_r = Rect::from_center_size(Pos2::new(r.left() + 18.0, r.center().y), Vec2::splat(22.0));
-        let gr = Rect::from_center_size(Pos2::new(r.left() + 54.0, r.center().y), Vec2::splat(34.0));
+        let star_r = Rect::from_center_size(Pos2::new(r.left() + 20.0, r.center().y), Vec2::splat(30.0));
+        let gr = Rect::from_center_size(Pos2::new(r.left() + 60.0, r.center().y), Vec2::splat(40.0));
         kit::machine_glyph(p, gr, &h.kind, col);
         self.reach_dot(ui, h, Pos2::new(gr.right() - 1.0, gr.top() + 1.0));
         // Right side first, so the text knows how much room is left.
-        let used = self.pictograms(ui, h, Pos2::new(r.right() - 12.0, r.center().y), 28.0, act);
-        let text_x = gr.right() + 12.0;
+        let used = self.pictograms(ui, h, Pos2::new(r.right() - 12.0, r.center().y), PIC, act);
+        let text_x = gr.right() + 13.0;
         // The labels start in one line down the list, whatever the pictograms take.
-        let text_right = r.right() - 12.0 - used.max(3.0 * 33.0 - 5.0) - 14.0;
-        let name_w = (r.width() * 0.30).clamp(150.0, 330.0).min(text_right - text_x);
+        let text_right = r.right() - 12.0 - used - 14.0;
+        let labels_right = r.right() - 12.0 - used.max(3.0 * (PIC + GAP) - GAP) - 14.0;
+        let name_w = (r.width() * 0.32).clamp(170.0, 330.0).min(text_right - text_x).max(20.0);
         let p = ui.painter();
-        let name = fit(ui, h.display_name(), FontId::proportional(14.5), name_w);
-        p.text(Pos2::new(text_x, r.center().y - 9.0), Align2::LEFT_CENTER, name, FontId::proportional(14.5), theme::TEXT());
-        let sub = fit(ui, &where_line(h), FontId::monospace(11.5), name_w);
-        p.text(Pos2::new(text_x, r.center().y + 10.0), Align2::LEFT_CENTER, sub, FontId::monospace(11.5), theme::TEXT_DIM());
-        // Group, tags and when it was last used, as far as there is room.
+        let name = fit(ui, h.display_name(), theme::heavy(16.0), name_w);
+        p.text(Pos2::new(text_x, r.center().y - 11.0), Align2::LEFT_CENTER, name, theme::heavy(16.0), theme::TEXT());
+        let sub = fit(ui, &where_line(h), FontId::monospace(13.0), name_w);
+        p.text(Pos2::new(text_x, r.center().y + 12.0), Align2::LEFT_CENTER, sub, FontId::monospace(13.0), theme::TEXT_DIM());
+        // What needs a look, then group, tags and when it was last used, as far as there is room.
         let mut x = text_x + name_w + 14.0;
         let mut labels: Vec<(String, egui::Color32)> = Vec::new();
-        if !h.group.trim().is_empty() && !matches!(self.filter, HostFilter::Group(_)) {
+        if self.reach.status(h.id) == Some(false) {
+            labels.push((t!("antwortet nicht", "not responding").to_string(), theme::WARN()));
+        }
+        if h.last_connected > 0 {
+            labels.push((model::ago(h.last_connected), theme::TEXT_DIM()));
+        }
+        // Under a group's own heading its name would only be said twice.
+        if !h.group.trim().is_empty() && matches!(self.filter, HostFilter::Recent | HostFilter::Duplicates(_)) {
             labels.push((h.group.trim().to_string(), theme::TEXT_DIM()));
         }
         for t in h.tag_list().into_iter().take(3) {
             labels.push((format!("#{t}"), theme::TEXT_DIM()));
         }
-        if h.last_connected > 0 {
-            labels.push((model::ago(h.last_connected), theme::TEXT_DIM()));
-        }
         for (t, c) in labels {
-            let g = p.layout_no_wrap(t, FontId::proportional(11.5), c);
-            let w = g.size().x + 14.0;
-            if x + w > text_right {
+            let g = p.layout_no_wrap(t, FontId::proportional(14.0), c);
+            let w = g.size().x;
+            if x + w > labels_right {
                 break;
             }
-            let cr = Rect::from_min_size(Pos2::new(x, r.center().y - 10.0), Vec2::new(w, 20.0));
-            p.rect_stroke(cr, 10.0, Stroke::new(1.0, theme::BORDER()), StrokeKind::Inside);
-            p.galley(cr.center() - g.size() / 2.0, g, c);
-            x += w + 6.0;
+            p.galley(Pos2::new(x, r.center().y - g.size().y / 2.0), g, c);
+            x += w + 16.0;
         }
         if kit::star(ui, star_r, ui.scope_id().with(("star", h.id)), h.favorite) {
             *act = Some(Act::Favorite(h.id));
@@ -755,23 +846,25 @@ impl App {
     }
 
     fn host_tile(&self, ui: &mut egui::Ui, h: &Host, w: f32, keys: &[(String, String)], act: &mut Option<Act>) {
-        let (r, resp) = ui.allocate_exact_size(Vec2::new(w, 104.0), Sense::click());
+        let (r, resp) = ui.allocate_exact_size(Vec2::new(w, 124.0), Sense::click());
         let selected = self.selected == Some(h.id);
         let p = ui.painter();
-        p.rect_filled(r, 10.0, if selected { theme::ACCENT_DARK() } else if resp.hovered() { theme::SURFACE_HI() } else { theme::SURFACE() });
-        p.rect_stroke(r, 10.0, Stroke::new(1.0, if selected { theme::ACCENT().gamma_multiply(0.6) } else { theme::BORDER() }), StrokeKind::Inside);
+        p.rect_filled(r, 12.0, if selected { theme::ACCENT_DARK() } else if resp.hovered() { theme::SURFACE_HI() } else { theme::SURFACE() });
+        p.rect_stroke(r, 12.0, Stroke::new(1.0, if selected { theme::ACCENT().gamma_multiply(0.45) } else { theme::BORDER() }), StrokeKind::Inside);
         let col = theme::HOST_COLORS()[h.color % theme::HOST_COLORS().len()];
-        let gr = Rect::from_min_size(r.min + Vec2::new(12.0, 12.0), Vec2::splat(38.0));
+        let gr = Rect::from_min_size(r.min + Vec2::new(14.0, 14.0), Vec2::splat(42.0));
         kit::machine_glyph(p, gr, &h.kind, col);
         self.reach_dot(ui, h, Pos2::new(gr.right() - 1.0, gr.top() + 1.0));
         let text_x = gr.right() + 11.0;
         let tw = r.right() - 36.0 - text_x;
         let p = ui.painter();
-        let name = fit(ui, h.display_name(), FontId::proportional(14.5), tw);
-        p.text(Pos2::new(text_x, r.top() + 22.0), Align2::LEFT_CENTER, name, FontId::proportional(14.5), theme::TEXT());
-        let sub = fit(ui, &where_line(h), FontId::monospace(11.5), tw + 24.0);
-        p.text(Pos2::new(text_x, r.top() + 41.0), Align2::LEFT_CENTER, sub, FontId::monospace(11.5), theme::TEXT_DIM());
-        p.line_segment([Pos2::new(r.left() + 12.0, r.top() + 62.0), Pos2::new(r.right() - 12.0, r.top() + 62.0)], Stroke::new(1.0, theme::BORDER()));
+        let name = fit(ui, h.display_name(), theme::heavy(16.0), tw);
+        p.text(Pos2::new(text_x, r.top() + 25.0), Align2::LEFT_CENTER, name, theme::heavy(16.0), theme::TEXT());
+        let silent = self.reach.status(h.id) == Some(false);
+        let sub = if silent { t!("antwortet nicht", "not responding").to_string() } else { where_line(h) };
+        let font = if silent { FontId::proportional(14.0) } else { FontId::monospace(13.0) };
+        let sub = fit(ui, &sub, font.clone(), tw + 24.0);
+        p.text(Pos2::new(text_x, r.top() + 47.0), Align2::LEFT_CENTER, sub, font, if silent { theme::WARN() } else { theme::TEXT_DIM() });
         // The pictograms sit on the left of the bottom line.
         let mut probe = None;
         let used = {
@@ -779,27 +872,27 @@ impl App {
             for p in h.protocols() {
                 n += if p == Protocol::Web { h.web.len().min(3) } else { 1 };
             }
-            n as f32 * 33.0 - if n > 0 { 5.0 } else { 0.0 }
+            n as f32 * (PIC + GAP) - if n > 0 { GAP } else { 0.0 }
         };
-        self.pictograms(ui, h, Pos2::new(r.left() + 12.0 + used, r.top() + 83.0), 28.0, &mut probe);
+        self.pictograms(ui, h, Pos2::new(r.left() + 14.0 + used, r.top() + 91.0), PIC, &mut probe);
         if probe.is_some() {
             *act = probe;
         }
         if h.protocols().is_empty() {
-            ui.painter().text(Pos2::new(r.left() + 12.0, r.top() + 83.0), Align2::LEFT_CENTER, t!("keine Verbindung eingerichtet", "no connection set up"), FontId::proportional(11.5), theme::TEXT_DIM());
+            ui.painter().text(Pos2::new(r.left() + 14.0, r.top() + 91.0), Align2::LEFT_CENTER, t!("keine Verbindung eingerichtet", "no connection set up"), FontId::proportional(14.0), theme::TEXT_DIM());
         }
-        let star_r = Rect::from_center_size(Pos2::new(r.right() - 20.0, r.top() + 22.0), Vec2::splat(22.0));
+        let star_r = Rect::from_center_size(Pos2::new(r.right() - 22.0, r.top() + 25.0), Vec2::splat(30.0));
         if kit::star(ui, star_r, ui.scope_id().with(("star", h.id)), h.favorite) {
             *act = Some(Act::Favorite(h.id));
         }
         self.host_clicks(resp, h, keys, act);
     }
 
-    /// The reachability dot on the corner of a host's picture.
+    /// Whether the host answers, as a small shape on the corner of its picture.
     fn reach_dot(&self, ui: &egui::Ui, h: &Host, c: Pos2) {
         if let Some(up) = self.reach.status(h.id) {
-            ui.painter().circle_filled(c, 5.5, theme::BG());
-            ui.painter().circle_filled(c, 4.0, if up { theme::ONLINE() } else { theme::DANGER() });
+            ui.painter().circle_filled(c, 9.0, theme::BG());
+            kit::state_shape(ui.painter(), c, 14.0, if up { kit::State::Good } else { kit::State::Attention });
         }
     }
 
@@ -910,27 +1003,24 @@ impl App {
 
     fn details_panel(&mut self, ui: &mut egui::Ui, h: &Host, act: &mut Option<Act>) {
         let online = self.reach.status(h.id);
-        egui::Panel::right("host_details")
-            .resizable(false)
-            .exact_size(348.0)
-            .frame(egui::Frame::new().fill(theme::SURFACE()).inner_margin(Margin::same(16)))
-            .show(ui, |ui| {
+        {
+            {
                 ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
                 let col = theme::HOST_COLORS()[h.color % theme::HOST_COLORS().len()];
                 ui.horizontal(|ui| {
-                    let (gr, _) = ui.allocate_exact_size(Vec2::splat(46.0), Sense::hover());
+                    let (gr, _) = ui.allocate_exact_size(Vec2::splat(48.0), Sense::hover());
                     kit::machine_glyph(ui.painter(), gr, &h.kind, col);
                     ui.vertical(|ui| {
                         ui.spacing_mut().item_spacing.y = 2.0;
-                        ui.set_max_width(ui.available_width() - 30.0);
-                        ui.label(RichText::new(h.display_name()).size(17.0).strong());
-                        ui.label(RichText::new(where_line(h)).monospace().size(12.0).color(theme::TEXT_DIM()));
-                        let (t, c) = match online {
-                            Some(true) => (t!("● erreichbar", "● reachable"), theme::ONLINE()),
-                            Some(false) => (t!("● antwortet nicht", "● not responding"), theme::DANGER()),
-                            None => (t!("○ nicht geprüft", "○ not checked"), theme::TEXT_DIM()),
+                        ui.set_max_width(ui.available_width() - 44.0);
+                        ui.label(RichText::new(h.display_name()).font(theme::heavy(20.0)));
+                        ui.label(RichText::new(where_line(h)).monospace().size(13.5).color(theme::TEXT_DIM()));
+                        let (s, t) = match online {
+                            Some(true) => (kit::State::Good, t!("erreichbar", "reachable")),
+                            Some(false) => (kit::State::Attention, t!("antwortet nicht", "not responding")),
+                            None => (kit::State::Unknown, t!("nicht geprüft", "not checked")),
                         };
-                        ui.label(RichText::new(t).size(11.5).color(c));
+                        kit::state_line(ui, s, t);
                     });
                     ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
                         let b = kit::icon_button(ui, t!("Bereich schließen", "Close pane"), |p, c, col| {
@@ -944,14 +1034,14 @@ impl App {
                     });
                 });
                 ui.add_space(10.0);
-                ui.horizontal(|ui| {
-                    if accent_button(ui, t!("Bearbeiten", "Edit")).clicked() {
+                ui.horizontal_wrapped(|ui| {
+                    if ui.button(t!("Bearbeiten", "Edit")).clicked() {
                         *act = Some(Act::Edit(h.id));
                     }
                     if ui.button(t!("Duplizieren", "Duplicate")).clicked() {
                         *act = Some(Act::Duplicate(h.id));
                     }
-                    if ui.button(RichText::new(t!("Löschen", "Delete")).color(theme::DANGER())).clicked() {
+                    if kit::danger_button(ui, t!("Löschen", "Delete")).clicked() {
                         *act = Some(Act::Delete(h.id));
                     }
                 });
@@ -960,7 +1050,7 @@ impl App {
                 // one scrolled down – its heading and first ways out of sight (seen on Windows,
                 // where the panel is lower).
                 egui::ScrollArea::vertical().id_salt(("host_detail", h.id)).auto_shrink([false, false]).show(ui, |ui| {
-                    kit::eyebrow(ui, t!("verbindungen", "connections"));
+                    kit::eyebrow(ui, t!("Verbindungen", "Connections"));
                     ui.add_space(4.0);
                     if h.protocols().is_empty() {
                         ui.label(RichText::new(t!("Noch keine eingerichtet – unter „Bearbeiten“ einschalten.", "None set up yet – turn them on under “Edit”.")).color(theme::TEXT_DIM()));
@@ -993,11 +1083,11 @@ impl App {
                         extras.push((t!("Dateien (SFTP)", "Files (SFTP)"), Act::Files(h.id, Protocol::Ssh)));
                     }
                     if h.rustdesk {
-                        extras.push(("RustDesk-Dateien", Act::Files(h.id, Protocol::RustDesk)));
+                        extras.push((t!("RustDesk-Dateien", "RustDesk files"), Act::Files(h.id, Protocol::RustDesk)));
                         extras.push((t!("RustDesk prüfen", "Check RustDesk"), Act::CheckRustDesk(h.id)));
                     }
                     if h.teamviewer {
-                        extras.push(("TeamViewer-Dateien", Act::Files(h.id, Protocol::TeamViewer)));
+                        extras.push((t!("TeamViewer-Dateien", "TeamViewer files"), Act::Files(h.id, Protocol::TeamViewer)));
                         extras.push(("TeamViewer Web", Act::TeamViewerWeb(h.id)));
                         if model::teamviewer_link(&h.teamviewer_link).is_some() {
                             extras.push((t!("TeamViewer-Sitzungslink", "TeamViewer session link"), Act::TeamViewerLink(h.id)));
@@ -1010,7 +1100,7 @@ impl App {
                         ui.add_space(8.0);
                         ui.horizontal_wrapped(|ui| {
                             for (label, a) in extras {
-                                if ui.button(RichText::new(label).size(12.5)).clicked() {
+                                if ui.button(label).clicked() {
                                     *act = Some(a);
                                 }
                             }
@@ -1019,7 +1109,7 @@ impl App {
                     let report = self.check.as_ref().map(|c| c.lock().unwrap().clone()).filter(|r| r.host_id == h.id);
                     if let Some(r) = report {
                         ui.add_space(16.0);
-                        kit::eyebrow(ui, t!("verbindungscheck", "connection check"));
+                        kit::eyebrow(ui, t!("Verbindungsprüfung", "Connection check"));
                         ui.add_space(4.0);
                         for l in &r.lines {
                             check_line(ui, l);
@@ -1027,21 +1117,21 @@ impl App {
                         if !r.done {
                             ui.horizontal(|ui| {
                                 ui.spinner();
-                                ui.label(RichText::new(t!("prüft …", "checking …")).size(12.0).color(theme::TEXT_DIM()));
+                                ui.label(RichText::new(t!("prüft …", "checking …")).small().color(theme::TEXT_DIM()));
                             });
                         }
                     }
                     ui.add_space(16.0);
-                    kit::eyebrow(ui, t!("angaben", "details"));
+                    kit::eyebrow(ui, t!("Angaben", "Details"));
                     ui.add_space(4.0);
                     let fact = |ui: &mut egui::Ui, k: &str, v: String| {
                         if v.trim().is_empty() {
                             return;
                         }
                         ui.horizontal_top(|ui| {
-                            let (r, _) = ui.allocate_exact_size(Vec2::new(96.0, 18.0), Sense::hover());
-                            ui.painter().text(r.left_center(), Align2::LEFT_CENTER, k, FontId::proportional(12.5), theme::TEXT_DIM());
-                            ui.label(RichText::new(v).size(12.5));
+                            let (r, _) = ui.allocate_exact_size(Vec2::new(122.0, 22.0), Sense::hover());
+                            ui.painter().text(r.left_center(), Align2::LEFT_CENTER, k, FontId::proportional(14.0), theme::TEXT_DIM());
+                            ui.label(RichText::new(v).size(15.0));
                         });
                     };
                     fact(ui, t!("Art", "Type"), kit::KINDS.iter().find(|k| k.0 == h.kind).map(|k| crate::i18n::tr(k.1)).unwrap_or("Server").to_string());
@@ -1057,18 +1147,15 @@ impl App {
                     fact(ui, t!("Letzter Versuch", "Last attempt"), attempt);
                     if !h.notes.trim().is_empty() {
                         ui.add_space(16.0);
-                        kit::eyebrow(ui, t!("notizen", "notes"));
+                        kit::eyebrow(ui, t!("Notizen", "Notes"));
                         ui.add_space(4.0);
-                        ui.label(RichText::new(h.notes.trim()).size(13.0));
+                        ui.label(RichText::new(h.notes.trim()));
                     }
                     ui.add_space(16.0);
-                    ui.label(
-                        RichText::new(t!("Klick auf ein Zeichen öffnet die Verbindung im Tab, Rechtsklick im Vollbild oder im eigenen Fenster.", "Clicking an icon opens the connection in the tab, right-click in full screen or its own window."))
-                            .size(11.5)
-                            .color(theme::TEXT_DIM()),
-                    );
+                    kit::explain(ui, t!("Ein Klick öffnet die Verbindung im Tab, ein Rechtsklick im Vollbild oder im eigenen Fenster.", "A click opens the connection in the tab, a right-click in full screen or its own window."));
                 });
-            });
+            }
+        }
     }
 }
 
@@ -1090,20 +1177,18 @@ fn last_lines(h: &Host, now: u64) -> (String, String) {
 
 /// One line of the connection check: a coloured mark, what was checked, what came out.
 fn check_line(ui: &mut egui::Ui, l: &crate::check::Line) {
-    use crate::check::Mark;
-    let (sign, col) = match l.mark {
-        Mark::Ok => ("●", theme::ONLINE()),
-        Mark::Warn => ("●", theme::WARN()),
-        Mark::Fail => ("●", theme::DANGER()),
-        Mark::Info => ("→", theme::TEXT_DIM()),
-    };
     ui.horizontal_top(|ui| {
-        ui.spacing_mut().item_spacing.x = 6.0;
-        ui.label(RichText::new(sign).size(12.0).color(col));
+        ui.spacing_mut().item_spacing.x = 8.0;
+        if l.mark == crate::check::Mark::Info {
+            // Not a state: something the check found out on the way.
+            ui.add_space(18.0);
+        } else {
+            kit::state_mark(ui, l.mark.state(), 16.0);
+        }
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 1.0;
-            ui.label(RichText::new(&l.what).size(12.5).strong());
-            ui.label(RichText::new(&l.detail).size(12.0).color(if l.mark == Mark::Fail { theme::DANGER() } else { theme::TEXT_DIM() }));
+            ui.label(RichText::new(&l.what).size(15.0));
+            ui.label(RichText::new(&l.detail).small().color(if l.mark == crate::check::Mark::Fail { theme::DANGER_TEXT() } else { theme::TEXT_DIM() }));
         });
     });
     ui.add_space(5.0);
@@ -1112,27 +1197,25 @@ fn check_line(ui: &mut egui::Ui, l: &crate::check::Line) {
 /// One connection in the detail panel: pictogram, name and target; a click on the
 /// row opens it in a tab, the small button on the right the other way.
 fn connection_row(ui: &mut egui::Ui, key: (u64, u8, usize), p: Protocol, name: &str, target: &str, alt_label: &str) -> Option<bool> {
-    let (r, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 46.0), Sense::click());
-    let col = theme::PROTO(p);
+    let (r, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 60.0), Sense::click());
+    let hot = resp.hovered();
     let painter = ui.painter();
-    painter.rect_filled(r, 8.0, if resp.hovered() { theme::SURFACE_HI() } else { theme::BG() });
-    painter.rect_stroke(r, 8.0, Stroke::new(1.0, if resp.hovered() { col.gamma_multiply(0.7) } else { theme::BORDER() }), StrokeKind::Inside);
-    let ir = Rect::from_center_size(Pos2::new(r.left() + 24.0, r.center().y), Vec2::splat(30.0));
-    painter.rect_filled(ir, 7.0, theme::tint(col, 0.16));
-    protocol_icon(painter, p, ir.center(), col);
-    let alt_w = painter.layout_no_wrap(alt_label.to_string(), FontId::proportional(11.5), col).size().x + 16.0;
-    let tw = r.width() - 52.0 - alt_w - 14.0;
-    let n = fit(ui, name, FontId::proportional(13.5), tw);
-    let t = fit(ui, target, FontId::monospace(11.0), tw);
+    painter.rect_filled(r, 12.0, if hot { theme::SURFACE_HI() } else { theme::BG() });
+    painter.rect_stroke(r, 12.0, Stroke::new(1.0, if hot { theme::ACCENT().gamma_multiply(0.6) } else { theme::BORDER() }), StrokeKind::Inside);
+    protocol_icon(painter, p, Pos2::new(r.left() + 24.0, r.center().y), if hot { theme::ACCENT() } else { theme::SYMBOL() });
+    let alt_w = painter.layout_no_wrap(alt_label.to_string(), FontId::proportional(14.0), theme::TEXT()).size().x + 20.0;
+    let tw = r.width() - 46.0 - alt_w - 18.0;
+    let n = fit(ui, name, FontId::proportional(16.0), tw);
+    let t = fit(ui, target, FontId::monospace(12.5), tw);
     let painter = ui.painter();
-    painter.text(Pos2::new(r.left() + 48.0, r.center().y - 8.0), Align2::LEFT_CENTER, n, FontId::proportional(13.5), theme::TEXT());
-    painter.text(Pos2::new(r.left() + 48.0, r.center().y + 9.0), Align2::LEFT_CENTER, t, FontId::monospace(11.0), theme::TEXT_DIM());
-    let ar = Rect::from_min_size(Pos2::new(r.right() - alt_w - 8.0, r.center().y - 11.0), Vec2::new(alt_w, 22.0));
+    painter.text(Pos2::new(r.left() + 46.0, r.center().y - 11.0), Align2::LEFT_CENTER, n, FontId::proportional(16.0), theme::TEXT());
+    painter.text(Pos2::new(r.left() + 46.0, r.center().y + 12.0), Align2::LEFT_CENTER, t, FontId::monospace(12.5), theme::TEXT_DIM());
+    let ar = Rect::from_min_size(Pos2::new(r.right() - alt_w - 9.0, r.center().y - 16.0), Vec2::new(alt_w, 32.0));
     let alt = ui.interact(ar, ui.scope_id().with(("alt", key)), Sense::click());
     let painter = ui.painter();
-    painter.rect_filled(ar, 6.0, if alt.hovered() { theme::tint(col, 0.3) } else { theme::SURFACE() });
-    painter.rect_stroke(ar, 6.0, Stroke::new(1.0, theme::BORDER()), StrokeKind::Inside);
-    painter.text(ar.center(), Align2::CENTER_CENTER, alt_label, FontId::proportional(11.5), if alt.hovered() { theme::TEXT() } else { theme::TEXT_DIM() });
+    painter.rect_filled(ar, 10.0, if alt.hovered() { theme::ACCENT_DARK() } else { theme::SURFACE_HI() });
+    painter.rect_stroke(ar, 10.0, Stroke::new(1.0, theme::BORDER()), StrokeKind::Inside);
+    painter.text(ar.center(), Align2::CENTER_CENTER, alt_label, FontId::proportional(14.0), if alt.hovered() { theme::ACCENT() } else { theme::TEXT() });
     let alt = alt.on_hover_cursor(egui::CursorIcon::PointingHand);
     let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(t!("Im Tab öffnen", "Open in tab"));
     if alt.clicked() || resp.secondary_clicked() {

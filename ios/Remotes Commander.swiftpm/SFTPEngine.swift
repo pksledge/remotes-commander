@@ -19,37 +19,37 @@ enum SFTPText {
     /// What went wrong, in plain German – for everything SFTP itself can report.
     /// `nil` for other errors (signing in, the network); the caller has words for those.
     static func explain(_ error: Error) -> String? {
-        if error is CancellationError { return "Abgebrochen." }
+        if error is CancellationError { return tr("Abgebrochen.", "Canceled.") }
         if let e = error as? SFTPFailure { return e.text }
         if let s = error as? SFTPMessage.Status { return explain(s) }
         if let e = error as? SFTPError {
             switch e {
             case .errorStatus(let s): return explain(s)
             case .connectionClosed: return lost
-            case .missingResponse: return "Der Server bietet keinen Dateizugriff (SFTP) an oder antwortet nicht."
-            case .unsupportedVersion: return "Der Server spricht eine SFTP-Version, die die App nicht kennt."
-            default: return "Der Server hat unerwartet geantwortet."
+            case .missingResponse: return tr("Der Server bietet keinen Dateizugriff (SFTP) an oder antwortet nicht.", "The server offers no file access (SFTP) or is not responding.")
+            case .unsupportedVersion: return tr("Der Server spricht eine SFTP-Version, die die App nicht kennt.", "The server speaks an SFTP version the app does not know.")
+            default: return tr("Der Server hat unerwartet geantwortet.", "The server gave an unexpected response.")
             }
         }
         if isConnectionLoss(error) { return lost }
         return nil
     }
 
-    private static let lost = "Die Verbindung zum Server wurde getrennt."
+    private static var lost: String { tr("Die Verbindung zum Server wurde getrennt.", "The connection to the server was lost.") }
 
     private static func explain(_ s: SFTPMessage.Status) -> String {
         switch s.errorCode {
-        case .noSuchFile: return "Die Datei oder der Ordner wurde auf dem Server nicht gefunden."
-        case .permissionDenied: return "Keine Berechtigung – der angemeldete Benutzer darf das auf dem Server nicht."
+        case .noSuchFile: return tr("Die Datei oder der Ordner wurde auf dem Server nicht gefunden.", "The file or folder was not found on the server.")
+        case .permissionDenied: return tr("Keine Berechtigung – der angemeldete Benutzer darf das auf dem Server nicht.", "No permission – the signed-in user is not allowed to do that on the server.")
         case .noConnection, .connectionLost: return lost
-        case .unsupportedOperation: return "Der Server unterstützt diesen Vorgang nicht."
+        case .unsupportedOperation: return tr("Der Server unterstützt diesen Vorgang nicht.", "The server does not support this operation.")
         case .failure:
             // OpenSSH says just "Failure" for everything without a code of its own.
             let m = s.message.trimmingCharacters(in: .whitespacesAndNewlines)
-            if m.isEmpty || m.lowercased() == "failure" { return "Der Server hat den Vorgang abgelehnt." }
-            return "Der Server hat den Vorgang abgelehnt (\(m))."
+            if m.isEmpty || m.lowercased() == "failure" { return tr("Der Server hat den Vorgang abgelehnt.", "The server refused the operation.") }
+            return tr("Der Server hat den Vorgang abgelehnt (\(m)).", "The server refused the operation (\(m)).")
         default:
-            return "Der Server meldet einen Fehler (\(s.errorCode.debugDescription))."
+            return tr("Der Server meldet einen Fehler (\(s.errorCode.debugDescription)).", "The server reports an error (\(s.errorCode.debugDescription)).")
         }
     }
 
@@ -361,7 +361,7 @@ actor SFTPConnection {
                 }
                 output = try FileHandle(forWritingTo: local)
             } catch {
-                throw SFTPFailure.local("Die Datei ließ sich auf diesem Gerät nicht anlegen: \(error.localizedDescription)")
+                throw SFTPFailure.local(tr("Die Datei ließ sich auf diesem Gerät nicht anlegen: \(error.localizedDescription)", "The file could not be created on this device: \(error.localizedDescription)"))
             }
             defer { try? output.close() }
 
@@ -396,7 +396,7 @@ actor SFTPConnection {
                         // a pool of their own they pile up for as long as the loop runs.
                         try autoreleasepool { try output.write(contentsOf: Data(buffer.readableBytesView)) }
                     } catch {
-                        throw SFTPFailure.local("Die Datei ließ sich auf diesem Gerät nicht schreiben – ist der Speicher voll? (\(error.localizedDescription))")
+                        throw SFTPFailure.local(tr("Die Datei ließ sich auf diesem Gerät nicht schreiben – ist der Speicher voll? (\(error.localizedDescription))", "The file could not be written on this device – is the storage full? (\(error.localizedDescription))"))
                     }
                     written += UInt64(buffer.readableBytes)
                     if ContinuousClock.now - reported > .milliseconds(100) {
@@ -434,7 +434,7 @@ actor SFTPConnection {
         do {
             input = try FileHandle(forReadingFrom: local)
         } catch {
-            throw SFTPFailure.local("„\(local.lastPathComponent)“ ließ sich auf diesem Gerät nicht lesen: \(error.localizedDescription)")
+            throw SFTPFailure.local(tr("„\(local.lastPathComponent)“ ließ sich auf diesem Gerät nicht lesen: \(error.localizedDescription)", "“\(local.lastPathComponent)” could not be read on this device: \(error.localizedDescription)"))
         }
         defer { try? input.close() }
         let total = (try? local.resourceValues(forKeys: [.fileSizeKey]))?.fileSize.map { UInt64($0) }
@@ -486,7 +486,7 @@ actor SFTPConnection {
                 do {
                     data = try autoreleasepool { try input.read(upToCount: piece * depth) ?? Data() }
                 } catch {
-                    throw SFTPFailure.local("„\(local.lastPathComponent)“ ließ sich auf diesem Gerät nicht lesen: \(error.localizedDescription)")
+                    throw SFTPFailure.local(tr("„\(local.lastPathComponent)“ ließ sich auf diesem Gerät nicht lesen: \(error.localizedDescription)", "“\(local.lastPathComponent)” could not be read on this device: \(error.localizedDescription)"))
                 }
                 if data.isEmpty { break }
                 let base = sent

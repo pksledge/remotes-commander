@@ -117,6 +117,14 @@ def libvpx_teil():
     return "\n".join(teile)
 
 
+def schrift_teil():
+    return "\n".join([
+        "Space Grotesk – Schrift der Oberfläche, SIL Open Font License 1.1",
+        "  https://github.com/floriankarsten/space-grotesk",
+        "  Schnitte 400 und 600, in das Programm eingebettet.", "",
+        "----- OFL -----", text(os.path.join(WURZEL, "assets", "schrift", "OFL-SpaceGrotesk.txt"))])
+
+
 WEBVIEW2 = """WebView2Loader.dll – Microsoft Edge WebView2 Loader 1.0.3800.47 (nur Windows)
   Liegt neben dem Programm. Herkunft: die Rust-Crate webview2-com-sys 0.39.1 (MIT), die
   sie unverändert aus Microsofts NuGet-Paket Microsoft.Web.WebView2 1.0.3800.47 mitbringt.
@@ -226,7 +234,7 @@ This file lists the third-party components shipped with Remotes! Commander and t
 licenses. Remotes! Commander itself is licensed under the GNU AGPL 3.0 (see LICENSE).
 """
     teile = [kopf, "=" * 78, "A. Bestandteile ohne Rust-Crate", "=" * 78, "",
-             libvpx_teil(), "", "-" * 78, "", WEBVIEW2, "",
+             libvpx_teil(), "", "-" * 78, "", schrift_teil(), "", "-" * 78, "", WEBVIEW2, "",
              "=" * 78, f"B. Rust-Crates ({len(zeilen)})", "=" * 78, "",
              "\n\n".join(zeilen), "",
              "=" * 78, "C. Lizenztexte der Crates", "=" * 78]

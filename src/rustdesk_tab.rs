@@ -336,25 +336,25 @@ impl RdTab {
         self.drain();
         let mut reconnect = false;
         egui::Panel::top("rd_bar")
-            .exact_size(34.0)
-            .frame(egui::Frame::new().fill(crate::theme::TERM_PANEL()).inner_margin(Margin::symmetric(12, 6)))
+            .exact_size(crate::kit::BAR_H)
+            .frame(egui::Frame::new().fill(crate::theme::TERM_PANEL()).inner_margin(Margin::symmetric(12, 5)))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     let closed = self.live.as_ref().and_then(|l| l.closed.clone());
-                    let (txt, col) = match (&self.status, &closed) {
-                        (_, Some(why)) => (tf!("Beendet: {why}", "Ended: {why}"), crate::theme::TERM_DIM()),
+                    use crate::kit::State;
+                    let (state, txt) = match (&self.status, &closed) {
+                        (_, Some(why)) => (Some(State::Unknown), tf!("Beendet: {why}", "Ended: {why}")),
                         (Status::Connected, None) => {
                             let l = self.live.as_ref().unwrap();
                             let name = if l.info.hostname.is_empty() { self.peer.clone() } else { l.info.hostname.clone() };
-                            (tf!("Verbunden mit {name} ({})", "Connected to {name} ({})", l.info.platform), crate::theme::ACCENT())
+                            (Some(State::Good), tf!("Verbunden mit {name} ({})", "Connected to {name} ({})", l.info.platform))
                         }
-                        (Status::Connecting(s), _) => (s.clone(), crate::theme::TERM_DIM()),
-                        (Status::Password { .. }, _) => (t!("Passwort nötig", "Password required").into(), crate::theme::TERM_DIM()),
-                        (Status::TwoFactor { .. }, _) => (t!("Zwei-Faktor-Code nötig", "Two-factor code required").into(), crate::theme::TERM_DIM()),
-                        (Status::Failed(m), _) => (tf!("Fehler: {m}", "Error: {m}"), crate::theme::DANGER()),
+                        (Status::Connecting(s), _) => (None, s.clone()),
+                        (Status::Password { .. }, _) => (Some(State::Attention), t!("Passwort nötig", "Password required").into()),
+                        (Status::TwoFactor { .. }, _) => (Some(State::Attention), t!("Zwei-Faktor-Code nötig", "Two-factor code required").into()),
+                        (Status::Failed(m), _) => (Some(State::Broken), tf!("Fehler: {m}", "Error: {m}")),
                     };
-                    ui.label(RichText::new("●").color(col));
-                    ui.label(RichText::new(txt).color(crate::theme::TERM_FG()));
+                    crate::kit::session_state(ui, state, &txt);
                     if let Some(l) = &self.live {
                         if !l.stats.is_empty() {
                             ui.label(RichText::new(&l.stats).color(crate::theme::TERM_DIM()).small());
@@ -377,10 +377,10 @@ impl RdTab {
                         if ui.button(t!("Aktualisieren", "Refresh")).on_hover_text(t!("Bild neu anfordern", "Request a new image")).clicked() {
                             l.ctl.refresh();
                         }
-                        if ui.selectable_label(self.fit, t!("Einpassen", "Fit")).on_hover_text(t!("Bild an den Tab anpassen oder in Originalgröße", "Fit the image to the tab or show it at original size")).clicked() {
+                        if crate::kit::choice(ui, self.fit, t!("Einpassen", "Fit")).on_hover_text(t!("Bild an den Tab anpassen oder in Originalgröße", "Fit the image to the tab or show it at original size")).clicked() {
                             self.fit = !self.fit;
                         }
-                        if ui.selectable_label(self.view_only, t!("Nur ansehen", "View only")).clicked() {
+                        if crate::kit::choice(ui, self.view_only, t!("Nur ansehen", "View only")).clicked() {
                             self.view_only = !self.view_only;
                             l.ctl.view_only = self.view_only;
                         }
@@ -402,14 +402,17 @@ impl RdTab {
         egui::CentralPanel::default().frame(egui::Frame::new().fill(Color32::BLACK)).show(ui, |ui| {
             if let Status::Password { wrong } = self.status {
                 ui.vertical_centered(|ui| {
-                    ui.add_space(ui.available_height() * 0.3);
+                    ui.add_space(ui.available_height() * 0.25);
+                    ui.set_max_width(400.0);
+                    ui.label(RichText::new(tf!("Passwort für {}", "Password for {}", self.peer)).font(crate::theme::heavy(18.0)).color(crate::theme::TERM_FG()));
                     if wrong {
-                        ui.label(RichText::new(t!("Falsches Passwort", "Wrong password")).color(crate::theme::DANGER()));
+                        ui.label(RichText::new(t!("Falsches Passwort – bitte noch einmal eingeben", "Wrong password – please enter it again")).color(crate::theme::DANGER_TEXT()));
                     }
-                    ui.label(RichText::new(tf!("Passwort für {}", "Password for {}", self.peer)).color(crate::theme::TERM_FG()));
+                    ui.add_space(8.0);
                     let r = ui.add(egui::TextEdit::singleline(&mut self.password).password(true).desired_width(240.0));
                     r.request_focus();
-                    let go = ui.button(t!("Anmelden", "Sign in")).clicked() || (r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)));
+                    ui.add_space(8.0);
+                    let go = ui.add(crate::widgets::accent_btn(t!("Anmelden", "Sign in"))).clicked() || (r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)));
                     if go && !self.password.is_empty() {
                         self.submit_password();
                     }
@@ -418,17 +421,20 @@ impl RdTab {
             }
             if let Status::TwoFactor { wrong } = self.status {
                 ui.vertical_centered(|ui| {
-                    ui.add_space(ui.available_height() * 0.3);
-                    if wrong {
-                        ui.label(RichText::new(t!("Falscher Code", "Wrong code")).color(crate::theme::DANGER()));
-                    }
-                    ui.label(RichText::new(tf!("Zwei-Faktor-Code für RustDesk-ID {}", "Two-factor code for RustDesk ID {}", self.peer)).color(crate::theme::TERM_FG()));
+                    ui.add_space(ui.available_height() * 0.25);
+                    ui.set_max_width(400.0);
+                    ui.label(RichText::new(tf!("Zwei-Faktor-Code für RustDesk-ID {}", "Two-factor code for RustDesk ID {}", self.peer)).font(crate::theme::heavy(18.0)).color(crate::theme::TERM_FG()));
                     ui.label(RichText::new(t!("aus der Authenticator-App (6 Ziffern)", "from the authenticator app (6 digits)")).small().color(crate::theme::TERM_DIM()));
+                    if wrong {
+                        ui.label(RichText::new(t!("Falscher Code – bitte den aktuellen eingeben", "Wrong code – please enter the current one")).color(crate::theme::DANGER_TEXT()));
+                    }
+                    ui.add_space(8.0);
                     let r = ui.add(egui::TextEdit::singleline(&mut self.code).desired_width(160.0).hint_text("123456"));
                     r.request_focus();
-                    ui.checkbox(&mut self.trust, t!("Diesem Gerät vertrauen (künftig ohne Code)", "Trust this device (no code needed in future)"))
+                    crate::kit::check(ui, &mut self.trust, t!("Diesem Gerät vertrauen (künftig ohne Code)", "Trust this device (no code needed in future)"))
                         .on_hover_text(t!("Die Gegenstelle merkt sich dieses Gerät, so lange wie dort eingestellt (RustDesk › Sicherheit › vertrauenswürdige Geräte). Gilt nur bei Anmeldung mit dem festen Passwort.", "The remote side remembers this device for as long as set there (RustDesk › Security › trusted devices). Only applies when logging in with the permanent password."));
-                    let go = ui.button(t!("Bestätigen", "Confirm")).clicked() || (r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)));
+                    ui.add_space(8.0);
+                    let go = ui.add(crate::widgets::accent_btn(t!("Bestätigen", "Confirm"))).clicked() || (r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)));
                     if go && !self.code.trim().is_empty() {
                         self.submit_code();
                     }

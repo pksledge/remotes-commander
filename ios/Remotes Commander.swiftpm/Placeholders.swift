@@ -62,13 +62,13 @@ struct PlaceholderSheet: View {
     var body: some View {
         let names = Placeholders.names(in: pending.command)
         NavigationStack {
-            Form {
-                Section("Befehl") {
+            HausFormular {
+                Section(tr("Befehl", "Command")) {
                     Text(Placeholders.fill(pending.command, values))
-                        .font(.system(.caption, design: .monospaced))
-                        .foregroundStyle(.secondary)
+                        .font(.footnote.monospaced())
+                        .foregroundStyle(Haus.leise)
                 }
-                Section("Werte") {
+                Section(tr("Werte", "Values")) {
                     ForEach(names, id: \.self) { name in
                         TextField(name, text: Binding(get: { values[name] ?? "" }, set: { values[name] = $0 }))
                             .textInputAutocapitalization(.never)
@@ -76,12 +76,12 @@ struct PlaceholderSheet: View {
                     }
                 }
             }
-            .navigationTitle("Werte für das Snippet")
+            .navigationTitle(tr("Werte für das Snippet", "Values for the snippet"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button(tr("Abbrechen", "Cancel")) { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Ausführen") {
+                    Button(tr("Ausführen", "Run")) {
                         pending.run(Placeholders.fill(pending.command, values))
                         dismiss()
                     }

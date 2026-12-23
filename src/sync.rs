@@ -30,6 +30,7 @@ use crate::crypto::{self, Contents, Device, KeyCache, KeyFile, SyncInfo};
 use crate::exchange::{merge_config, read_ssh_file};
 use crate::http;
 use crate::model::{self, Forward, HistoryEntry, Host, Snippet, Vault, WebLogin, Workspace};
+use crate::kit::State;
 use crate::theme;
 use crate::widgets::*;
 
@@ -1226,6 +1227,20 @@ fn where_text(cfg: &Config) -> String {
     if cfg.uses_server() { format!("Server {}", cfg.server.trim()) } else { sync_path(cfg).to_string_lossy().into_owned() }
 }
 
+/// The sentence the sync card starts with.
+fn headline(ui: &mut egui::Ui, s: State, text: &str) {
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 10.0;
+        crate::kit::state_mark(ui, s, 24.0);
+        ui.add(egui::Label::new(RichText::new(text).font(theme::heavy(19.0))).wrap());
+    });
+}
+
+/// Is this device registered at a shared place?
+pub(crate) fn is_on() -> bool {
+    rt(|r| r.config.enabled)
+}
+
 /// For the light in the top bar: (set up, unreachable, working, last message).
 pub(crate) fn light() -> (bool, bool, bool, Option<String>) {
     rt(|r| (r.config.enabled, r.offline, r.job.is_some(), r.status.as_ref().map(|s| s.0.clone())))
@@ -1339,11 +1354,11 @@ impl App {
         let (mut go, mut cancel) = (false, false);
         rt(|r| {
             ui.horizontal(|ui| {
-                ui.label(t!("Server-Adresse", "Server address"));
+                crate::kit::before(ui, t!("Server-Adresse", "Server address"));
                 ui.add(egui::TextEdit::singleline(&mut r.form_server).hint_text("https://…").desired_width(300.0));
             });
             ui.horizontal(|ui| {
-                ui.label(t!("Zugangsschlüssel", "Access key"));
+                crate::kit::before(ui, t!("Zugangsschlüssel", "Access key"));
                 ui.add(egui::TextEdit::singleline(&mut r.form_token).password(true).desired_width(300.0));
             });
             if http::plain_outside_a_tunnel(&r.form_server) && !r.form_server.trim().is_empty() {
@@ -1657,30 +1672,69 @@ impl App {
         }
     }
 
-    /// The sync controls, shown on the Import / Export page.
+    /// This device leaves the shared place; its data stays here and there.
+    pub(crate) fn sync_disconnect(&mut self, ctx: &egui::Context) {
+        if self.demo {
+            self.toast(ctx, t!("In der Vorschau nicht verfügbar", "Not available in demo mode"));
+            return;
+        }
+        crate::secrets::delete(KEYRING_SERVICE, KEYRING_USER);
+        crate::secrets::delete(KEYRING_SERVICE, KEYRING_TOKEN);
+        remove_local("sync_base.json");
+        remove_local("sync_conflicts.json");
+        rt(|r| {
+            r.conflicts.clear();
+            stop_watch(r);
+            r.config.enabled = false;
+            r.password = None;
+            r.token = None;
+            r.base = None;
+            r.info = None;
+            r.status = None;
+        });
+        let c = rt(|r| r.config.clone());
+        save_json("sync.json", &c);
+        self.toast(ctx, t!("Vom gemeinsamen Speicherort getrennt", "Disconnected from the shared storage location"));
+    }
+
+    /// Takes another device off the sync server's list.
+    pub(crate) fn sync_remove_device(&mut self, ctx: &egui::Context, id: &str) {
+        if self.demo {
+            self.toast(ctx, t!("In der Vorschau nicht verfügbar", "Not available in demo mode"));
+            return;
+        }
+        let (server, token) = rt(|r| (r.config.server.clone(), r.token.clone().unwrap_or_default()));
+        match http::request("DELETE", server.trim(), &format!("/api/v1/devices/{id}"), &token, None, QUICK) {
+            Ok(r) if r.status == 200 || r.status == 404 => {
+                let devices = serde_json::from_value::<Vec<Device>>(r.json()["devices"].clone()).unwrap_or_default();
+                rt(|rt| {
+                    if let Some(i) = rt.info.as_mut() {
+                        i.devices = devices;
+                        i.devices.sort_by(|a, b| b.last_seen.cmp(&a.last_seen));
+                    }
+                });
+            }
+            Ok(r) => self.toast(ctx, http::explain(&r)),
+            Err(e) => self.toast(ctx, tf!("Gerät nicht entfernt: {e}", "Device not removed: {e}")),
+        }
+    }
+
+    /// The sync controls, shown on the page "Sync und Sicherung".
     pub(crate) fn sync_ui(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
         self.sync_tick(&ctx);
         let (enabled, has_pw, running, joining) =
             rt(|r| (r.config.enabled, r.password.is_some(), r.job.is_some(), r.joining));
-        ui.label(
-            RichText::new(
-                t!("Alle registrierten Geräte teilen Hosts, Gruppen, Snippets, Portweiterleitungen, Verlauf, \
-                 SSH-Schlüssel, SSH-Konfiguration und bekannte Server – Änderungen erscheinen nach wenigen \
-                 Sekunden überall. Entweder über den Sync-Server auf dem Docker-Host (Port 8797, \
-                 im Heimnetz oder über dessen Tailscale) oder über einen Ordner, den Syncthing auf allen \
-                 Geräten gleich hält. Verschlüsselt wird auf dem Gerät, der Speicher \
-                 sieht nur eine verschlüsselte Datei. Ohne Verbindung arbeiten Sie mit der Kopie auf diesem \
-                 Gerät weiter; Änderungen werden nachgereicht.", "All registered devices share hosts, groups, snippets, port forwardings, history, SSH keys, SSH config and known servers – changes appear everywhere within a few seconds. Either via the sync server on the Docker host (port 8797, on the home network or via its Tailscale) or via a folder that Syncthing keeps identical on all devices. Encryption happens on the device; the storage only sees an encrypted file. Without a connection you keep working with the copy on this device; changes are delivered later."),
-            )
-            .color(theme::TEXT_DIM()),
-        );
-        ui.add_space(8.0);
-
-
+        const ABOUT: fn() -> &'static str = || {
+            t!("Ihre Geräte teilen Hosts, Gruppen, Snippets, Tunnel, Verlauf, SSH-Schlüssel und bekannte Server. Änderungen erscheinen \
+             nach wenigen Sekunden überall. Verschlüsselt wird auf dem Gerät – der gemeinsame Ort (ein eigener Sync-Server oder ein \
+             Ordner, den Syncthing überall gleich hält) sieht nur eine verschlüsselte Datei. Ohne Verbindung arbeiten Sie mit der Kopie \
+             auf diesem Gerät weiter; Änderungen werden nachgereicht.", "Your devices share hosts, groups, snippets, tunnels, history, SSH keys and known servers. Changes appear everywhere within a few seconds. Encryption happens on the device – the shared place (your own sync server or a folder that Syncthing keeps identical everywhere) only sees an encrypted file. Without a connection you keep working with the copy on this device; changes are delivered later.")
+        };
         if enabled && !has_pw {
             // Registered, but the password couldn't be read back from the system.
-            ui.label(RichText::new(t!("Bitte das Sync-Passwort eingeben, um weiter zu synchronisieren.", "Please enter the sync password to keep syncing.")).color(theme::WARN()));
+            headline(ui, State::Attention, t!("Bitte das Sync-Passwort eingeben", "Please enter the sync password"));
+            ui.label(RichText::new(t!("Dann läuft der Abgleich weiter.", "Then syncing continues.")).small().color(theme::TEXT_DIM()));
             let mut go = false;
             ui.horizontal(|ui| {
                 rt(|r| {
@@ -1701,16 +1755,25 @@ impl App {
         if enabled {
             let (cfg, status, info, saved) =
                 rt(|r| (r.config.clone(), r.status.clone(), r.info.clone(), r.password_saved));
-            ui.horizontal(|ui| {
-                let (text, err) = match (&status, running) {
-                    (_, true) => (t!("Synchronisiere …", "Syncing …").to_string(), false),
-                    (Some((s, e, when)), _) => (format!("{s} · {}", model::ago(*when)), *e),
-                    (None, _) => (t!("Wartet …", "Waiting …").to_string(), false),
-                };
-                let col = if err { theme::WARN() } else { theme::ACCENT() };
-                ui.label(RichText::new(format!("● {text}")).color(col));
-            });
-            ui.label(RichText::new(where_text(&cfg)).monospace().small().color(theme::TEXT_DIM()));
+            match (&status, running) {
+                (_, true) => {
+                    ui.horizontal(|ui| {
+                        ui.spinner();
+                        ui.label(RichText::new(t!("Gleicht gerade ab …", "Syncing …")).font(theme::heavy(19.0)));
+                    });
+                }
+                (Some((s, true, when)), _) => {
+                    headline(ui, State::Attention, t!("Der Abgleich ist unterbrochen", "Syncing is interrupted"));
+                    ui.label(RichText::new(format!("{s} · {}", model::ago(*when))).color(theme::WARN()));
+                }
+                (Some((s, false, when)), _) => {
+                    headline(ui, State::Good, t!("Alles ist abgeglichen", "Everything is in sync"));
+                    ui.label(RichText::new(format!("{s} · {}", model::ago(*when))).small().color(theme::TEXT_DIM()));
+                }
+                (None, _) => headline(ui, State::Unknown, t!("Noch nicht abgeglichen", "Not synced yet")),
+            }
+            ui.label(RichText::new(where_text(&cfg)).monospace().size(13.0).color(theme::TEXT_DIM()));
+            ui.add_space(6.0);
             if cfg.uses_server() {
                 self.sync_access(ui, &ctx, &cfg, running);
             }
@@ -1721,49 +1784,37 @@ impl App {
                         .color(theme::WARN()),
                 );
             }
-            ui.add_space(6.0);
+            ui.add_space(10.0);
             if let Some(info) = info {
-                ui.label(RichText::new(tf!("Registrierte Geräte ({}) · Stand {}", "Registered devices ({}) · Revision {}", info.devices.len(), info.revision)).strong());
-                let mut remove: Option<String> = None;
-                for d in &info.devices {
-                    ui.horizontal(|ui| {
+                crate::kit::eyebrow(ui, &tf!("{} Geräte", "{} devices", info.devices.len()));
+                let mut remove: Option<(String, String)> = None;
+                let shown = crate::kit::first_ones(ui, "geraete", info.devices.len(), 6);
+                for d in info.devices.iter().take(shown) {
+                    ui.horizontal_wrapped(|ui| {
                         ui.label(RichText::new(&d.name).color(theme::TEXT()));
                         ui.label(RichText::new(platform_name(&d.platform)).small().color(theme::TEXT_DIM()));
                         ui.label(RichText::new(tf!("zuletzt {}", "last seen {}", model::ago(d.last_seen))).small().color(theme::TEXT_DIM()));
                         if d.id == cfg.device_id {
-                            ui.label(RichText::new(t!("dieses Gerät", "this device")).small().color(theme::ACCENT()));
+                            ui.label(RichText::new(t!("· dieses Gerät", "· this device")).small().color(theme::TEXT_DIM()));
                         } else if cfg.uses_server()
                             && ui
                                 .small_button(t!("Entfernen", "Remove"))
                                 .on_hover_text(t!("Aus der Liste des Servers austragen. Ein noch benutztes Gerät meldet sich beim nächsten Abgleich von selbst wieder an.", "Remove from the server's list. A device that is still in use registers itself again at the next sync."))
                                 .clicked()
                         {
-                            remove = Some(d.id.clone());
+                            remove = Some((d.id.clone(), d.name.clone()));
                         }
                     });
                 }
-                if let Some(id) = remove {
-                    let token = rt(|r| r.token.clone()).unwrap_or_default();
-                    let path = format!("/api/v1/devices/{id}");
-                    match http::request("DELETE", cfg.server.trim(), &path, &token, None, QUICK) {
-                        Ok(r) if r.status == 200 || r.status == 404 => {
-                            let devices = serde_json::from_value::<Vec<Device>>(r.json()["devices"].clone()).unwrap_or_default();
-                            rt(|rt| {
-                                if let Some(i) = rt.info.as_mut() {
-                                    i.devices = devices;
-                                    i.devices.sort_by(|a, b| b.last_seen.cmp(&a.last_seen));
-                                }
-                            });
-                        }
-                        Ok(r) => self.toast(&ctx, http::explain(&r)),
-                        Err(e) => self.toast(&ctx, tf!("Gerät nicht entfernt: {e}", "Device not removed: {e}")),
-                    }
+                crate::kit::more_link(ui, "geraete", info.devices.len(), 6);
+                if let Some((id, name)) = remove {
+                    self.confirm = Some(crate::app::Confirm::SyncDevice(id, name));
                 }
             }
             let conflicts = rt(|r| r.conflicts.clone());
             if !conflicts.is_empty() {
                 ui.add_space(8.0);
-                ui.label(RichText::new(tf!("Unterschiedlich geändert ({})", "Changed differently ({})", conflicts.len())).strong());
+                crate::kit::state_line(ui, State::Attention, &tf!("Unterschiedlich geändert: {}", "Changed differently: {}", conflicts.len()));
                 ui.label(
                     RichText::new(
                         t!("Diese Felder wurden auf zwei Geräten verschieden geändert, bevor sie sich abgleichen konnten. \
@@ -1773,12 +1824,14 @@ impl App {
                     .small()
                     .color(theme::TEXT_DIM()),
                 );
-                for c in &conflicts {
+                let shown = crate::kit::first_ones(ui, "konflikte", conflicts.len(), 5);
+                for c in conflicts.iter().take(shown) {
                     ui.horizontal_wrapped(|ui| {
                         ui.label(RichText::new(c.headline()).color(theme::TEXT()));
                         ui.label(RichText::new(format!("{} · {}", c.detail(), model::ago(c.time))).small().color(theme::TEXT_DIM()));
                     });
                 }
+                crate::kit::more_link(ui, "konflikte", conflicts.len(), 5);
                 if ui.small_button(t!("Liste leeren", "Clear list")).on_hover_text(t!("Nur die Liste; an den Hosts ändert sich nichts.", "Only the list; nothing changes on the hosts.")).clicked() {
                     rt(|r| r.conflicts.clear());
                     remove_local("sync_conflicts.json");
@@ -1786,12 +1839,12 @@ impl App {
             }
             ui.add_space(8.0);
             let mut disconnect = false;
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 if ui.add_enabled(!running, egui::Button::new(t!("Jetzt synchronisieren", "Sync now"))).clicked() {
                     rt(|r| r.want_now = true);
                 }
                 let mut keys = cfg.include_keys;
-                if ui.checkbox(&mut keys, t!("SSH-Schlüssel mit teilen", "Also share SSH keys")).changed() {
+                if crate::kit::check(ui, &mut keys, t!("SSH-Schlüssel mit teilen", "Also share SSH keys")).changed() {
                     rt(|r| {
                         r.config.include_keys = keys;
                         r.want_now = true;
@@ -1799,32 +1852,21 @@ impl App {
                     let c = rt(|r| r.config.clone());
                     save_json("sync.json", &c);
                 }
-                disconnect = ui
-                    .button(RichText::new(t!("Trennen", "Disconnect")).color(theme::DANGER()))
+                disconnect = crate::kit::danger_button(ui, t!("Trennen …", "Disconnect …"))
                     .on_hover_text(t!("Dieses Gerät synchronisiert nicht mehr; die Daten hier und im Ordner bleiben erhalten.", "This device no longer syncs; the data here and in the folder is kept."))
                     .clicked();
             });
             if disconnect {
-                crate::secrets::delete(KEYRING_SERVICE, KEYRING_USER);
-                crate::secrets::delete(KEYRING_SERVICE, KEYRING_TOKEN);
-                remove_local("sync_base.json");
-                remove_local("sync_conflicts.json");
-                rt(|r| {
-                    r.conflicts.clear();
-                    stop_watch(r);
-                    r.config.enabled = false;
-                    r.password = None;
-                    r.token = None;
-                    r.base = None;
-                    r.info = None;
-                    r.status = None;
-                });
-                let c = rt(|r| r.config.clone());
-                save_json("sync.json", &c);
-                self.toast(&ctx, t!("Vom gemeinsamen Speicherort getrennt", "Disconnected from the shared storage location"));
+                self.confirm = Some(crate::app::Confirm::SyncOff);
             }
+            ui.add_space(4.0);
+            crate::kit::explain(ui, ABOUT());
             return;
         }
+
+        headline(ui, State::Unknown, t!("Dieses Gerät gleicht noch nicht ab", "This device does not sync yet"));
+        crate::kit::explain(ui, ABOUT());
+        ui.add_space(10.0);
 
         // Not registered yet: the form.
         let mut pick = false;
@@ -1850,13 +1892,17 @@ impl App {
         });
         rt(|r| {
             ui.horizontal(|ui| {
-                ui.radio_value(&mut r.form_server_mode, true, t!("Sync-Server (Docker-Host, Port 8797)", "Sync server (Docker host, port 8797)"));
-                ui.radio_value(&mut r.form_server_mode, false, t!("Gemeinsamer Ordner (Syncthing)", "Shared folder (Syncthing)"));
+                if crate::kit::choice(ui, r.form_server_mode, t!("Sync-Server", "Sync server")).clicked() {
+                    r.form_server_mode = true;
+                }
+                if crate::kit::choice(ui, !r.form_server_mode, t!("Gemeinsamer Ordner (Syncthing)", "Shared folder (Syncthing)")).clicked() {
+                    r.form_server_mode = false;
+                }
             });
             ui.add_space(4.0);
             if r.form_server_mode {
                 ui.horizontal(|ui| {
-                    ui.label(t!("Server-Adresse", "Server address"));
+                    crate::kit::before(ui, t!("Server-Adresse", "Server address"));
                     if ui
                         .add(egui::TextEdit::singleline(&mut r.form_server).hint_text(DEFAULT_SERVER).desired_width(300.0))
                         .changed()
@@ -1865,23 +1911,26 @@ impl App {
                     }
                 });
                 ui.horizontal(|ui| {
-                    ui.label(t!("Zugangsschlüssel", "Access key"));
+                    crate::kit::before(ui, t!("Zugangsschlüssel", "Access key"));
                     if ui
                         .add(egui::TextEdit::singleline(&mut r.form_token).password(true).hint_text(t!("Zugangsschlüssel des Servers", "Server access key")).desired_width(300.0))
                         .changed()
                     {
                         r.probed = None;
                     }
+                });
+                ui.horizontal(|ui| {
+                    crate::kit::before(ui, "");
                     probe = ui
                         .add_enabled(r.probe.is_none() && !r.form_server.trim().is_empty() && !r.form_token.trim().is_empty(), egui::Button::new(t!("Verbindung prüfen", "Check connection")))
                         .clicked();
                 });
                 match &r.probed {
                     Some(Ok(true)) => {
-                        ui.label(RichText::new(t!("✔ Server erreicht – dort liegen schon Daten.", "✔ Server reached – data already exists there.")).small().color(theme::ACCENT()));
+                        crate::kit::state_line(ui, State::Good, t!("Server erreicht – dort liegen schon Daten.", "Server reached – data already exists there."));
                     }
                     Some(Ok(false)) => {
-                        ui.label(RichText::new(t!("✔ Server erreicht – noch leer, Ihre Daten werden dort angelegt.", "✔ Server reached – still empty, your data will be created there.")).small().color(theme::ACCENT()));
+                        crate::kit::state_line(ui, State::Good, t!("Server erreicht – noch leer, Ihre Daten werden dort angelegt.", "Server reached – still empty, your data will be created there."));
                     }
                     Some(Err(e)) => {
                         ui.label(RichText::new(e).small().color(theme::WARN()));
@@ -1893,28 +1942,30 @@ impl App {
                 }
             } else {
                 ui.horizontal(|ui| {
-                    ui.label(t!("Ordner", "Folder"));
+                    crate::kit::before(ui, t!("Ordner", "Folder"));
                     ui.add(
                         egui::TextEdit::singleline(&mut r.form_folder)
-                            .hint_text(t!(r"C:\Users\…\Sync\SSH Commander   (von Syncthing geteilter Ordner)", "C:\\Users\\…\\Sync\\SSH Commander   (folder shared by Syncthing)"))
+                            .hint_text(t!("von Syncthing geteilter Ordner", "folder shared by Syncthing"))
                             .desired_width(380.0),
                     );
                     pick = ui.button(t!("Wählen …", "Choose …")).clicked();
                 });
             }
             ui.horizontal(|ui| {
-                ui.label(t!("Gerätename", "Device name"));
+                crate::kit::before(ui, t!("Gerätename", "Device name"));
                 ui.add(egui::TextEdit::singleline(&mut r.form_name).desired_width(200.0));
             });
             ui.horizontal(|ui| {
-                ui.label(if exists { t!("Passwort des Speicherorts", "Storage location password") } else { t!("Neues Passwort", "New password") });
+                crate::kit::before(ui, if exists { t!("Sync-Passwort", "Sync password") } else { t!("Neues Sync-Passwort", "New sync password") });
                 ui.add(egui::TextEdit::singleline(&mut r.form_pw1).password(true).desired_width(200.0));
+            });
+            ui.horizontal(|ui| {
                 if !exists {
-                    ui.label(t!("wiederholen", "repeat"));
+                    crate::kit::before(ui, t!("Noch einmal", "Once more"));
                     ui.add(egui::TextEdit::singleline(&mut r.form_pw2).password(true).desired_width(200.0));
                 }
             });
-            ui.checkbox(&mut r.form_keys, t!("SSH-Schlüssel mit teilen (auch die privaten, verschlüsselt)", "Also share SSH keys (including private ones, encrypted)"));
+            crate::kit::check(ui, &mut r.form_keys, t!("SSH-Schlüssel mit teilen (auch die privaten, verschlüsselt)", "Also share SSH keys (including private ones, encrypted)"));
             let short = r.form_pw1.chars().count() < 8;
             let differ = !exists && r.form_pw1 != r.form_pw2;
             let place_missing = if r.form_server_mode {
@@ -1924,7 +1975,7 @@ impl App {
             };
             let hint = if place_missing {
                 if r.form_server_mode {
-                    t!("Adresse und Zugangsschlüssel des Servers eingeben (den Schlüssel legt der Betreiber des Servers fest).", "Enter the server's address and access key (the key is in the infrastructure vault).")
+                    t!("Adresse und Zugangsschlüssel des Servers eingeben. Den Schlüssel legt fest, wer den Server betreibt.", "Enter the server's address and access key. The key is set by whoever runs the server.")
                 } else {
                     t!("Wählen Sie einen Ordner, den alle Geräte erreichen.", "Choose a folder that all devices can reach.")
                 }

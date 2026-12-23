@@ -613,7 +613,7 @@ pub fn certificate_changed_ui(ui: &mut egui::Ui, host: &str, known: &str, shown:
     ui.vertical_centered(|ui| {
         ui.add_space(40.0);
         ui.set_max_width(560.0);
-        ui.label(RichText::new(t!("Das Zertifikat dieses Rechners hat sich geändert", "This computer's certificate has changed")).size(17.0).strong().color(crate::theme::WARN()));
+        ui.label(RichText::new(t!("Das Zertifikat dieses Rechners hat sich geändert", "This computer's certificate has changed")).font(crate::theme::heavy(18.0)).color(crate::theme::WARN()));
         ui.add_space(6.0);
         ui.label(
             RichText::new(tf!(

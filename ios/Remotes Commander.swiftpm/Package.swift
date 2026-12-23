@@ -9,6 +9,7 @@ import AppleProductTypes
 
 let package = Package(
     name: "Remotes Commander",
+    defaultLocalization: "en",
     platforms: [
         .iOS("26.0")
     ],
@@ -18,8 +19,8 @@ let package = Package(
             targets: ["AppModule"],
             bundleIdentifier: "com.example.remotescommander",
             teamIdentifier: "TEAMID1234",
-            displayVersion: "2.2.14",
-            bundleVersion: "29",
+            displayVersion: "2.5.0",
+            bundleVersion: "33",
             appIcon: .asset("AppIcon"),
             accentColor: .presetColor(.mint),
             supportedDeviceFamilies: [

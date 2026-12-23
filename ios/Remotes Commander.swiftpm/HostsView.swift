@@ -13,7 +13,7 @@ enum Way: String, CaseIterable, Identifiable, Hashable {
     var name: String {
         switch self {
         case .ssh: return "SSH"
-        case .rdp: return "Remotedesktop"
+        case .rdp: return tr("Remotedesktop", "Remote Desktop")
         case .vnc: return "VNC"
         case .rustdesk: return "RustDesk"
         case .teamviewer: return "TeamViewer"
@@ -34,25 +34,13 @@ enum Way: String, CaseIterable, Identifiable, Hashable {
         }
     }
 
-    var color: Color {
-        switch self {
-        case .ssh: return Theme.accent
-        case .rdp: return Color(red: 0x3d / 255, green: 0xa5 / 255, blue: 0xf9 / 255)
-        case .vnc: return Color(red: 0xb8 / 255, green: 0x8c / 255, blue: 0xf7 / 255)
-        case .rustdesk: return Color(red: 0xf5 / 255, green: 0x9a / 255, blue: 0x4a / 255)
-        case .teamviewer: return Color(red: 0x1f / 255, green: 0xc8 / 255, blue: 0xd0 / 255)
-        case .web: return Color(red: 0xe3 / 255, green: 0xb8 / 255, blue: 0x3c / 255)
-        case .powershell: return Color(red: 0x8e / 255, green: 0x98 / 255, blue: 0xf8 / 255)
-        }
-    }
-
     /// The name `Host.remoteLinks` gives the link of this way.
     var linkName: String? {
         switch self {
-        case .rdp: return "Remotedesktop"
+        case .rdp: return tr("Remotedesktop", "Remote Desktop")
         case .rustdesk: return "RustDesk"
         case .teamviewer: return "TeamViewer"
-        case .vnc: return "Bildschirmfreigabe (VNC)"
+        case .vnc: return tr("Bildschirmfreigabe (VNC)", "Screen sharing (VNC)")
         default: return nil
         }
     }
@@ -144,12 +132,21 @@ enum HostFilter: Hashable {
 
     var title: String {
         switch self {
-        case .all: return "Alle"
-        case .favorites: return "Favoriten"
-        case .recent: return "Zuletzt"
-        case .duplicates: return "Mehrfach eingetragen"
+        case .all: return tr("Alle", "All")
+        case .favorites: return tr("Favoriten", "Favorites")
+        case .recent: return tr("Zuletzt", "Recent")
+        case .duplicates: return tr("Mehrfach eingetragen", "Entered multiple times")
         case .group(let g): return g
         case .way(let w): return w.name
+        }
+    }
+
+    var symbol: String? {
+        switch self {
+        case .favorites: return "star.fill"
+        case .duplicates: return "square.on.square"
+        case .way(let w): return w.symbol
+        default: return nil
         }
     }
 
@@ -171,6 +168,7 @@ enum HostRoute: Hashable {
 }
 
 struct HostsView: View {
+    @EnvironmentObject var sync: SyncEngine
     @EnvironmentObject var app: AppState
     @Environment(\.openURL) private var openURL
     @State private var path: [HostRoute] = []
@@ -191,6 +189,8 @@ struct HostsView: View {
     @State private var rdp: RdpTarget?
     @State private var editingWorkspace: Workspace?
     @State private var deletingWorkspace: Workspace?
+    /// The host about to be deleted, waiting for the "yes".
+    @State private var deletingHost: Host?
     @State private var filter: HostFilter = .all
     @State private var notice: String?
     /// The host "Aufwecken" was chosen for (WakeRelay.swift takes it from there).
@@ -198,28 +198,27 @@ struct HostsView: View {
 
     var body: some View {
         NavigationStack(path: $path) {
-            List {
-                Section {
+            HausListe {
+                HausKopf {
+                    if search.isEmpty && !app.vault.hosts.isEmpty { HostsLage() }
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
                             ForEach(filters, id: \.self) { f in
-                                FilterChip(filter: f, count: f == .duplicates ? duplicateHosts.count : app.vault.hosts.filter { f.keeps($0) }.count, on: filter == f) { filter = f }
+                                HausWahl(titel: f.title, symbol: f.symbol, zahl: f == .duplicates ? duplicateHosts.count : app.vault.hosts.filter { f.keeps($0) }.count, an: filter == f) { filter = f }
                             }
                         }
-                        .padding(.vertical, 2)
                     }
-                    .listRowInsets(EdgeInsets(top: 6, leading: 12, bottom: 6, trailing: 0))
-                    .listRowBackground(Color.clear)
+                    .scrollClipDisabled()
                 }
 
                 if !app.sessions.isEmpty {
-                    Section("Offene Sitzungen") {
+                    Section(tr("Offene Sitzungen", "Open sessions")) {
                         ForEach(app.sessions) { s in
                             NavigationLink(value: HostRoute.session(s.id)) {
                                 SessionRow(session: s)
                             }
                             .swipeActions {
-                                Button("Schließen", role: .destructive) { app.closeSession(s.id) }
+                                Button(tr("Schließen", "Close"), role: .destructive) { app.closeSession(s.id) }
                             }
                         }
                     }
@@ -233,20 +232,22 @@ struct HostsView: View {
                 if app.vault.hosts.isEmpty {
                     Section {
                         VStack(alignment: .leading, spacing: 6) {
-                            Text("Noch keine Hosts").font(.headline)
-                            Text("Legen Sie oben rechts einen Host an – oder richten Sie unter „Sync“ die Synchronisierung ein, dann kommen die Hosts vom PC.")
-                                .font(.subheadline).foregroundStyle(.secondary)
+                            Text(tr("Noch keine Hosts", "No hosts yet")).font(.title3.weight(.semibold))
+                            Text(tr("Legen Sie einen Host an – oder richten Sie unter „Sync“ die Synchronisierung ein, dann kommen die Hosts vom PC.", "Add a host – or set up syncing under “Sync”, and the hosts come over from your PC."))
+                                .foregroundStyle(Haus.leise)
+                            Button(tr("Host anlegen", "Add host"), action: newHost).buttonStyle(.haupt).padding(.top, 8)
                         }
-                        .padding(.vertical, 6)
+                        .padding(.vertical, 8)
                     }
                 } else if groups.isEmpty {
                     Section {
                         if quickTarget != nil {
                             Button { quickConnect() } label: {
-                                Label("Per SSH verbinden mit \(search.trimmingCharacters(in: .whitespaces))", systemImage: "terminal")
+                                Label(tr("Per SSH verbinden mit \(search.trimmingCharacters(in: .whitespaces))", "Connect via SSH to \(search.trimmingCharacters(in: .whitespaces))"), systemImage: "terminal")
                             }
                         } else {
-                            Text("Keine Treffer").foregroundStyle(.secondary)
+                            Text(filter == .all ? tr("Keine Treffer", "No results") : tr("Keine Treffer unter „\(filter.title)“", "No results under “\(filter.title)”")).foregroundStyle(Haus.leise)
+                            if filter != .all { Button(tr("Alle Hosts zeigen", "Show all hosts")) { filter = .all } }
                         }
                     }
                 }
@@ -256,11 +257,12 @@ struct HostsView: View {
                         ForEach(hosts) { h in
                             HostRow(host: h, open: { way, index in open(h, way, index) }, tap: { path.append(.host(h.id)) }, wake: { wakeTarget = h })
                                 .swipeActions(edge: .leading) {
-                                    Button(h.favorite ? "Kein Favorit" : "Favorit") { toggleFavorite(h) }.tint(Theme.warn)
+                                    Button(h.favorite ? tr("Kein Favorit", "Not a favorite") : tr("Favorit", "Favorite")) { toggleFavorite(h) }.tint(Haus.mintLinie)
                                 }
-                                .swipeActions(edge: .trailing) {
-                                    Button("Löschen", role: .destructive) { app.deleteHost(h.id) }
-                                    Button("Bearbeiten") { editing = h }.tint(.blue)
+                                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                                    // Asks first, so not the kind of button that makes the row vanish.
+                                    Button(tr("Löschen", "Delete")) { deletingHost = h }.tint(Theme.danger)
+                                    Button(tr("Bearbeiten", "Edit")) { editing = h }.tint(Haus.grau)
                                 }
                                 .contextMenu {
                                     ForEach(h.ways) { w in
@@ -269,51 +271,44 @@ struct HostsView: View {
                                                 Button("Web: \(page.displayName)", systemImage: w.symbol) { open(h, .web, i) }
                                             }
                                         } else if w != .powershell {
-                                            Button("\(w.name) öffnen", systemImage: w.symbol) { open(h, w, 0) }
+                                            Button(tr("\(w.name) öffnen", "Open \(w.name)"), systemImage: w.symbol) { open(h, w, 0) }
                                         }
                                     }
                                     if h.ssh {
-                                        Button("Dateien", systemImage: "folder") { openFiles(h, share: false) }
+                                        Button(tr("Dateien", "Files"), systemImage: "folder") { openFiles(h, share: false) }
                                     }
                                     if h.smb {
-                                        Button("Dateifreigabe", systemImage: Host.shareSymbol) { openFiles(h, share: true) }
+                                        Button(tr("Dateifreigabe", "File share"), systemImage: Host.shareSymbol) { openFiles(h, share: true) }
                                     }
                                     if WakePlan.macHex(h.mac) != nil {
-                                        Button("Aufwecken (Wake-on-LAN)", systemImage: "power") { wakeTarget = h }
+                                        Button(tr("Aufwecken (Wake-on-LAN)", "Wake (Wake-on-LAN)"), systemImage: "power") { wakeTarget = h }
                                     }
-                                    Button(h.favorite ? "Aus den Favoriten nehmen" : "Zu den Favoriten", systemImage: "star") { toggleFavorite(h) }
-                                    Button("Bearbeiten", systemImage: "pencil") { editing = h }
-                                    Button("Duplizieren", systemImage: "plus.square.on.square") { duplicate(h) }
-                                    Button("Löschen", systemImage: "trash", role: .destructive) { app.deleteHost(h.id) }
+                                    Button(h.favorite ? tr("Aus den Favoriten nehmen", "Remove from favorites") : tr("Zu den Favoriten", "Add to favorites"), systemImage: "star") { toggleFavorite(h) }
+                                    Button(tr("Bearbeiten", "Edit"), systemImage: "pencil") { editing = h }
+                                    Button(tr("Duplizieren", "Duplicate"), systemImage: "plus.square.on.square") { duplicate(h) }
+                                    Button(tr("Löschen …", "Delete …"), systemImage: "trash", role: .destructive) { deletingHost = h }
                                 }
                         }
                     } header: {
                         if !group.isEmpty {
-                            Text("// \(group.lowercased())").font(.system(.caption, design: .monospaced)).textCase(nil)
+                            Text(group).textCase(nil)
                         }
                     }
                 }
             }
-            .searchable(text: $search, prompt: "Suchen – oder benutzer@adresse")
+            .searchable(text: $search, prompt: tr("Suchen – oder benutzer@adresse", "Search – or user@address"))
             .onSubmit(of: .search) { if groups.isEmpty { quickConnect() } }
             .navigationTitle("Hosts")
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        checkingAll = CheckAllTarget(hosts: groups.flatMap(\.1))
-                    } label: {
-                        Label("Alle prüfen", systemImage: "stethoscope")
+                    Button(action: checkAll) {
+                        Label(tr("Alle prüfen", "Check all"), systemImage: "stethoscope")
                     }
                     .disabled(groups.isEmpty)
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        var h = Host()
-                        h.color = Int(app.vault.nextId + 1) % Theme.hostColors.count
-                        if case .group(let g) = filter { h.group = g }
-                        editing = h
-                    } label: {
-                        Label("Neuer Host", systemImage: "plus")
+                    Button(action: newHost) {
+                        Label(tr("Neuer Host", "New host"), systemImage: "plus")
                     }
                 }
             }
@@ -331,6 +326,19 @@ struct HostsView: View {
             }
             .fullScreenCover(item: $files) { t in
                 FilesScreen(target: t)
+            }
+            .alert(
+                tr("Host „\(deletingHost?.displayName ?? "")“ löschen?", "Delete host “\(deletingHost?.displayName ?? "")”?"),
+                isPresented: Binding(get: { deletingHost != nil }, set: { if !$0 { deletingHost = nil } })
+            ) {
+                Button(tr("Löschen", "Delete"), role: .destructive) {
+                    if let h = deletingHost { app.deleteHost(h.id) }
+                }
+                Button(tr("Abbrechen", "Cancel"), role: .cancel) {}
+            } message: {
+                Text(sync.config.enabled
+                    ? tr("Gelöscht werden auch die gespeicherten Kennwörter. Beim nächsten Abgleich verschwindet der Host auf Ihren anderen Geräten.", "The saved passwords are deleted too. At the next sync the host disappears from your other devices.")
+                    : tr("Gelöscht werden auch die gespeicherten Kennwörter.", "The saved passwords are deleted too."))
             }
             .modifier(WorkspacePresenter(open: $workspace, editing: $editingWorkspace, deleting: $deletingWorkspace))
             .modifier(ReachPresenter(note: $routeNote, checking: $checking, rustdesk: $rustdesk, rdp: $rdp))
@@ -352,14 +360,14 @@ struct HostsView: View {
                     try? await Task.sleep(for: .milliseconds(800))
                     var server = ["custom-rendezvous-server": args[i + 2]]
                     if args.indices.contains(i + 3), !args[i + 3].hasPrefix("--") { server["key"] = args[i + 3] }
-                    rustdesk = RustDeskTarget(title: "Vorschau · RustDesk", peer: args[i + 1], password: "", server: server)
+                    rustdesk = RustDeskTarget(title: tr("Vorschau · RustDesk", "Preview · RustDesk"), peer: args[i + 1], password: "", server: server)
                 }
                 // "--vorschau-muster <breite> <höhe> <bilder/s>": the RustDesk screen with a moving
                 // test pattern instead of a peer, to see how the display keeps up.
                 if let i = args.firstIndex(of: "--vorschau-muster"), args.indices.contains(i + 3),
                    let w = Int(args[i + 1]), let h = Int(args[i + 2]), let fps = Int(args[i + 3]) {
                     try? await Task.sleep(for: .milliseconds(800))
-                    rustdesk = RustDeskTarget(title: "Vorschau · Muster", peer: "muster", password: "", server: [:], pattern: (w, h, fps))
+                    rustdesk = RustDeskTarget(title: tr("Vorschau · Muster", "Preview · Pattern"), peer: "muster", password: "", server: [:], pattern: (w, h, fps))
                 }
                 // "--vorschau-rdp <host> <port> <user> <kennwortdatei> [gemerktes zertifikat]": the
                 // Remote Desktop screen; the password comes from a file so it is in no command
@@ -370,7 +378,18 @@ struct HostsView: View {
                         RdpCerts.remember(args[i + 5], host: args[i + 1], port: Int(args[i + 2]) ?? 3389)
                     }
                     let secret = (try? String(contentsOfFile: args[i + 4], encoding: .utf8))?.split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
-                    rdp = RdpTarget(title: "Vorschau · Remotedesktop", host: args[i + 1], port: Int(args[i + 2]) ?? 3389, user: args[i + 3], password: secret, domain: "")
+                    rdp = RdpTarget(title: tr("Vorschau · Remotedesktop", "Preview · Remote Desktop"), host: args[i + 1], port: Int(args[i + 2]) ?? 3389, user: args[i + 3], password: secret, domain: "")
+                }
+                // "--vorschau-vnc <host> <port>": the VNC screen.
+                if let i = args.firstIndex(of: "--vorschau-vnc"), args.indices.contains(i + 2) {
+                    try? await Task.sleep(for: .milliseconds(800))
+                    vncTarget = VNCTarget(title: tr("Vorschau · VNC", "Preview · VNC"), host: args[i + 1], port: Int(args[i + 2]) ?? 5900, user: "", password: "", viewOnly: false)
+                }
+                // "--host <id>": a host's page; "--host-editor <id>": its editor.
+                if let i = args.firstIndex(of: "--host"), args.indices.contains(i + 1), let id = UInt64(args[i + 1]) { path.append(.host(id)) }
+                if let i = args.firstIndex(of: "--host-editor"), args.indices.contains(i + 1), let id = UInt64(args[i + 1]) {
+                    try? await Task.sleep(for: .milliseconds(800))
+                    editing = app.vault.host(id)
                 }
                 // "--pruefung-alle": "Alle prüfen" for the hosts of the list.
                 if ProcessInfo.processInfo.arguments.contains("--pruefung-alle") {
@@ -385,18 +404,18 @@ struct HostsView: View {
                 #endif
             }
             .wakeFlow($wakeTarget)
-            .alert("Hinweis", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) {
+            .alert(tr("Hinweis", "Note"), isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) {
                 Button("OK", role: .cancel) {}
             } message: {
                 Text(notice ?? "")
             }
-            .alert("TeamViewer ist auf diesem Gerät nicht installiert",
+            .alert(tr("TeamViewer ist auf diesem Gerät nicht installiert", "TeamViewer is not installed on this device"),
                    isPresented: Binding(get: { teamviewerMissing != nil }, set: { if !$0 { teamviewerMissing = nil } }),
                    presenting: teamviewerMissing) { h in
                 if let link = Host.teamviewerSessionLink(h.teamviewerLink) {
-                    Button("Sitzungslink im Browser öffnen") { openURL(link) }
+                    Button(tr("Sitzungslink im Browser öffnen", "Open session link in the browser")) { openURL(link) }
                 }
-                Button("TeamViewer Web öffnen") {
+                Button(tr("TeamViewer Web öffnen", "Open TeamViewer Web")) {
                     let id = h.teamviewerId.filter { $0.isNumber }
                     if !id.isEmpty { UIPasteboard.general.string = id }
                     var page = WebLogin()
@@ -406,11 +425,11 @@ struct HostsView: View {
                     // After the alert is gone: two presentations at once would drop one.
                     DispatchQueue.main.async { web = target }
                 }
-                Button("Abbrechen", role: .cancel) {}
+                Button(tr("Abbrechen", "Cancel"), role: .cancel) {}
             } message: { h in
                 Text(h.teamviewerId.filter { $0.isNumber }.isEmpty
-                     ? "TeamViewer Web öffnet sich in der App. Dort mit dem TeamViewer-Konto anmelden."
-                     : "TeamViewer Web öffnet sich in der App. Dort mit dem TeamViewer-Konto anmelden; die TeamViewer-ID liegt dann in der Zwischenablage.")
+                     ? tr("TeamViewer Web öffnet sich in der App. Dort mit dem TeamViewer-Konto anmelden.", "TeamViewer Web opens inside the app. Sign in there with your TeamViewer account.")
+                     : tr("TeamViewer Web öffnet sich in der App. Dort mit dem TeamViewer-Konto anmelden; die TeamViewer-ID liegt dann in der Zwischenablage.", "TeamViewer Web opens inside the app. Sign in there with your TeamViewer account; the TeamViewer ID will be on the clipboard."))
             }
             .navigationDestination(for: HostRoute.self) { route in
                 switch route {
@@ -418,18 +437,27 @@ struct HostsView: View {
                     if let s = app.session(id) {
                         TerminalScreen(session: s)
                     } else {
-                        Text("Diese Sitzung ist geschlossen.").foregroundStyle(.secondary)
+                        Text(tr("Diese Sitzung ist geschlossen.", "This session is closed.")).foregroundStyle(Haus.leise)
                     }
                 case .host(let id):
                     if let h = app.vault.host(id) {
                         HostDetail(host: h, open: { way, index in open(h, way, index) }, files: { openFiles(h, share: false) },
                                    share: { openFiles(h, share: true) }, check: { checking = h }, edit: { editing = h }, favorite: { toggleFavorite(h) })
                     } else {
-                        Text("Diesen Host gibt es nicht mehr.").foregroundStyle(.secondary)
+                        Text(tr("Diesen Host gibt es nicht mehr.", "This host no longer exists.")).foregroundStyle(Haus.leise)
                     }
                 }
             }
         }
+    }
+
+    private func checkAll() { checkingAll = CheckAllTarget(hosts: groups.flatMap(\.1)) }
+
+    private func newHost() {
+        var h = Host()
+        h.color = Int(app.vault.nextId + 1) % Theme.hostColors.count
+        if case .group(let g) = filter { h.group = g }
+        editing = h
     }
 
     /// The chips: the fixed ones, then every group, then every kind of connection in use.
@@ -469,7 +497,7 @@ struct HostsView: View {
             if !hs.isEmpty { out.append((g, hs)) }
         }
         let loose = matching.filter { $0.group.trimmingCharacters(in: .whitespaces).isEmpty }
-        if !loose.isEmpty { out.append((out.isEmpty ? "" : "ohne gruppe", loose)) }
+        if !loose.isEmpty { out.append((out.isEmpty ? "" : tr("Ohne Gruppe", "No group"), loose)) }
         return out
     }
 
@@ -485,7 +513,7 @@ struct HostsView: View {
         Task {
             let r = await Reach.route(h, kind: kind, sshConfig: app.sshConfig)
             if r.second {
-                routeNote = "\(h.displayName): \(h.address) antwortet nicht – verbunden wird über die zweite Adresse \(r.host.address)"
+                routeNote = tr("\(h.displayName): \(h.address) antwortet nicht – verbunden wird über die zweite Adresse \(r.host.address)", "\(h.displayName): \(h.address) is not responding – connecting via the second address \(r.host.address)")
             }
             go(r.host)
         }
@@ -515,7 +543,7 @@ struct HostsView: View {
             guard h.web.indices.contains(index) else { return }
             let page = h.web[index]
             guard !page.url.trimmingCharacters(in: .whitespaces).isEmpty else {
-                notice = "Die Adresse der Weboberfläche fehlt (Host bearbeiten › Web)."
+                notice = tr("Die Adresse der Weboberfläche fehlt (Host bearbeiten › Web).", "The address of the web interface is missing (Edit host › Web).")
                 return
             }
             app.noteConnection(h, target: page.origin, kind: "Web")
@@ -525,7 +553,7 @@ struct HostsView: View {
             let typed = h.address.trimmingCharacters(in: .whitespaces)
             let addr = SSHConfig.resolve(typed, in: app.sshConfig).hostName ?? typed
             guard !addr.isEmpty else {
-                notice = "Für VNC fehlt die Adresse am Host."
+                notice = tr("Für VNC fehlt die Adresse am Host.", "The host has no address for VNC.")
                 return
             }
             app.noteConnection(h, target: addr, kind: "VNC")
@@ -552,34 +580,34 @@ struct HostsView: View {
                 rdp = t
             }
         case .powershell:
-            notice = "PowerShell-Fernzugriff gibt es nur am PC und am Mac."
+            notice = tr("PowerShell-Fernzugriff gibt es nur am PC und am Mac.", "PowerShell remoting is only available on PC and Mac.")
         default:
             // TeamViewer's second row: the stored session link. It is an https address, so
             // it opens in TeamViewer where that is installed and in the browser otherwise.
             if way == .teamviewer, index == 1 {
                 guard let link = Host.teamviewerSessionLink(h.teamviewerLink) else {
-                    notice = "Der Sitzungslink ist kein https-Link von teamviewer.com (Host bearbeiten › TeamViewer)."
+                    notice = tr("Der Sitzungslink ist kein https-Link von teamviewer.com (Host bearbeiten › TeamViewer).", "The session link is not an https link from teamviewer.com (Edit host › TeamViewer).")
                     return
                 }
-                app.noteConnection(h, target: "Sitzungslink", kind: way.name)
+                app.noteConnection(h, target: tr("Sitzungslink", "Session link"), kind: way.name)
                 openURL(link)
                 return
             }
             guard let url = h.link(for: way, sshConfig: app.sshConfig) else {
                 notice = way == .teamviewer
-                    ? "Für TeamViewer fehlt die ID oder ein Sitzungslink (Host bearbeiten › TeamViewer)."
-                    : "Für \(way.name) fehlt eine Angabe am Host."
+                    ? tr("Für TeamViewer fehlt die ID oder ein Sitzungslink (Host bearbeiten › TeamViewer).", "TeamViewer needs an ID or a session link (Edit host › TeamViewer).")
+                    : tr("Für \(way.name) fehlt eine Angabe am Host.", "The host is missing details for \(way.name).")
                 return
             }
             // The history never shows the session link itself: it can carry a token.
             let byLink = way == .teamviewer && url.scheme?.lowercased() == "https"
-            app.noteConnection(h, target: byLink ? "Sitzungslink" : h.address, kind: way.name)
+            app.noteConnection(h, target: byLink ? tr("Sitzungslink", "Session link") : h.address, kind: way.name)
             openURL(url) { ok in
                 guard !ok else { return }
                 if way == .teamviewer {
                     teamviewerMissing = h
                 } else {
-                    notice = "Dafür ist auf diesem Gerät keine App installiert, die \(way.name) öffnet."
+                    notice = tr("Dafür ist auf diesem Gerät keine App installiert, die \(way.name) öffnet.", "No app that opens \(way.name) is installed on this device.")
                 }
             }
         }
@@ -594,7 +622,7 @@ struct HostsView: View {
     private func duplicate(_ h: Host) {
         var copy = h
         copy.id = 0
-        copy.label = "\(h.displayName) Kopie"
+        copy.label = tr("\(h.displayName) Kopie", "\(h.displayName) copy")
         copy.lastConnected = 0
         editing = copy
     }
@@ -629,51 +657,93 @@ struct HostsView: View {
     }
 }
 
-struct FilterChip: View {
-    let filter: HostFilter
-    let count: Int
-    let on: Bool
-    let action: () -> Void
+/// How things stand: one sentence, and what needs a look.
+struct HostsLage: View {
+    @EnvironmentObject var app: AppState
+    @EnvironmentObject var sync: SyncEngine
 
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: 6) {
-                if case .way(let w) = filter {
-                    Circle().fill(w.color).frame(width: 7, height: 7)
-                } else if filter == .favorites {
-                    Image(systemName: "star.fill").font(.caption2).foregroundStyle(Theme.warn)
-                } else if filter == .duplicates {
-                    Image(systemName: "square.on.square").font(.caption2).foregroundStyle(Theme.warn)
-                }
-                Text(filter.title).font(.subheadline)
-                Text("\(count)").font(.caption).foregroundStyle(.secondary)
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 7)
-            .background(on ? Theme.accentSurface : Theme.surface, in: Capsule())
-            .overlay(Capsule().stroke(on ? Theme.accent.opacity(0.6) : Theme.line, lineWidth: 1))
-            .foregroundStyle(on ? Theme.accent : Color.primary)
+        // Each session tells its own state; the counting view watches them all.
+        SessionStates(sessions: app.sessions) { states in
+            let broken = states.filter { $0 == .rot || $0 == .gelb }.count
+            let live = states.filter { $0 == .gruen }.count
+            let lage = sync.lage
+            let syncBad = lage.zustand == .gelb || lage.zustand == .rot
+            let state: HausZustand = broken > 0 || syncBad ? .gelb : live > 0 || lage.zustand == .gruen ? .gruen : .grau
+            HausLage(zustand: state, satz: sentence(broken, live, syncBad, lage.satz), zeile: line(counted: broken > 0 || syncBad || live > 0), punkte: points(broken, syncBad, lage.satz))
         }
-        .buttonStyle(.plain)
+    }
+
+    private var hosts: String {
+        let n = app.vault.hosts.count
+        return n == 1 ? tr("1 Host", "1 host") : tr("\(n) Hosts", "\(n) hosts")
+    }
+
+    private func sentence(_ broken: Int, _ live: Int, _ syncBad: Bool, _ syncText: String) -> String {
+        if broken > 0 { return broken == 1 ? tr("Eine Sitzung braucht Sie", "One session needs you") : tr("\(broken) Sitzungen brauchen Sie", "\(broken) sessions need you") }
+        if syncBad { return syncText }
+        if live > 0 { return live == 1 ? tr("Eine Sitzung ist offen", "One session is open") : tr("\(live) Sitzungen sind offen", "\(live) sessions are open") }
+        return tr("\(hosts) bereit", "\(hosts) ready")
+    }
+
+    /// `counted`: the sentence speaks of something else, so the number of hosts goes here.
+    private func line(counted: Bool) -> String {
+        var parts = counted ? [hosts] : []
+        if let last = app.vault.hosts.filter({ $0.lastConnected > 0 }).max(by: { $0.lastConnected < $1.lastConnected }) {
+            parts.append(tr("zuletzt \(last.displayName), \(ago(last.lastConnected))", "last \(last.displayName), \(ago(last.lastConnected))"))
+        }
+        if sync.lage.zustand == .gruen || !sync.config.enabled { parts.append(sync.lage.kurz) }
+        return parts.joined(separator: " · ")
+    }
+
+    private func points(_ broken: Int, _ syncBad: Bool, _ syncText: String) -> [String] {
+        broken > 0 && syncBad ? [syncText] : []
     }
 }
 
-/// A pictogram to tap: one way to the host, in its colour.
+/// Gives its content the states of all sessions, and draws anew when one changes.
+struct SessionStates<Inhalt: View>: View {
+    let sessions: [TerminalSession]
+    @ViewBuilder let inhalt: ([HausZustand]) -> Inhalt
+    @State private var states: [HausZustand]?
+
+    var body: some View {
+        inhalt(states ?? sessions.map(\.status.zustand))
+            .background {
+                ZStack { ForEach(sessions) { Probe(session: $0) } }.accessibilityHidden(true)
+            }
+            .onPreferenceChange(StatesKey.self) { new in states = new }
+    }
+
+    /// Watches one session; nothing to see.
+    private struct Probe: View {
+        @ObservedObject var session: TerminalSession
+        var body: some View { Color.clear.preference(key: StatesKey.self, value: [session.status.zustand]) }
+    }
+
+    private struct StatesKey: PreferenceKey {
+        static var defaultValue: [HausZustand] { [] }
+        static func reduce(value: inout [HausZustand], nextValue: () -> [HausZustand]) { value += nextValue() }
+    }
+}
+
+/// A pictogram to tap: one way to the host.
 struct WayButton: View {
-    let way: Way
-    var size: CGFloat = 34
+    let symbol: String
+    let name: String
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: way.symbol)
-                .font(.system(size: size * 0.44, weight: .medium))
-                .foregroundStyle(way.color)
-                .frame(width: size, height: size)
-                .background(way.color.opacity(0.16), in: RoundedRectangle(cornerRadius: 8))
+            Image(systemName: symbol)
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(Haus.text)
+                .frame(width: 44, height: 44)
+                .background { RoundedRectangle(cornerRadius: 10).fill(Haus.flaeche).overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Haus.linie)) }
+                .contentShape(Rectangle())
         }
         .buttonStyle(.borderless)
-        .accessibilityLabel(way.name)
+        .accessibilityLabel(name)
     }
 }
 
@@ -684,53 +754,93 @@ struct HostRow: View {
     /// "Aufwecken": shown as a button when the host has a MAC address.
     var wake: (() -> Void)? = nil
 
-    var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: host.kindSymbol)
-                .font(.system(size: 17, weight: .medium))
-                .foregroundStyle(Theme.hostColor(host.color))
-                .frame(width: 40, height: 40)
-                .background(Theme.hostColor(host.color).opacity(0.16), in: RoundedRectangle(cornerRadius: 9))
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 5) {
-                    Text(host.displayName).font(.body.weight(.medium)).lineLimit(1)
-                    if host.favorite {
-                        Image(systemName: "star.fill").font(.caption2).foregroundStyle(Theme.warn)
-                    }
+    private struct Entry: Identifiable {
+        let id: String
+        let symbol: String
+        let name: String
+        let action: () -> Void
+    }
+
+    /// One button per way; a web host gets one per page (up to two here).
+    private var entries: [Entry] {
+        var out: [Entry] = []
+        for w in host.ways where w != .powershell {
+            if w == .web {
+                for (i, page) in host.web.prefix(2).enumerated() {
+                    out.append(Entry(id: "web\(i)", symbol: w.symbol, name: tr("\(page.displayName) öffnen", "Open \(page.displayName)")) { open(.web, i) })
                 }
-                Text(host.subtitle)
-                    .font(.system(.caption, design: .monospaced))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+            } else {
+                out.append(Entry(id: w.rawValue, symbol: w.symbol, name: tr("\(w.name) öffnen", "Open \(w.name)")) { open(w, 0) })
             }
-            Spacer(minLength: 4)
-            // One pictogram per way; a web host gets one per page (up to two here).
-            HStack(spacing: 5) {
-                if let wake, WakePlan.macHex(host.mac) != nil {
-                    Button(action: wake) {
-                        Image(systemName: "power")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(Theme.warn)
-                            .frame(width: 30, height: 30)
-                            .background(Theme.warn.opacity(0.14), in: RoundedRectangle(cornerRadius: 7))
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Aufwecken")
+        }
+        if let wake, WakePlan.macHex(host.mac) != nil {
+            out.append(Entry(id: "wake", symbol: "power", name: tr("Aufwecken", "Wake"), action: wake))
+        }
+        return out
+    }
+
+    var body: some View {
+        let all = entries
+        // Beside the name where there is room, otherwise below it: the name is never cut
+        // short for the buttons. What doesn't fit there either goes into a menu.
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) {
+                name
+                Spacer(minLength: 8)
+                buttons(all, most: all.count)
+            }
+            if !all.isEmpty {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(spacing: 12) { name; Spacer(minLength: 0) }
+                    buttons(all, most: all.count)
                 }
-                ForEach(host.ways.filter { $0 != .powershell }) { w in
-                    if w == .web {
-                        ForEach(Array(host.web.prefix(2).enumerated()), id: \.offset) { i, _ in
-                            WayButton(way: .web) { open(.web, i) }
-                        }
-                    } else {
-                        WayButton(way: w) { open(w, 0) }
-                    }
-                }
+                .frame(minWidth: CGFloat(all.count) * 51 - 7, alignment: .leading)
+            }
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 12) { name; Spacer(minLength: 0) }
+                buttons(all, most: 4)
             }
         }
         .contentShape(Rectangle())
         .onTapGesture(perform: tap)
-        .padding(.vertical, 2)
+        .accessibilityElement(children: .contain)
+        .padding(.vertical, 4)
+    }
+
+    private var name: some View {
+        HStack(spacing: 12) {
+            // The host's own colour, as someone picked it.
+            HausBild(symbol: host.kindSymbol, farbe: Theme.hostColor(host.color))
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    Text(host.displayName).font(.body.weight(.medium)).foregroundStyle(Haus.text)
+                    if host.favorite {
+                        Image(systemName: "star.fill").font(.footnote).foregroundStyle(Haus.mint).accessibilityLabel(tr("Favorit", "Favorite"))
+                    }
+                }
+                Text(host.subtitle)
+                    .font(.footnote.monospaced())
+                    .foregroundStyle(Haus.leise)
+            }
+            .lineLimit(1)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction(.default, tap)
+        }
+    }
+
+    private func buttons(_ all: [Entry], most: Int) -> some View {
+        HStack(spacing: 7) {
+            ForEach(all.prefix(most)) { e in WayButton(symbol: e.symbol, name: e.name, action: e.action) }
+            if all.count > most {
+                Menu {
+                    ForEach(all.dropFirst(most)) { e in Button(e.name, systemImage: e.symbol, action: e.action) }
+                } label: {
+                    Image(systemName: "ellipsis").font(.subheadline.weight(.medium)).foregroundStyle(Haus.text).frame(width: 44, height: 44).contentShape(Rectangle())
+                }
+                .accessibilityLabel(tr("Weitere Wege", "More ways"))
+            }
+        }
     }
 }
 
@@ -738,13 +848,16 @@ struct SessionRow: View {
     @ObservedObject var session: TerminalSession
 
     var body: some View {
-        HStack {
-            Circle()
-                .fill(session.status == .connected ? Theme.accent : .gray)
-                .frame(width: 8, height: 8)
-            Text(session.title)
-            Spacer()
+        HStack(spacing: 12) {
+            HausForm(session.status.zustand)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(session.title).fontWeight(.medium).foregroundStyle(Haus.text).lineLimit(1)
+                Text(session.status.wort).font(.footnote).foregroundStyle(Haus.leise)
+            }
+            Spacer(minLength: 0)
         }
+        .frame(minHeight: 44)
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -764,73 +877,69 @@ struct HostDetail: View {
     @State private var waking: Host?
 
     var body: some View {
-        List {
+        HausListe {
             Section {
                 HStack(spacing: 14) {
-                    Image(systemName: host.kindSymbol)
-                        .font(.system(size: 22, weight: .medium))
-                        .foregroundStyle(Theme.hostColor(host.color))
-                        .frame(width: 52, height: 52)
-                        .background(Theme.hostColor(host.color).opacity(0.16), in: RoundedRectangle(cornerRadius: 12))
+                    HausBild(symbol: host.kindSymbol, farbe: Theme.hostColor(host.color))
                     VStack(alignment: .leading, spacing: 3) {
                         Text(host.displayName).font(.title3.weight(.semibold))
-                        Text(host.subtitle).font(.system(.footnote, design: .monospaced)).foregroundStyle(.secondary)
+                        Text(host.subtitle).font(.footnote.monospaced()).foregroundStyle(Haus.leise)
                     }
                 }
                 .padding(.vertical, 4)
             }
             Section {
                 if host.ways.isEmpty && !host.smb {
-                    Text("Noch keine eingerichtet – unter „Bearbeiten“ einschalten.").foregroundStyle(.secondary)
+                    Text(tr("Noch keine eingerichtet – unter „Bearbeiten“ einschalten.", "None set up yet – turn them on under “Edit”.")).foregroundStyle(Haus.leise)
                 }
                 ForEach(host.ways) { w in
                     if w == .web {
                         ForEach(Array(host.web.enumerated()), id: \.offset) { i, page in
-                            ConnectionRow(way: .web, title: page.displayName, detail: page.origin + (page.fill ? "  ·  Anmeldung wird ausgefüllt" : "")) { open(.web, i) }
+                            ConnectionRow(way: .web, title: page.displayName, detail: page.origin + (page.fill ? tr("  ·  Anmeldung wird ausgefüllt", "  ·  login is filled in") : "")) { open(.web, i) }
                         }
                     } else if w == .powershell {
-                        ConnectionRow(way: w, title: w.name, detail: "nur am PC und am Mac", enabled: false) {}
+                        ConnectionRow(way: w, title: w.name, detail: tr("nur am PC und am Mac", "only on PC and Mac"), enabled: false) {}
                     } else {
                         ConnectionRow(way: w, title: w.name, detail: target(w)) { open(w, 0) }
                         if w == .teamviewer, !host.teamviewerId.filter({ $0.isNumber }).isEmpty, Host.teamviewerSessionLink(host.teamviewerLink) != nil {
-                            ConnectionRow(symbol: "link", color: w.color, title: "TeamViewer-Sitzungslink", detail: "öffnet TeamViewer oder den Browser") { open(.teamviewer, 1) }
+                            ConnectionRow(symbol: "link", title: tr("TeamViewer-Sitzungslink", "TeamViewer session link"), detail: tr("öffnet TeamViewer oder den Browser", "opens TeamViewer or the browser")) { open(.teamviewer, 1) }
                         }
                         if w == .ssh {
-                            ConnectionRow(symbol: "folder", color: w.color, title: "Dateien", detail: "SFTP · \(host.subtitle)", action: files)
+                            ConnectionRow(symbol: "folder", title: tr("Dateien", "Files"), detail: "SFTP · \(host.subtitle)", action: files)
                         }
                     }
                 }
                 if host.smb {
-                    ConnectionRow(symbol: Host.shareSymbol, color: Theme.accent, title: "Dateifreigabe", detail: host.shareLink(host.address.trimmingCharacters(in: .whitespaces)), action: share)
+                    ConnectionRow(symbol: Host.shareSymbol, title: tr("Dateifreigabe", "File share"), detail: host.shareLink(host.address.trimmingCharacters(in: .whitespaces)), action: share)
                 }
                 if let mac = WakePlan.macHex(host.mac) {
-                    ConnectionRow(symbol: "power", color: Theme.warn, title: "Aufwecken", detail: "Wake-on-LAN · \(WakePlan.pretty(mac))") { waking = host }
+                    ConnectionRow(symbol: "power", title: tr("Aufwecken", "Wake"), detail: "Wake-on-LAN · \(WakePlan.pretty(mac))") { waking = host }
                 }
             } header: {
-                Text("// verbindungen").font(.system(.caption, design: .monospaced)).textCase(nil)
+                Text(tr("Verbindungen", "Connections"))
             }
             Section {
-                if !host.group.isEmpty { LabeledContent("Gruppe", value: host.group) }
+                if !host.group.isEmpty { LabeledContent(tr("Gruppe", "Group"), value: host.group) }
                 if !host.tagList.isEmpty { LabeledContent("Tags", value: host.tagList.joined(separator: ", ")) }
-                if !host.jumpHost.isEmpty { LabeledContent("Sprung-Host", value: host.jumpHost) }
-                if !host.keyName.isEmpty && host.identityFile != "-" { LabeledContent("Schlüssel", value: host.keyName) }
+                if !host.jumpHost.isEmpty { LabeledContent(tr("Sprung-Host", "Jump host"), value: host.jumpHost) }
+                if !host.keyName.isEmpty && host.identityFile != "-" { LabeledContent(tr("Schlüssel", "Key"), value: host.keyName) }
                 if !host.address2.trimmingCharacters(in: .whitespaces).isEmpty {
-                    LabeledContent("Zweite Adresse", value: host.address2)
+                    LabeledContent(tr("Zweite Adresse", "Second address"), value: host.address2)
                 }
                 // A session that really stood, and the last try (which may have failed).
-                if host.lastOk > 0 { LabeledContent("Letzte Sitzung", value: ago(host.lastOk)) }
-                LabeledContent(host.lastOk > 0 ? "Letzter Versuch" : "Zuletzt", value: host.lastConnected > 0 ? ago(host.lastConnected) : "noch nie")
+                if host.lastOk > 0 { LabeledContent(tr("Letzte Sitzung", "Last session"), value: ago(host.lastOk)) }
+                LabeledContent(host.lastOk > 0 ? tr("Letzter Versuch", "Last attempt") : tr("Zuletzt", "Recent"), value: host.lastConnected > 0 ? ago(host.lastConnected) : tr("noch nie", "never"))
                 if !host.address.trimmingCharacters(in: .whitespaces).isEmpty || !host.web.isEmpty {
-                    Button { check() } label: { Label("Verbindung prüfen", systemImage: "stethoscope") }
+                    Button { check() } label: { Label(tr("Verbindung prüfen", "Check connection"), systemImage: "stethoscope") }
                 }
             } header: {
-                Text("// angaben").font(.system(.caption, design: .monospaced)).textCase(nil)
+                Text(tr("Angaben", "Details"))
             }
             if !host.notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 Section {
                     Text(host.notes)
                 } header: {
-                    Text("// notizen").font(.system(.caption, design: .monospaced)).textCase(nil)
+                    Text(tr("Notizen", "Notes"))
                 }
             }
         }
@@ -839,8 +948,8 @@ struct HostDetail: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
-                Button(action: favorite) { Image(systemName: host.favorite ? "star.fill" : "star") }
-                Button("Bearbeiten", action: edit)
+                Button(action: favorite) { Label(host.favorite ? tr("Aus den Favoriten nehmen", "Remove from favorites") : tr("Zu den Favoriten", "Add to favorites"), systemImage: host.favorite ? "star.fill" : "star") }
+                Button(tr("Bearbeiten", "Edit"), action: edit)
             }
         }
     }
@@ -853,7 +962,7 @@ struct HostDetail: View {
         case .rustdesk: return host.rustdeskId.isEmpty ? host.address : host.rustdeskId
         case .teamviewer:
             let id = host.teamviewerId.filter { $0.isNumber }
-            return id.isEmpty && Host.teamviewerSessionLink(host.teamviewerLink) != nil ? "Sitzungslink" : host.teamviewerId
+            return id.isEmpty && Host.teamviewerSessionLink(host.teamviewerLink) != nil ? tr("Sitzungslink", "Session link") : host.teamviewerId
         default: return ""
         }
     }
@@ -861,20 +970,18 @@ struct HostDetail: View {
 
 struct ConnectionRow: View {
     let symbol: String
-    let color: Color
     let title: String
     let detail: String
     var enabled = true
     let action: () -> Void
 
     init(way: Way, title: String, detail: String, enabled: Bool = true, action: @escaping () -> Void) {
-        self.init(symbol: way.symbol, color: way.color, title: title, detail: detail, enabled: enabled, action: action)
+        self.init(symbol: way.symbol, title: title, detail: detail, enabled: enabled, action: action)
     }
 
     /// A row that is not one of the ways (the host's files).
-    init(symbol: String, color: Color, title: String, detail: String, enabled: Bool = true, action: @escaping () -> Void) {
+    init(symbol: String, title: String, detail: String, enabled: Bool = true, action: @escaping () -> Void) {
         self.symbol = symbol
-        self.color = color
         self.title = title
         self.detail = detail
         self.enabled = enabled
@@ -884,18 +991,14 @@ struct ConnectionRow: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 12) {
-                Image(systemName: symbol)
-                    .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(color)
-                    .frame(width: 34, height: 34)
-                    .background(color.opacity(0.16), in: RoundedRectangle(cornerRadius: 8))
+                HausBild(symbol: symbol)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title).foregroundStyle(Color.primary)
-                    Text(detail).font(.system(.caption, design: .monospaced)).foregroundStyle(.secondary).lineLimit(1)
+                    Text(title).fontWeight(.medium).foregroundStyle(Haus.text)
+                    Text(detail).font(.footnote.monospaced()).foregroundStyle(Haus.leise).lineLimit(1)
                 }
                 Spacer()
                 if enabled {
-                    Image(systemName: "chevron.right").font(.footnote).foregroundStyle(.tertiary)
+                    Image(systemName: "chevron.right").font(.footnote).foregroundStyle(Haus.sehrLeise)
                 }
             }
         }
@@ -926,7 +1029,7 @@ struct HostEditor: View {
     ]
 
     private var keyOptions: [(String, String)] {
-        [("", "Standard (id_ed25519 / id_rsa)"), ("-", "Passwort beim Verbinden")]
+        [("", tr("Standard (id_ed25519 / id_rsa)", "Default (id_ed25519 / id_rsa)")), ("-", tr("Passwort beim Verbinden", "Password when connecting"))]
             + app.keys.map { ($0.name, $0.name) }
     }
 
@@ -936,54 +1039,60 @@ struct HostEditor: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section("Allgemein") {
-                    TextField("Bezeichnung", text: $host.label)
-                    TextField("Adresse (IP, Name oder SSH-Alias)", text: $host.address)
+            HausFormular {
+                Section(tr("Allgemein", "General")) {
+                    TextField(tr("Bezeichnung", "Label"), text: $host.label)
+                    TextField(tr("Adresse (IP, Name oder SSH-Alias)", "Address (IP, name or SSH alias)"), text: $host.address)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                     // Taken when the first one doesn't answer (away from home, say).
-                    TextField("Zweite Adresse, z. B. Tailscale-Name (optional)", text: $host.address2)
+                    TextField(tr("Zweite Adresse, z. B. Tailscale-Name (optional)", "Second address, e.g. Tailscale name (optional)"), text: $host.address2)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
-                    Picker("Art", selection: $host.kind) {
-                        ForEach(Self.kinds, id: \.0) { key, name in Text(name).tag(key) }
+                    Picker(tr("Art", "Type"), selection: $host.kind) {
+                        ForEach(Self.kinds, id: \.0) { key, name in Text(tr(name)).tag(key) }
                     }
-                    TextField("Gruppe", text: $host.group)
-                    TextField("Tags, durch Komma getrennt", text: $host.tags)
+                    TextField(tr("Gruppe", "Group"), text: $host.group)
+                    TextField(tr("Tags, durch Komma getrennt", "Tags, separated by commas"), text: $host.tags)
                         .textInputAutocapitalization(.never)
-                    Toggle("Favorit", isOn: $host.favorite)
+                    Toggle(tr("Favorit", "Favorite"), isOn: $host.favorite)
                     HStack {
                         ForEach(0..<Theme.hostColors.count, id: \.self) { i in
-                            Circle()
-                                .fill(Theme.hostColor(i))
-                                .frame(width: 24, height: 24)
-                                .overlay(Circle().stroke(.white, lineWidth: host.color == i ? 2 : 0).padding(-3))
-                                .onTapGesture { host.color = i }
-                            if i < Theme.hostColors.count - 1 { Spacer(minLength: 0) }
+                            let on = ((host.color % Theme.hostColors.count) + Theme.hostColors.count) % Theme.hostColors.count == i
+                            Button { host.color = i } label: {
+                                Circle()
+                                    .fill(Theme.hostColor(i))
+                                    .frame(width: 26, height: 26)
+                                    .overlay { if on { Image(systemName: "checkmark").font(.footnote.weight(.bold)).foregroundStyle(Haus.grund) } }
+                                    .overlay(Circle().stroke(Haus.text, lineWidth: on ? 2 : 0).padding(-3))
+                                    .frame(maxWidth: .infinity, minHeight: 44)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.borderless)
+                            .accessibilityLabel(tr("Farbe \(i + 1)", "Color \(i + 1)"))
+                            .accessibilityAddTraits(on ? .isSelected : [])
                         }
                     }
-                    .padding(.vertical, 4)
                 }
 
                 Section {
                     Toggle(isOn: $host.ssh) { Label("SSH", systemImage: Way.ssh.symbol) }
                     if host.ssh {
-                        TextField("Benutzername", text: $host.username)
+                        TextField(tr("Benutzername", "Username"), text: $host.username)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
                         portRow("Port", $host.port, 22)
-                        Picker("Anmeldung", selection: $host.identityFile) {
+                        Picker(tr("Anmeldung", "Login"), selection: $host.identityFile) {
                             ForEach(keyOptions, id: \.0) { value, label in
                                 Text(label).tag(value)
                             }
                             if !host.identityFile.isEmpty && host.identityFile != "-"
                                 && !keyOptions.contains(where: { $0.0 == host.identityFile }) {
-                                Text("\(host.keyName) (vom PC)").tag(host.identityFile)
+                                Text(tr("\(host.keyName) (vom PC)", "\(host.keyName) (from the PC)")).tag(host.identityFile)
                             }
                         }
-                        SecureField("Kennwort (nur ohne Schlüssel)", text: $host.password)
-                        TextField("Nach Anmeldung ausführen (optional)", text: $host.startupCommand)
+                        SecureField(tr("Kennwort (nur ohne Schlüssel)", "Password (only without a key)"), text: $host.password)
+                        TextField(tr("Nach Anmeldung ausführen (optional)", "Run after login (optional)"), text: $host.startupCommand)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
                             .font(.system(.body, design: .monospaced))
@@ -991,76 +1100,76 @@ struct HostEditor: View {
                 }
 
                 Section {
-                    Toggle(isOn: $host.rdp) { Label("Remotedesktop", systemImage: Way.rdp.symbol) }
+                    Toggle(isOn: $host.rdp) { Label(tr("Remotedesktop", "Remote Desktop"), systemImage: Way.rdp.symbol) }
                         .onChange(of: host.rdp) { _, on in
                             if on && host.rdpPort == 0 { host.rdpPort = 3389 }
                         }
                     if host.rdp {
                         portRow("Port", $host.rdpPort, 3389)
-                        TextField("Windows-Benutzer", text: $host.windowsUser)
+                        TextField(tr("Windows-Benutzer", "Windows user"), text: $host.windowsUser)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
-                        SecureField("Windows-Kennwort (optional)", text: $host.windowsPassword)
+                        SecureField(tr("Windows-Kennwort (optional)", "Windows password (optional)"), text: $host.windowsPassword)
                     }
                 } footer: {
-                    if host.rdp { Text("Öffnet den Rechner in dieser App. Ohne Kennwort fragt die App beim Verbinden; ein Benutzer aus einer Domäne als DOMÄNE\\benutzer.") }
+                    if host.rdp { HausFuss(tr("Öffnet den Rechner in dieser App. Ohne Kennwort fragt die App beim Verbinden; ein Benutzer aus einer Domäne als DOMÄNE\\benutzer.", "Opens the computer inside this app. Without a password the app asks when connecting; enter a domain user as DOMAIN\\user.")) }
                 }
 
                 Section {
-                    Toggle(isOn: $host.smb) { Label("Dateifreigabe (SMB)", systemImage: Host.shareSymbol) }
+                    Toggle(isOn: $host.smb) { Label(tr("Dateifreigabe (SMB)", "File share (SMB)"), systemImage: Host.shareSymbol) }
                     if host.smb {
-                        TextField("Freigabe, z. B. Daten oder Daten/Bilder", text: $host.smbShare)
+                        TextField(tr("Freigabe, z. B. Daten oder Daten/Bilder", "Share, e.g. Data or Data/Pictures"), text: $host.smbShare)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
-                        TextField("Benutzer (leer = SSH-Benutzer)", text: $host.windowsUser)
+                        TextField(tr("Benutzer (leer = SSH-Benutzer)", "User (empty = SSH user)"), text: $host.windowsUser)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
-                        SecureField("Kennwort (leer = SSH-Kennwort)", text: $host.windowsPassword)
+                        SecureField(tr("Kennwort (leer = SSH-Kennwort)", "Password (empty = SSH password)"), text: $host.windowsPassword)
                     }
                 } footer: {
                     if host.smb {
-                        Text("Ohne Freigabe zeigt die App die Freigaben des Servers zur Auswahl. Benutzer und Kennwort sind dieselben wie bei Remotedesktop; ohne gespeichertes Kennwort fragt die App beim Öffnen.")
+                        HausFuss(tr("Ohne Freigabe zeigt die App die Freigaben des Servers zur Auswahl. Benutzer und Kennwort sind dieselben wie bei Remotedesktop; ohne gespeichertes Kennwort fragt die App beim Öffnen.", "Without a share, the app lists the server's shares to choose from. User and password are the same as for Remote Desktop; without a saved password the app asks when opening."))
                     }
                 }
 
                 Section {
-                    Toggle(isOn: $host.vnc) { Label("VNC / Bildschirmfreigabe", systemImage: Way.vnc.symbol) }
+                    Toggle(isOn: $host.vnc) { Label(tr("VNC / Bildschirmfreigabe", "VNC / Screen Sharing"), systemImage: Way.vnc.symbol) }
                         .onChange(of: host.vnc) { _, on in
                             if on && host.vncPort == 0 { host.vncPort = 5900 }
                         }
                     if host.vnc {
                         portRow("Port", $host.vncPort, 5900)
-                        TextField("Benutzer (Mac)", text: $host.vncUser)
+                        TextField(tr("Benutzer (Mac)", "User (Mac)"), text: $host.vncUser)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
-                        SecureField("Kennwort", text: $host.vncPassword)
+                        SecureField(tr("Kennwort", "Password"), text: $host.vncPassword)
                     }
                 } footer: {
-                    if host.vnc { Text("Öffnet einen installierten VNC-Betrachter (vnc://).") }
+                    if host.vnc { HausFuss(tr("Öffnet den Bildschirm in dieser App. Am Mac mit Benutzer und Kennwort des Macs (Bildschirmfreigabe), sonst genügt das VNC-Kennwort.", "Opens the screen inside this app. On a Mac with the Mac's user and password (Screen Sharing), otherwise the VNC password is enough.")) }
                 }
 
                 Section {
                     Toggle(isOn: $host.rustdesk) { Label("RustDesk", systemImage: Way.rustdesk.symbol) }
                     if host.rustdesk {
-                        TextField("RustDesk-ID (leer = Adresse)", text: $host.rustdeskId)
+                        TextField(tr("RustDesk-ID (leer = Adresse)", "RustDesk ID (empty = address)"), text: $host.rustdeskId)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
-                        SecureField("Kennwort", text: $host.rustdeskPassword)
+                        SecureField(tr("Kennwort", "Password"), text: $host.rustdeskPassword)
                     }
                 }
 
                 Section {
                     Toggle(isOn: $host.teamviewer) { Label("TeamViewer", systemImage: Way.teamviewer.symbol) }
                     if host.teamviewer {
-                        TextField("TeamViewer-ID", text: $host.teamviewerId)
+                        TextField(tr("TeamViewer-ID", "TeamViewer ID"), text: $host.teamviewerId)
                             .keyboardType(.numbersAndPunctuation)
-                        SecureField("Kennwort", text: $host.teamviewerPassword)
-                        TextField("Sitzungslink (optional)", text: $host.teamviewerLink)
+                        SecureField(tr("Kennwort", "Password"), text: $host.teamviewerPassword)
+                        TextField(tr("Sitzungslink (optional)", "Session link (optional)"), text: $host.teamviewerLink)
                             .keyboardType(.URL)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
                         if !host.teamviewerLink.trimmingCharacters(in: .whitespaces).isEmpty && Host.teamviewerSessionLink(host.teamviewerLink) == nil {
-                            Text("Geöffnet werden nur https-Links von teamviewer.com.").font(.footnote).foregroundStyle(.red)
+                            Text(tr("Geöffnet werden nur https-Links von teamviewer.com.", "Only https links from teamviewer.com are opened.")).font(.footnote).foregroundStyle(Haus.rotText)
                         }
                     }
                 }
@@ -1068,54 +1177,54 @@ struct HostEditor: View {
                 ForEach($host.web.indices, id: \.self) { i in
                     Section {
                         TextField("Name", text: $host.web[i].label)
-                        TextField("Adresse, z. B. https://192.168.1.10:8006", text: $host.web[i].url)
+                        TextField(tr("Adresse, z. B. https://192.168.1.10:8006", "Address, e.g. https://192.168.1.10:8006"), text: $host.web[i].url)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
                             .keyboardType(.URL)
                             .font(.system(.body, design: .monospaced))
-                        TextField("Benutzer", text: $host.web[i].username)
+                        TextField(tr("Benutzer", "User"), text: $host.web[i].username)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
-                        SecureField("Kennwort", text: $host.web[i].password)
-                        Toggle("Anmeldung ausfüllen", isOn: $host.web[i].fill)
+                        SecureField(tr("Kennwort", "Password"), text: $host.web[i].password)
+                        Toggle(tr("Anmeldung ausfüllen", "Fill in login"), isOn: $host.web[i].fill)
                         if host.web[i].fill {
-                            Toggle("… und gleich anmelden", isOn: $host.web[i].submit)
+                            Toggle(tr("… und gleich anmelden", "… and sign in right away"), isOn: $host.web[i].submit)
                         }
-                        Toggle("Eigenes Zertifikat annehmen", isOn: $host.web[i].selfSigned)
-                        Button("Seite entfernen", role: .destructive) { host.web.remove(at: i) }
+                        Toggle(tr("Eigenes Zertifikat annehmen", "Accept self-signed certificate"), isOn: $host.web[i].selfSigned)
+                        Button(tr("Seite entfernen", "Remove page"), role: .destructive) { host.web.remove(at: i) }
                     } header: {
-                        Label("Web · Seite \(i + 1)", systemImage: Way.web.symbol)
+                        Label(tr("Web · Seite \(i + 1)", "Web · Page \(i + 1)"), systemImage: Way.web.symbol)
                     }
                 }
 
                 Section {
                     Menu {
                         ForEach(Self.templates, id: \.0) { t in
-                            Button(t.0) { addPage(t) }
+                            Button(tr(t.0)) { addPage(t) }
                         }
                     } label: {
-                        Label("Weboberfläche hinzufügen", systemImage: "plus.circle")
+                        Label(tr("Weboberfläche hinzufügen", "Add web interface"), systemImage: "plus.circle")
                     }
                 } footer: {
-                    Text("Die Anmeldung wird nur auf genau der gespeicherten Adresse eingetragen. Kennwörter liegen verschlüsselt im Tresor und werden Ende-zu-Ende verschlüsselt synchronisiert.")
+                    HausFuss(tr("Die Anmeldung wird nur auf genau der gespeicherten Adresse eingetragen. Kennwörter liegen verschlüsselt im Tresor und werden Ende-zu-Ende verschlüsselt synchronisiert.", "The login is filled in only at exactly the saved address. Passwords are kept encrypted in the vault and are synced with end-to-end encryption."))
                 }
 
                 Section {
-                    TextField("MAC-Adresse, z. B. 00:11:22:33:44:55", text: $host.mac)
+                    TextField(tr("MAC-Adresse, z. B. 00:11:22:33:44:55", "MAC address, e.g. 00:11:22:33:44:55"), text: $host.mac)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .font(.system(.body, design: .monospaced))
                     if !host.mac.trimmingCharacters(in: .whitespaces).isEmpty && WakePlan.macHex(host.mac) == nil {
-                        Text("Keine MAC-Adresse lesbar – zwölf Hex-Ziffern, getrennt durch : oder -.").font(.footnote).foregroundStyle(Theme.warn)
+                        Text(tr("Keine MAC-Adresse lesbar – zwölf Hex-Ziffern, getrennt durch : oder -.", "Not a readable MAC address – twelve hex digits, separated by : or -.")).font(.footnote).foregroundStyle(Theme.warn)
                     }
                 } header: {
-                    Text("Aufwecken (Wake-on-LAN)")
+                    Text(tr("Aufwecken (Wake-on-LAN)", "Wake (Wake-on-LAN)"))
                 } footer: {
-                        Text("Mit der MAC-Adresse lässt sich der Rechner aus dem Ruhezustand wecken – vom iPhone/iPad aus über einen Weckhost im Heimnetz per SSH, nur zu Hause (Einstellungen › Aufwecken).")
+                        HausFuss(tr("Mit der MAC-Adresse lässt sich der Rechner aus dem Ruhezustand wecken – vom iPhone/iPad aus über einen Weckhost im Heimnetz per SSH, nur zu Hause (Einstellungen › Aufwecken).", "With the MAC address the computer can be woken from sleep – from the iPhone/iPad via a wake host on the home network over SSH, at home only (Settings › Wake)."))
                 }
 
-                Section("Notizen") {
-                    TextField("Standort, Ansprechpartner, Besonderheiten …", text: $host.notes, axis: .vertical)
+                Section(tr("Notizen", "Notes")) {
+                    TextField(tr("Standort, Ansprechpartner, Besonderheiten …", "Location, contact person, special features …"), text: $host.notes, axis: .vertical)
                         .lineLimit(3...8)
                 }
             }
@@ -1124,14 +1233,14 @@ struct HostEditor: View {
                 if host.rdp && host.rdpPort == 0 { host.rdpPort = 3389 }
                 if host.vnc && host.vncPort == 0 { host.vncPort = 5900 }
             }
-            .navigationTitle(host.id == 0 ? "Neuer Host" : "Host bearbeiten")
+            .navigationTitle(host.id == 0 ? tr("Neuer Host", "New host") : tr("Host bearbeiten", "Edit host"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Abbrechen") { dismiss() }
+                    Button(tr("Abbrechen", "Cancel")) { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Speichern") {
+                    Button(tr("Speichern", "Save")) {
                         host.web.removeAll { $0.url.trimmingCharacters(in: .whitespaces).isEmpty }
                         app.upsert(host)
                         dismiss()

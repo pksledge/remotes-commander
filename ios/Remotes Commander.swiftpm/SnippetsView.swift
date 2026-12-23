@@ -8,6 +8,12 @@ struct SnippetsView: View {
     @State private var editing: Snippet?
     @State private var pending: PendingSnippet?
     @State private var runOn: RunRequest?
+    /// The categories that show everything.
+    @State private var open: Set<String> = []
+    /// The own snippet about to be deleted, waiting for the "yes".
+    @State private var deleting: Snippet?
+
+    private static let few = 5
 
     private var categories: [String] {
         var out: [String] = []
@@ -33,7 +39,7 @@ struct SnippetsView: View {
             Row(id: "own-\($0.id)", category: $0.group.trimmingCharacters(in: .whitespaces), name: $0.name, command: $0.command, own: $0)
         }
         out += Library.entries.enumerated().map {
-            Row(id: "lib-\($0.offset)", category: $0.element.category, name: $0.element.name, command: $0.element.command, own: nil)
+            Row(id: "lib-\($0.offset)", category: $0.element.category, name: tr($0.element.name), command: $0.element.command, own: nil)
         }
         return out.filter { r in
             let inCategory: Bool
@@ -42,67 +48,94 @@ struct SnippetsView: View {
             case .some(""): inCategory = r.own != nil
             case .some(let c): inCategory = r.category == c
             }
-            return inCategory && (q.isEmpty || r.name.lowercased().contains(q) || r.command.lowercased().contains(q) || r.category.lowercased().contains(q))
+            return inCategory && (q.isEmpty || r.name.lowercased().contains(q) || r.command.lowercased().contains(q) || r.category.lowercased().contains(q) || tr(r.category).lowercased().contains(q))
         }
     }
 
     var body: some View {
         NavigationStack {
-            List {
-                Section {
+            HausListe {
+                HausKopf {
                     ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 6) {
-                            chip("Alle", nil)
-                            chip("Meine Snippets", "")
-                            ForEach(categories, id: \.self) { chip($0, $0) }
+                        HStack(spacing: 8) {
+                            chip(tr("Alle", "All"), nil)
+                            chip(tr("Meine Snippets", "My snippets"), "")
+                            ForEach(categories, id: \.self) { chip(tr($0), $0) }
                         }
-                        .padding(.vertical, 2)
                     }
+                    .scrollClipDisabled()
                 }
                 let all = rows
+                if all.isEmpty {
+                    Text(category == "" && search.isEmpty ? tr("Noch keine eigenen Snippets. Mit dem Plus oben legen Sie eines an.", "No snippets of your own yet. Add one with the plus at the top.") : tr("Keine Treffer", "No results"))
+                        .foregroundStyle(Haus.leise)
+                }
                 ForEach([""] + categories, id: \.self) { cat in
                     let inCat = all.filter { $0.category == cat }
                     if !inCat.isEmpty {
-                        Section(cat.isEmpty ? "Meine Snippets" : cat) {
-                            ForEach(inCat) { r in row(r) }
+                        // The library is long: the first few of each kind, the rest behind a tap.
+                        let short = category == nil && search.isEmpty && inCat.count > Self.few + 1 && !open.contains(cat)
+                        Section {
+                            ForEach(short ? Array(inCat.prefix(Self.few)) : inCat) { r in row(r) }
+                            if short {
+                                Button(tr("Weitere \(inCat.count - Self.few) zeigen", "Show \(inCat.count - Self.few) more")) { withAnimation { _ = open.insert(cat) } }
+                                    .font(.subheadline.weight(.medium)).foregroundStyle(Haus.mint).frame(minHeight: 32)
+                            }
+                        } header: {
+                            Text(cat.isEmpty ? tr("Meine Snippets", "My snippets") : tr(cat)).textCase(nil)
                         }
                     }
                 }
             }
-            .searchable(text: $search, prompt: "Befehle suchen, z. B. docker, log")
+            .searchable(text: $search, prompt: tr("Befehle suchen, z. B. docker, log", "Search commands, e.g. docker, log"))
             .navigationTitle("Snippets")
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { editing = Snippet() } label: { Label("Neues Snippet", systemImage: "plus") }
+                    Button { editing = Snippet() } label: { Label(tr("Neues Snippet", "New snippet"), systemImage: "plus") }
                 }
             }
             .sheet(item: $editing) { s in SnippetEditor(snippet: s) }
             .sheet(item: $pending) { p in PlaceholderSheet(pending: p) }
             .sheet(item: $runOn) { r in RunTargetsSheet(request: r) }
+            .alert(
+                tr("Snippet „\(deleting?.name ?? "")“ löschen?", "Delete snippet “\(deleting?.name ?? "")”?"),
+                isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } })
+            ) {
+                Button(tr("Löschen", "Delete"), role: .destructive) {
+                    if let s = deleting { app.deleteSnippet(s.id) }
+                }
+                Button(tr("Abbrechen", "Cancel"), role: .cancel) {}
+            }
         }
     }
 
     private func chip(_ label: String, _ value: String?) -> some View {
-        Button(label) { category = value }
-            .buttonStyle(.bordered)
-            .tint(category == value ? Theme.accent : .gray)
-            .font(.subheadline)
+        HausWahl(titel: label, an: category == value) { category = value }
     }
 
     @ViewBuilder
     private func row(_ r: Row) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(r.name).font(.body.weight(.medium))
-            Text(r.command).font(.system(.caption, design: .monospaced)).foregroundStyle(.secondary).lineLimit(3)
+        Button { runOn = RunRequest(name: r.name, command: r.command) } label: {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(r.name).font(.body.weight(.medium)).foregroundStyle(Haus.text)
+                    Text(r.command).font(.footnote.monospaced()).foregroundStyle(Haus.leise).lineLimit(3)
+                }
+                .multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+                Image(systemName: "play").font(.footnote).foregroundStyle(Haus.sehrLeise).accessibilityHidden(true)
+            }
+            .contentShape(Rectangle())
         }
-        .contentShape(Rectangle())
-        .onTapGesture { runOn = RunRequest(name: r.name, command: r.command) }
+        .buttonStyle(.plain)
+        .padding(.vertical, 2)
+        .accessibilityHint(tr("Wählt aus, wo der Befehl läuft", "Chooses where the command runs"))
         .contextMenu {
-            Button("Ausführen auf …", systemImage: "play.rectangle.on.rectangle") {
+            Button(tr("Ausführen auf …", "Run on …"), systemImage: "play.rectangle.on.rectangle") {
                 runOn = RunRequest(name: r.name, command: r.command)
             }
             if !app.sessions.isEmpty {
-                Menu("In Sitzung ausführen") {
+                Menu(tr("In Sitzung ausführen", "Run in session")) {
                     ForEach(app.sessions) { s in
                         Button(s.title) {
                             if Placeholders.names(in: r.command).isEmpty {
@@ -114,24 +147,24 @@ struct SnippetsView: View {
                     }
                 }
             }
-            Button("Kopieren", systemImage: "doc.on.doc") { UIPasteboard.general.string = r.command }
+            Button(tr("Kopieren", "Copy"), systemImage: "doc.on.doc") { UIPasteboard.general.string = r.command }
             if let own = r.own {
-                Button("Bearbeiten", systemImage: "pencil") { editing = own }
-                Button("Löschen", systemImage: "trash", role: .destructive) { app.deleteSnippet(own.id) }
+                Button(tr("Bearbeiten", "Edit"), systemImage: "pencil") { editing = own }
+                Button(tr("Löschen", "Delete"), systemImage: "trash", role: .destructive) { deleting = own }
             } else {
-                Button("Anpassen", systemImage: "square.and.pencil") {
+                Button(tr("Anpassen", "Customize"), systemImage: "square.and.pencil") {
                     editing = Snippet(id: 0, name: r.name, command: r.command, group: r.category)
                 }
             }
         }
-        .swipeActions {
+        .swipeActions(allowsFullSwipe: false) {
             if let own = r.own {
-                Button("Löschen", role: .destructive) { app.deleteSnippet(own.id) }
+                Button(tr("Löschen", "Delete")) { deleting = own }.tint(Theme.danger)
             }
-            Button("Kopieren") { UIPasteboard.general.string = r.command }.tint(.blue)
+            Button(tr("Kopieren", "Copy")) { UIPasteboard.general.string = r.command }.tint(Haus.grau)
         }
         .swipeActions(edge: .leading) {
-            Button("Ausführen") { runOn = RunRequest(name: r.name, command: r.command) }.tint(Theme.accent)
+            Button(tr("Ausführen …", "Run …")) { runOn = RunRequest(name: r.name, command: r.command) }.tint(Haus.mintLinie)
         }
     }
 }
@@ -162,12 +195,12 @@ struct RunTargetsSheet: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            HausListe {
                 Section {
-                    Text(request.command).font(.system(.caption, design: .monospaced)).foregroundStyle(.secondary).lineLimit(4)
+                    Text(request.command).font(.footnote.monospaced()).foregroundStyle(Haus.leise).lineLimit(4)
                 }
                 if !app.sessions.isEmpty {
-                    Section("Offene Sitzungen") {
+                    Section(tr("Offene Sitzungen", "Open sessions")) {
                         ForEach(app.sessions) { s in
                             toggleRow(s.title, subtitle: s.host.subtitle, on: sessions.contains(s.id)) {
                                 if sessions.contains(s.id) { sessions.remove(s.id) } else { sessions.insert(s.id) }
@@ -175,7 +208,7 @@ struct RunTargetsSheet: View {
                         }
                     }
                 }
-                Section("Hosts – neue Sitzung") {
+                Section(tr("Hosts – neue Sitzung", "Hosts – new session")) {
                     ForEach(sshHosts) { h in
                         toggleRow(h.displayName, subtitle: h.subtitle, on: hosts.contains(h.id)) {
                             if hosts.contains(h.id) { hosts.remove(h.id) } else { hosts.insert(h.id) }
@@ -183,13 +216,13 @@ struct RunTargetsSheet: View {
                     }
                 }
             }
-            .searchable(text: $filter, prompt: "Hosts suchen")
-            .navigationTitle(request.name.isEmpty ? "Ausführen" : request.name)
+            .searchable(text: $filter, prompt: tr("Hosts suchen", "Search hosts"))
+            .navigationTitle(request.name.isEmpty ? tr("Ausführen", "Run") : request.name)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button(tr("Abbrechen", "Cancel")) { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Ausführen (\(sessions.count + hosts.count))") { start() }
+                    Button(tr("Ausführen (\(sessions.count + hosts.count))", "Run (\(sessions.count + hosts.count))")) { start() }
                         .disabled(sessions.isEmpty && hosts.isEmpty)
                 }
             }
@@ -207,15 +240,18 @@ struct RunTargetsSheet: View {
         Button(action: toggle) {
             HStack {
                 Image(systemName: on ? "checkmark.circle.fill" : "circle")
-                    .foregroundStyle(on ? Theme.accent : .secondary)
+                    .font(.title3)
+                    .foregroundStyle(on ? Haus.mint : Haus.sehrLeise)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title).foregroundStyle(.primary)
+                    Text(title).foregroundStyle(Haus.text)
                     if !subtitle.isEmpty {
-                        Text(subtitle).font(.caption).foregroundStyle(.secondary)
+                        Text(subtitle).font(.footnote).foregroundStyle(Haus.leise)
                     }
                 }
             }
+            .frame(minHeight: 40)
         }
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 
     private func start() {
@@ -248,10 +284,10 @@ struct SnippetEditor: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            HausFormular {
                 TextField("Name", text: $snippet.name)
-                TextField("Kategorie (leer = Meine Snippets)", text: $snippet.group)
-                Section("Befehl") {
+                TextField(tr("Kategorie (leer = Meine Snippets)", "Category (empty = My snippets)"), text: $snippet.group)
+                Section(tr("Befehl", "Command")) {
                     TextEditor(text: $snippet.command)
                         .font(.system(.body, design: .monospaced))
                         .textInputAutocapitalization(.never)
@@ -259,12 +295,12 @@ struct SnippetEditor: View {
                         .frame(minHeight: 120)
                 }
             }
-            .navigationTitle(snippet.id == 0 ? "Neues Snippet" : "Snippet bearbeiten")
+            .navigationTitle(snippet.id == 0 ? tr("Neues Snippet", "New snippet") : tr("Snippet bearbeiten", "Edit snippet"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button(tr("Abbrechen", "Cancel")) { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Speichern") {
+                    Button(tr("Speichern", "Save")) {
                         app.upsert(snippet)
                         dismiss()
                     }

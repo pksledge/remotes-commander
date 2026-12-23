@@ -112,7 +112,7 @@ pub const SHIFT_L: u32 = 0xffe1;
 pub const CTRL_L: u32 = 0xffe3;
 pub const ALT_L: u32 = 0xffe9;
 /// The Mac's Command key (⌘). A Mac's Screen Sharing reads it as Command; on Windows and
-/// Linux it is the Windows (Super) key, as in RealVNC and TigerVNC.
+/// Linux it is the Windows (Super) key.
 pub const SUPER_L: u32 = 0xffeb;
 
 /// Modifier state as the server should see it, in the order they are pressed.

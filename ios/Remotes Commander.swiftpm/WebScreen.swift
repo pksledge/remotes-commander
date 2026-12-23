@@ -121,6 +121,8 @@ final class WebModel: NSObject, ObservableObject, WKNavigationDelegate {
             config.userContentController.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         }
         view = WKWebView(frame: .zero, configuration: config)
+        view.isOpaque = false
+        view.backgroundColor = UIColor(Haus.grund)
         view.allowsBackForwardNavigationGestures = true
         super.init()
         view.navigationDelegate = self
@@ -130,7 +132,7 @@ final class WebModel: NSObject, ObservableObject, WKNavigationDelegate {
 
     func home() {
         guard let url = URL(string: login.fullURL) else {
-            error = "Die Adresse ist nicht lesbar: \(login.fullURL)"
+            error = tr("Die Adresse ist nicht lesbar: \(login.fullURL)", "The address is not readable: \(login.fullURL)")
             return
         }
         error = nil
@@ -233,57 +235,35 @@ struct WebScreen: View {
 
     private var secure: Bool { model.address.hasPrefix("https://") }
 
+    /// How the page is reached. A certificate of its own is compared with the remembered one
+    /// (WebCerts.swift), so it is named, not warned about.
+    private var state: (zustand: HausZustand, symbol: String?, wort: String) {
+        if model.error != nil || model.certChanged != nil { return (.rot, nil, "") }
+        if !model.address.isEmpty && !secure { return (.gelb, "lock.open.fill", tr("unverschlüsselt", "not encrypted")) }
+        return (.grau, "lock.fill", target.login.selfSigned ? tr("eigenes Zertifikat", "own certificate") : "")
+    }
+
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                HStack(spacing: 8) {
-                    Circle()
-                        .fill(model.error != nil ? Theme.danger : (model.loading ? Theme.warn : (secure && !target.login.selfSigned ? Theme.accent : (secure ? Theme.warn : Theme.dim))))
-                        .frame(width: 8, height: 8)
-                    Text(model.address)
-                        .font(.system(.caption, design: .monospaced))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                    Spacer(minLength: 0)
-                    if model.loading { ProgressView().controlSize(.small) }
+                HausStatusleiste(zustand: state.zustand, symbol: state.symbol, text: model.address, technisch: true, laeuft: model.loading) {
+                    if !state.wort.isEmpty { Text(state.wort).font(.footnote).foregroundStyle(Haus.leise).fixedSize() }
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 7)
-                .background(Theme.surface)
                 if let c = model.certChanged {
-                    VStack(spacing: 12) {
-                        Image(systemName: "exclamationmark.shield").font(.system(size: 40)).foregroundStyle(Theme.danger)
-                        Text("Das Zertifikat dieser Seite hat sich geändert").font(.headline).multilineTextAlignment(.center)
-                        Text("\(c.host):\(String(c.port)) zeigt ein anderes Zertifikat als das, das dieses Gerät sich gemerkt hat. Das kommt nach einer Neuinstallation oder Erneuerung des Zertifikats vor – oder wenn sich etwas zwischen dieses Gerät und die Seite geschoben hat. Die Seite wurde nicht geladen, die Anmeldung nicht ausgefüllt.")
-                            .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text("Gemerkt").font(.caption).foregroundStyle(.secondary)
-                            Text(WebCerts.groups(c.known)).font(.system(.caption, design: .monospaced))
-                            Text("Jetzt gezeigt").font(.caption).foregroundStyle(.secondary)
-                            Text(WebCerts.groups(c.shown)).font(.system(.caption, design: .monospaced))
-                        }
-                        .padding(12)
-                        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 10))
-                        Button("Neues Zertifikat annehmen und laden") { model.acceptChangedCertificate() }
-                            .buttonStyle(.bordered)
+                    HausHinweis(zustand: .rot, symbol: "exclamationmark.shield.fill", titel: tr("Das Zertifikat dieser Seite hat sich geändert", "This site's certificate has changed"),
+                                text: tr("\(c.host):\(String(c.port)) zeigt ein anderes Zertifikat als das, das dieses Gerät sich gemerkt hat. Das kommt nach einer Neuinstallation oder Erneuerung des Zertifikats vor – oder wenn sich etwas zwischen dieses Gerät und die Seite geschoben hat. Die Seite wurde nicht geladen, die Anmeldung nicht ausgefüllt.", "\(c.host):\(String(c.port)) shows a different certificate from the one this device remembered. This happens after a reinstallation or a certificate renewal – or when something has placed itself between this device and the page. The page was not loaded and the login was not filled in.")) {
+                        HausAbdruecke(gemerkt: WebCerts.groups(c.known), gezeigt: WebCerts.groups(c.shown))
+                        Button(tr("Neues Zertifikat annehmen und laden", "Accept new certificate and load")) { model.acceptChangedCertificate() }
+                            .buttonStyle(.neben)
                     }
-                    .padding(24)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(Theme.background)
                 } else if let e = model.error {
-                    VStack(spacing: 10) {
-                        Text("Die Seite konnte nicht geöffnet werden").font(.headline)
-                        Text(e).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    HausHinweis(zustand: .rot, titel: tr("Die Seite konnte nicht geöffnet werden", "The page could not be opened"), text: e) {
                         if secure && !target.login.selfSigned {
-                            Text("Verwendet die Seite ein eigenes Zertifikat (Proxmox, PBS, viele Geräte im Heimnetz)? Dann im Host unter Web „Eigenes Zertifikat annehmen“ einschalten.")
-                                .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                            Text(tr("Verwendet die Seite ein eigenes Zertifikat (Proxmox, PBS, viele Geräte im Heimnetz)? Dann im Host unter Web „Eigenes Zertifikat annehmen“ einschalten.", "Does the page use a self-signed certificate (Proxmox, PBS, many devices on a home network)? Then turn on “Accept self-signed certificate” under Web in the host."))
+                                .font(.subheadline).foregroundStyle(Haus.leise)
                         }
-                        Button("Noch einmal versuchen") { model.home() }.buttonStyle(.borderedProminent)
+                        Button(tr("Noch einmal versuchen", "Try again")) { model.home() }.buttonStyle(.haupt)
                     }
-                    .padding(24)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(Theme.background)
                 } else {
                     WebViewBox(model: model)
                 }
@@ -293,23 +273,23 @@ struct WebScreen: View {
             .toolbar {
                 if !embedded {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button("Schließen") { dismiss() }
+                        Button(tr("Schließen", "Close")) { dismiss() }
                     }
                 }
                 ToolbarItemGroup(placement: .bottomBar) {
-                    Button { model.view.goBack() } label: { Image(systemName: "chevron.left") }
+                    Button { model.view.goBack() } label: { Label(tr("Zurück", "Back"), systemImage: "chevron.left") }
                         .disabled(!model.canGoBack)
-                    Button { model.view.goForward() } label: { Image(systemName: "chevron.right") }
+                    Button { model.view.goForward() } label: { Label(tr("Vor", "Forward"), systemImage: "chevron.right") }
                         .disabled(!model.canGoForward)
-                    Button { model.view.reload() } label: { Image(systemName: "arrow.clockwise") }
-                    Button { model.home() } label: { Image(systemName: "house") }
+                    Button { model.view.reload() } label: { Label(tr("Neu laden", "Reload"), systemImage: "arrow.clockwise") }
+                    Button { model.home() } label: { Label(tr("Startseite", "Start page"), systemImage: "house") }
                     Spacer()
                     if !(target.login.username.isEmpty && target.login.password.isEmpty) {
-                        Button { model.fillAgain() } label: { Label("Anmeldung", systemImage: "key.fill") }
+                        Button { model.fillAgain() } label: { Label(tr("Anmeldung", "Login"), systemImage: "key.fill") }
                     }
                     Button {
                         if let u = URL(string: model.address) { openURL(u) }
-                    } label: { Image(systemName: "safari") }
+                    } label: { Label(tr("Im Browser öffnen", "Open in the browser"), systemImage: "safari") }
                 }
             }
         }

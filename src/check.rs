@@ -469,9 +469,21 @@ impl Counts {
             parts.push(tf!("{} ohne prüfbaren Port", "{} without a checkable port", self.nothing));
         }
         if self.running > 0 {
-            parts.push(format!("{} in Arbeit", self.running));
+            parts.push(tf!("{} in Arbeit", "{} in progress", self.running));
         }
         parts.join(" · ")
+    }
+}
+
+impl Mark {
+    /// The shape and colour a mark is shown with.
+    pub fn state(self) -> crate::kit::State {
+        match self {
+            Mark::Ok => crate::kit::State::Good,
+            Mark::Warn => crate::kit::State::Attention,
+            Mark::Fail => crate::kit::State::Broken,
+            Mark::Info => crate::kit::State::Unknown,
+        }
     }
 }
 

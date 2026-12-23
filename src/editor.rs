@@ -74,28 +74,28 @@ fn note(ui: &mut egui::Ui, t: &str) {
 /// The head of a connection page: pictogram, name, what it is, and its switch.
 fn page_head(ui: &mut egui::Ui, p: Protocol, about: &str, on: Option<&mut bool>) {
     ui.horizontal(|ui| {
-        let (r, _) = ui.allocate_exact_size(Vec2::splat(38.0), Sense::hover());
-        ui.painter().rect_filled(r, 9.0, theme::tint(theme::PROTO(p), 0.16));
-        protocol_icon(ui.painter(), p, r.center(), theme::PROTO(p));
+        let (r, _) = ui.allocate_exact_size(Vec2::splat(44.0), Sense::hover());
+        ui.painter().rect_filled(r, 10.0, theme::SURFACE_HI());
+        protocol_icon(ui.painter(), p, r.center(), theme::SYMBOL());
         // Room for the switch and its word first, so a long description wraps
         // instead of squeezing "eingeschaltet" onto two lines.
         let reserve = if on.is_some() {
             let font = egui::TextStyle::Small.resolve(ui.style());
-            let word = ui.painter().layout_no_wrap("eingeschaltet".into(), font, theme::TEXT()).size().x;
-            word + 36.0 + 3.0 * ui.spacing().item_spacing.x
+            let word = ui.painter().layout_no_wrap(t!("eingeschaltet", "enabled").into(), font, theme::TEXT()).size().x;
+            word + 46.0 + 3.0 * ui.spacing().item_spacing.x
         } else {
             0.0
         };
         ui.vertical(|ui| {
             ui.set_max_width((ui.available_width() - reserve).max(120.0));
             ui.spacing_mut().item_spacing.y = 1.0;
-            ui.label(RichText::new(p.name()).size(16.0).strong());
+            ui.label(RichText::new(p.name()).font(theme::heavy(20.0)));
             ui.label(RichText::new(about).small().color(theme::TEXT_DIM()));
         });
         if let Some(on) = on {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 kit::switch(ui, on);
-                let word = RichText::new(if *on { "eingeschaltet" } else { t!("aus", "off") }).small().color(if *on { theme::ACCENT() } else { theme::TEXT_DIM() });
+                let word = RichText::new(if *on { t!("eingeschaltet", "enabled") } else { t!("aus", "off") }).small().color(if *on { theme::ACCENT() } else { theme::TEXT_DIM() });
                 ui.add(egui::Label::new(word).wrap_mode(egui::TextWrapMode::Extend));
             });
         }
@@ -124,7 +124,7 @@ impl App {
             let (r, _) = ui.allocate_exact_size(screen.size(), Sense::click());
             ui.painter().rect_filled(r, 0.0, egui::Color32::from_black_alpha(150));
         });
-        let size = Vec2::new((screen.width() - 80.0).min(860.0), (screen.height() - 80.0).min(640.0));
+        let size = Vec2::new((screen.width() - 40.0).min(940.0), (screen.height() - 40.0).min(740.0));
         let mut page = self.editor_page;
         // The preview makes no connections, not even to look a MAC address up.
         let demo = self.demo;
@@ -144,18 +144,18 @@ impl App {
                 ui.painter().rect_filled(left, egui::CornerRadius { nw: 12, sw: 12, ne: 0, se: 0 }, theme::SURFACE());
                 let mut lui = ui.new_child(egui::UiBuilder::new().max_rect(left.shrink(12.0)));
                 lui.spacing_mut().item_spacing.y = 2.0;
-                lui.label(RichText::new(if is_new { t!("Neuer Host", "New host") } else { t!("Host bearbeiten", "Edit host") }).size(17.0).strong());
+                lui.label(RichText::new(if is_new { t!("Neuer Host", "New host") } else { t!("Host bearbeiten", "Edit host") }).font(theme::heavy(20.0)));
                 let shown = if h.display_name().trim().is_empty() { t!("noch ohne Namen", "no name yet") } else { h.display_name() };
                 lui.label(RichText::new(shown).small().color(theme::TEXT_DIM()));
                 lui.add_space(12.0);
                 for pg in PAGES {
-                    let (r, resp) = lui.allocate_exact_size(Vec2::new(lui.available_width(), 36.0), Sense::click());
+                    let (r, resp) = lui.allocate_exact_size(Vec2::new(lui.available_width(), ((size.y - 170.0) / PAGES.len() as f32 - 2.0).clamp(32.0, 44.0)), Sense::click());
                     let on = page == pg;
                     let p = lui.painter();
                     if on {
-                        p.rect_filled(r, 7.0, theme::ACCENT_DARK());
+                        p.rect_filled(r, 10.0, theme::ACCENT_DARK());
                     } else if resp.hovered() {
-                        p.rect_filled(r, 7.0, theme::SURFACE_HI());
+                        p.rect_filled(r, 10.0, theme::SURFACE_HI());
                     }
                     let ic = Pos2::new(r.left() + 18.0, r.center().y);
                     let (name, enabled) = match pg {
@@ -165,25 +165,25 @@ impl App {
                         }
                         Page::Proto(pr) => {
                             let is_on = h.has(pr);
-                            protocol_icon(p, pr, ic, if is_on { theme::PROTO(pr) } else { theme::TEXT_DIM() });
+                            protocol_icon(p, pr, ic, if on { theme::ACCENT() } else if is_on { theme::SYMBOL() } else { theme::UNKNOWN() });
                             (pr.short(), Some(is_on))
                         }
                     };
                     let col = if on || enabled != Some(false) { theme::TEXT() } else { theme::TEXT_DIM() };
-                    p.text(Pos2::new(r.left() + 38.0, r.center().y), Align2::LEFT_CENTER, name, FontId::proportional(14.0), col);
+                    p.text(Pos2::new(r.left() + 38.0, r.center().y), Align2::LEFT_CENTER, name, FontId::proportional(16.0), col);
                     if enabled == Some(true) {
-                        p.circle_filled(Pos2::new(r.right() - 12.0, r.center().y), 3.5, theme::ACCENT());
+                        kit::state_shape(p, Pos2::new(r.right() - 16.0, r.center().y), 15.0, kit::State::Good);
                     }
                     if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                         page = pg;
                     }
                 }
                 lui.add_space(10.0);
-                lui.label(RichText::new(t!("Ein Punkt zeigt, was für diesen Host eingeschaltet ist.", "A dot shows what is enabled for this host.")).small().color(theme::TEXT_DIM()));
+                lui.label(RichText::new(t!("Ein Haken zeigt, was für diesen Host eingeschaltet ist.", "A tick shows what is enabled for this host.")).small().color(theme::TEXT_DIM()));
 
                 // Right: the page, with the buttons at the bottom.
                 let right = Rect::from_min_max(Pos2::new(left.right(), left.top()), ui.max_rect().min + size);
-                let foot_h = 56.0;
+                let foot_h = 64.0;
                 let body = Rect::from_min_max(right.min + Vec2::new(24.0, 20.0), Pos2::new(right.right() - 24.0, right.bottom() - foot_h));
                 let mut bui = ui.new_child(egui::UiBuilder::new().max_rect(body));
                 bui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
@@ -204,7 +204,7 @@ impl App {
                 });
                 let foot = Rect::from_min_max(Pos2::new(right.left(), right.bottom() - foot_h), right.max);
                 ui.painter().line_segment([foot.left_top(), foot.right_top()], Stroke::new(1.0, theme::BORDER()));
-                let mut fui = ui.new_child(egui::UiBuilder::new().max_rect(foot.shrink2(Vec2::new(24.0, 12.0))).layout(Layout::right_to_left(Align::Center)));
+                let mut fui = ui.new_child(egui::UiBuilder::new().max_rect(foot.shrink2(Vec2::new(24.0, 13.0))).layout(Layout::right_to_left(Align::Center)));
                 let ok = !h.address.trim().is_empty() || h.has(Protocol::RustDesk) || h.has(Protocol::TeamViewer) || h.has(Protocol::Web);
                 if fui.add_enabled(ok, accent_btn(t!("Speichern", "Save"))).on_hover_text(crate::kit::shortcut("S")).clicked() {
                     save = true;
@@ -219,8 +219,8 @@ impl App {
                 if !ok {
                     fui.label(RichText::new(t!("Es fehlt noch die Adresse.", "The address is still missing.")).small().color(theme::WARN()));
                 }
-                let mut dui = ui.new_child(egui::UiBuilder::new().max_rect(foot.shrink2(Vec2::new(24.0, 12.0))).layout(Layout::left_to_right(Align::Center)));
-                if !is_new && dui.button(RichText::new(t!("Host löschen", "Delete host")).color(theme::DANGER())).clicked() {
+                let mut dui = ui.new_child(egui::UiBuilder::new().max_rect(foot.shrink2(Vec2::new(24.0, 13.0))).layout(Layout::left_to_right(Align::Center)));
+                if !is_new && kit::danger_button(&mut dui, t!("Host löschen", "Delete host")).clicked() {
                     delete = true;
                 }
             });
@@ -357,7 +357,7 @@ pub fn mac_advice(entered: &str, found: &str) -> MacAdvice {
 }
 
 fn general_page(ui: &mut egui::Ui, h: &mut Host, groups: &[String], demo: bool) {
-    ui.label(RichText::new(t!("Allgemein", "General")).size(16.0).strong());
+    ui.label(RichText::new(t!("Allgemein", "General")).font(theme::heavy(20.0)));
     ui.label(RichText::new(t!("Wie der Host heißt, wo er steht und wie er einsortiert ist.", "What the host is called, where it is and how it is filed.")).small().color(theme::TEXT_DIM()));
     ui.add_space(4.0);
     ui.separator();
@@ -378,8 +378,8 @@ fn general_page(ui: &mut egui::Ui, h: &mut Host, groups: &[String], demo: bool) 
     });
     field(ui, t!("Gruppe", "Group"), "");
     ui.horizontal(|ui| {
-        ui.add(egui::TextEdit::singleline(&mut h.group).hint_text(t!("Zuhause", "Home")).desired_width(ui.available_width() - 120.0));
-        egui::ComboBox::from_id_salt("grouppick").selected_text(t!("Vorhandene", "Existing")).width(100.0).show_ui(ui, |ui| {
+        ui.add(egui::TextEdit::singleline(&mut h.group).hint_text(t!("Zuhause", "Home")).desired_width(ui.available_width() - 172.0));
+        egui::ComboBox::from_id_salt("grouppick").selected_text(t!("Vorhandene", "Existing")).width(140.0).show_ui(ui, |ui| {
             for g in groups {
                 if ui.selectable_label(&h.group == g, g).clicked() {
                     h.group = g.clone();
@@ -402,7 +402,7 @@ fn general_page(ui: &mut egui::Ui, h: &mut Host, groups: &[String], demo: bool) 
             }
         }
         ui.add_space(10.0);
-        ui.checkbox(&mut h.favorite, t!("Favorit", "Favorite"));
+        crate::kit::check(ui, &mut h.favorite, t!("Favorit", "Favorite"));
     });
     field(ui, t!("MAC-Adresse", "MAC address"), t!("für Wake-on-LAN: den ausgeschalteten Rechner aus der Liste heraus aufwecken", "for Wake-on-LAN: wake the powered-off computer from the list"));
     let id = ui.scope_id().with("mac_watch");
@@ -506,7 +506,7 @@ fn ssh_page(ui: &mut egui::Ui, h: &mut Host, keys: &[String]) {
         field(ui, t!("Nach der Anmeldung ausführen", "Run after login"), t!("optionaler Befehl", "optional command"));
         ui.add(egui::TextEdit::singleline(&mut h.startup_command).hint_text("htop").font(egui::TextStyle::Monospace).desired_width(f32::INFINITY));
         ui.add_space(6.0);
-        ui.checkbox(&mut h.agent_forwarding, t!("SSH-Agent weiterleiten (Schlüssel auf dem Server weiter nutzen)", "Forward SSH agent (keep using keys on the server)"));
+        crate::kit::check(ui, &mut h.agent_forwarding, t!("SSH-Agent weiterleiten (Schlüssel auf dem Server weiter nutzen)", "Forward SSH agent (keep using keys on the server)"));
     });
 }
 
@@ -548,7 +548,7 @@ fn vnc_page(ui: &mut egui::Ui, h: &mut Host) {
             }
         });
         ui.add_space(6.0);
-        ui.checkbox(&mut h.vnc_view_only, t!("Nur ansehen (keine Maus- und Tastatureingaben senden)", "View only (do not send mouse and keyboard input)"));
+        crate::kit::check(ui, &mut h.vnc_view_only, t!("Nur ansehen (keine Maus- und Tastatureingaben senden)", "View only (do not send mouse and keyboard input)"));
         note(ui, t!("Rechtsklick auf das Zeichen öffnet die Verbindung im UltraVNC Viewer, wenn er installiert ist (kostenlos).", "Right-clicking the icon opens the connection in UltraVNC Viewer if it is installed (free)."));
     });
 }
@@ -602,7 +602,7 @@ fn command_line(ui: &mut egui::Ui, command: &str) {
                     ui.ctx().copy_text(command.to_string());
                 }
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                    ui.add(egui::Label::new(RichText::new(command).monospace().size(12.5).color(theme::TERM_FG())).wrap_mode(egui::TextWrapMode::Truncate).selectable(true));
+                    ui.add(egui::Label::new(RichText::new(command).monospace().size(14.0).color(theme::TERM_FG())).wrap_mode(egui::TextWrapMode::Truncate).selectable(true));
                 });
             });
         });
@@ -617,7 +617,7 @@ fn powershell_page(ui: &mut egui::Ui, h: &mut Host) {
 
     // Setting it up: Windows keeps remoting switched off, on both ends.
     ui.add_space(14.0);
-    ui.label(RichText::new(t!("Einrichten", "Set up")).strong());
+    ui.label(RichText::new(t!("Einrichten", "Set up")).font(crate::theme::heavy(16.0)));
     note(ui, t!("Windows sperrt den PowerShell-Fernzugriff ab Werk. Er wird einmal auf beiden Seiten freigeschaltet – mit dem Skript, das dieses Programm mitbringt. Beide Schritte brauchen eine PowerShell „Als Administrator“.", "Windows blocks PowerShell remote access by default. It is enabled once on both sides – with the script this program ships with. Both steps need a PowerShell “Run as administrator”."));
     ui.add_space(6.0);
     let id = ui.scope_id().with("ps_setup_saved");
@@ -686,7 +686,7 @@ fn smb_page(ui: &mut egui::Ui, h: &mut Host) {
         text(ui, &mut h.smb_share, t!("Daten   oder   Daten/Bilder", "Data   or   Data/Pictures"));
         let addr = if h.address.trim().is_empty() { "<adresse>".to_string() } else { h.address.trim().to_string() };
         ui.add_space(4.0);
-        ui.label(RichText::new(if cfg!(windows) { h.smb_unc(&addr) } else { h.smb_url(&addr) }).monospace().size(12.5).color(theme::TEXT_DIM()));
+        ui.label(RichText::new(if cfg!(windows) { h.smb_unc(&addr) } else { h.smb_url(&addr) }).monospace().size(14.0).color(theme::TEXT_DIM()));
         note(ui, t!("Geöffnet wird im Dateimanager des Systems, nicht in einem Tab. Die Anmeldung übernimmt das System: Es verwendet die dort gespeicherten Zugangsdaten oder fragt danach. Ist die Adresse ein SSH-Alias, wird die echte Adresse eingesetzt.", "Opens in the system's file manager, not in a tab. The system handles sign-in: it uses the credentials stored there or asks for them. If the address is an SSH alias, the real address is substituted."));
     });
 }
@@ -700,7 +700,7 @@ fn web_page(ui: &mut egui::Ui, h: &mut Host) {
         egui::Frame::new().fill(theme::SURFACE()).stroke(Stroke::new(1.0, theme::BORDER())).corner_radius(10).inner_margin(Margin::same(14)).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
-                ui.label(RichText::new(tf!("Seite {}", "Page {}", n + 1)).strong());
+                ui.label(RichText::new(tf!("Seite {}", "Page {}", n + 1)).font(crate::theme::heavy(16.0)));
                 ui.label(RichText::new(w.origin()).monospace().small().color(theme::TEXT_DIM()));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if ui.button(RichText::new(t!("Entfernen", "Remove")).small().color(theme::DANGER())).clicked() {
@@ -729,11 +729,11 @@ fn web_page(ui: &mut egui::Ui, h: &mut Host) {
                 });
             });
             ui.add_space(6.0);
-            ui.checkbox(&mut w.fill, t!("Anmeldung auf der Seite ausfüllen", "Fill in the login on the page"));
+            crate::kit::check(ui, &mut w.fill, t!("Anmeldung auf der Seite ausfüllen", "Fill in the login on the page"));
             ui.add_enabled_ui(w.fill, |ui| {
-                ui.checkbox(&mut w.submit, t!("… und gleich anmelden (einmal je Tab, damit ein falsches Kennwort das Konto nicht sperrt)", "… and sign in right away (once per tab, so a wrong password does not lock the account)"));
+                crate::kit::check(ui, &mut w.submit, t!("… und gleich anmelden (einmal je Tab, damit ein falsches Kennwort das Konto nicht sperrt)", "… and sign in right away (once per tab, so a wrong password does not lock the account)"));
             });
-            ui.checkbox(&mut w.self_signed, t!("Eigenes Zertifikat der Seite annehmen (Proxmox, PBS, viele Geräte im Heimnetz)", "Accept the site's own certificate (Proxmox, PBS, many devices on a home network)"))
+            crate::kit::check(ui, &mut w.self_signed, t!("Eigenes Zertifikat der Seite annehmen (Proxmox, PBS, viele Geräte im Heimnetz)", "Accept the site's own certificate (Proxmox, PBS, many devices on a home network)"))
                 .on_hover_text(t!("Gilt nur für diese Seite. Das Zertifikat wird beim ersten Öffnen gemerkt; zeigt die Seite später ein anderes, lädt die App sie nicht und fragt nach.", "Applies to this site only. The certificate is remembered the first time it is opened; if the site later presents a different one, the app doesn't load it and asks."));
             if w.url.trim().starts_with("http://") && !w.password.is_empty() && w.fill {
                 ui.label(RichText::new(t!("Unverschlüsselte Seite: Das Kennwort geht im Klartext durchs Netz. Nur im eigenen Netz verwenden.", "Unencrypted page: the password travels over the network in plain text. Use only on your own network.")).small().color(theme::WARN()));
@@ -744,7 +744,7 @@ fn web_page(ui: &mut egui::Ui, h: &mut Host) {
         h.web.remove(n);
     }
     ui.add_space(12.0);
-    ui.label(RichText::new(t!("Seite hinzufügen", "Add page")).strong());
+    ui.label(RichText::new(t!("Seite hinzufügen", "Add page")).font(crate::theme::heavy(16.0)));
     ui.add_space(2.0);
     ui.horizontal_wrapped(|ui| {
         for (name, scheme, port, user, own) in WEB_TEMPLATES {

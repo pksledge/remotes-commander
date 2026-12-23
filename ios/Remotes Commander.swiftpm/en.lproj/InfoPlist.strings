@@ -1,0 +1,4 @@
+// Die englische Fassung der Texte aus Package.swift.
+"NSLocalNetworkUsageDescription" = "Remotes! Commander connects to computers on your network – via SSH, Remote Desktop, VNC, RustDesk and file shares – and wakes them through a computer on the home network.";
+"NSFaceIDUsageDescription" = "Remotes! Commander is unlocked with Face ID so that nobody else can get to your servers.";
+"NSLocationWhenInUseUsageDescription" = "Only if you turn on “Keep open in the background”: Remotes! Commander has iOS report the location so that iOS does not suspend the app and your SSH connections stay open. The location is neither stored nor transmitted.";

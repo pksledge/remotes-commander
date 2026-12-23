@@ -18,9 +18,47 @@ struct VNCTarget: Identifiable, Hashable {
     let viewOnly: Bool
 }
 
-/// A picture handed from the network thread to the screen.
-struct VNCFrame: @unchecked Sendable {
-    let image: CGImage
+/// The newest picture, handed from the network thread to the one that shows it (FrameFeed).
+final class VNCFrames: @unchecked Sendable {
+    private let changed = NSCondition()
+    private var number: UInt64 = 0
+    private var pixels: [UInt8] = []
+    private var width = 0
+    private var height = 0
+
+    func put(_ pixels: [UInt8], _ width: Int, _ height: Int) {
+        changed.lock()
+        self.pixels = pixels
+        self.width = width
+        self.height = height
+        number += 1
+        changed.broadcast()
+        changed.unlock()
+    }
+
+    /// Waits for a picture newer than `last`, `ms` at most; returns the newest one's number.
+    func wait(after last: UInt64, _ ms: Int32) -> UInt64 {
+        changed.lock()
+        defer { changed.unlock() }
+        let until = Date().addingTimeInterval(Double(ms) / 1000)
+        while number <= last, changed.wait(until: until) {}
+        return number
+    }
+
+    func info() -> (number: UInt64, width: Int, height: Int) {
+        changed.lock()
+        defer { changed.unlock() }
+        return (number, width, height)
+    }
+
+    /// 0 if it doesn't fit: the picture got another size meanwhile.
+    func copy(into buffer: UnsafeMutableRawBufferPointer) -> UInt64 {
+        changed.lock()
+        defer { changed.unlock() }
+        guard number > 0, pixels.count == buffer.count else { return 0 }
+        buffer.copyBytes(from: pixels)
+        return number
+    }
 }
 
 enum VNCState: Sendable, Equatable {
@@ -159,7 +197,7 @@ struct BigNum {
 final class VNCClient: @unchecked Sendable {
     let target: VNCTarget
     var onState: (@Sendable (VNCState) -> Void)?
-    var onFrame: (@Sendable (VNCFrame) -> Void)?
+    let frames = VNCFrames()
 
     private var input: InputStream?
     private var output: OutputStream?
@@ -196,13 +234,13 @@ final class VNCClient: @unchecked Sendable {
     // MARK: reading and writing
 
     private func read(_ n: Int) throws -> [UInt8] {
-        guard let input else { throw VNCError(text: "Keine Verbindung") }
+        guard let input else { throw VNCError(text: tr("Keine Verbindung", "No connection")) }
         var out = [UInt8](repeating: 0, count: n)
         var got = 0
         while got < n {
             let k = out.withUnsafeMutableBufferPointer { p in input.read(p.baseAddress! + got, maxLength: n - got) }
             if k <= 0 {
-                throw VNCError(text: running ? (input.streamError?.localizedDescription ?? "Der Server hat die Verbindung geschlossen") : "Beendet")
+                throw VNCError(text: running ? (input.streamError?.localizedDescription ?? tr("Der Server hat die Verbindung geschlossen", "The server closed the connection")) : tr("Beendet", "Ended"))
             }
             got += k
         }
@@ -235,11 +273,19 @@ final class VNCClient: @unchecked Sendable {
         var i: InputStream?
         var o: OutputStream?
         Stream.getStreamsToHost(withName: target.host, port: target.port, inputStream: &i, outputStream: &o)
-        guard let i, let o else { throw VNCError(text: "Keine Verbindung zu \(target.host)") }
+        guard let i, let o else { throw VNCError(text: tr("Keine Verbindung zu \(target.host)", "No connection to \(target.host)")) }
         input = i
         output = o
         i.open()
         o.open()
+        // Reading would wait without end for a computer that is off or has no VNC running.
+        let until = Date().addingTimeInterval(12)
+        while running, i.streamStatus != .open || o.streamStatus != .open {
+            if i.streamStatus == .error || o.streamStatus == .error || Date() > until {
+                throw VNCError(text: tr("\(target.host) antwortet auf Port \(target.port) nicht. Ist der Rechner an und VNC (am Mac: Bildschirmfreigabe) dort eingeschaltet?", "\(target.host) does not answer on port \(target.port). Is the computer on, and is VNC (on a Mac: Screen Sharing) turned on there?"))
+            }
+            Thread.sleep(forTimeInterval: 0.05)
+        }
 
         // Version
         let ver = try read(12)
@@ -256,7 +302,7 @@ final class VNCClient: @unchecked Sendable {
             var ours: [UInt8] = target.password.isEmpty ? [1, 2] : [2, 1]
             if !target.user.trimmingCharacters(in: .whitespaces).isEmpty { ours.insert(30, at: 0) } else { ours.append(30) }
             guard let pick = ours.first(where: { offered.contains($0) }) else {
-                throw VNCError(text: "Der Server verlangt eine Anmeldung, die diese App nicht kann (\(offered.map(String.init).joined(separator: ", ")))")
+                throw VNCError(text: tr("Der Server verlangt eine Anmeldung, die diese App nicht kann (\(offered.map(String.init).joined(separator: ", ")))", "The server requires a type of login this app does not support (\(offered.map(String.init).joined(separator: ", ")))"))
             }
             type = pick
             write([pick])
@@ -268,17 +314,17 @@ final class VNCClient: @unchecked Sendable {
         switch type {
         case 1: break
         case 2:
-            if target.password.isEmpty { throw VNCError(text: "Der Server verlangt ein VNC-Kennwort – im Host eintragen") }
+            if target.password.isEmpty { throw VNCError(text: tr("Der Server verlangt ein VNC-Kennwort – im Host eintragen", "The server requires a VNC password – enter it in the host")) }
             let challenge = try read(16)
             write(Self.vncAuth(password: target.password, challenge: challenge))
         case 30:
             try appleSignIn()
         default:
-            throw VNCError(text: "Anmeldeart \(type) wird nicht unterstützt")
+            throw VNCError(text: tr("Anmeldeart \(type) wird nicht unterstützt", "Login type \(type) is not supported"))
         }
         if use >= 8 || type != 1 {
             if try u32() != 0 {
-                throw VNCError(text: use >= 8 ? (try reason()) : "Anmeldung abgelehnt")
+                throw VNCError(text: use >= 8 ? (try reason()) : tr("Anmeldung abgelehnt", "Login rejected"))
             }
         }
 
@@ -320,7 +366,7 @@ final class VNCClient: @unchecked Sendable {
                         fb = [UInt8](repeating: 0, count: w * h * 4)
                         size = CGSize(width: w, height: h)
                     default:
-                        throw VNCError(text: "Unbekannte Bildkodierung \(enc)")
+                        throw VNCError(text: tr("Unbekannte Bildkodierung \(enc)", "Unknown image encoding \(enc)"))
                     }
                 }
                 publish()
@@ -337,7 +383,7 @@ final class VNCClient: @unchecked Sendable {
                 let text = String(decoding: try read(min(n, 1 << 20)), as: UTF8.self)
                 DispatchQueue.main.async { UIPasteboard.general.string = text }
             default:
-                throw VNCError(text: "Unbekannte Nachricht \(msg)")
+                throw VNCError(text: tr("Unbekannte Nachricht \(msg)", "Unknown message \(msg)"))
             }
         }
     }
@@ -352,14 +398,7 @@ final class VNCClient: @unchecked Sendable {
     }
 
     private func publish() {
-        let data = Data(fb)
-        guard let provider = CGDataProvider(data: data as CFData),
-              let img = CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4,
-                                space: CGColorSpaceCreateDeviceRGB(),
-                                bitmapInfo: CGBitmapInfo(rawValue: CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.noneSkipFirst.rawValue),
-                                provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
-        else { return }
-        onFrame?(VNCFrame(image: img))
+        frames.put(fb, width, height)
     }
 
     // MARK: pictures
@@ -462,7 +501,7 @@ final class VNCClient: @unchecked Sendable {
     private func appleSignIn() throws {
         let g = try u16()
         let n = try u16()
-        guard n > 0, n <= 1024 else { throw VNCError(text: "Ungültige Schlüssellänge vom Mac") }
+        guard n > 0, n <= 1024 else { throw VNCError(text: tr("Ungültige Schlüssellänge vom Mac", "Invalid key length from the Mac")) }
         let prime = try read(n)
         let serverPub = try read(n)
         let p = BigNum(prime)
@@ -521,19 +560,82 @@ final class VNCClient: @unchecked Sendable {
 
 @MainActor
 final class VNCModel: ObservableObject {
-    @Published var image: CGImage?
+    /// The remote screen's size in its pixels; zero until the first picture is there.
+    @Published var picture: CGSize = .zero
     @Published var state: VNCState = .connecting
-    let client: VNCClient
+    /// Brings the pictures to the screen, past SwiftUI (RemoteSurface.swift).
+    let feed = FrameFeed()
+    let pad = PointerPad()
+    /// Two fingers zoom and move the picture.
+    let zoom = SurfaceZoom()
+    private let target: VNCTarget
+    private(set) var client: VNCClient
+    /// The mouse button that is down, as the protocol's mask.
+    private var mask: UInt8 = 0
+    /// Where the pointer was sent last; the wheel turns there.
+    private var at: (Int, Int)?
 
     init(target: VNCTarget) {
+        self.target = target
         client = VNCClient(target: target)
-        client.onFrame = { [weak self] f in
-            Task { @MainActor in self?.image = f.image }
+        start()
+    }
+
+    /// (Re)starts the connection from the beginning.
+    func start() {
+        stop()
+        let mine = VNCClient(target: target)
+        client = mine
+        picture = .zero
+        state = .connecting
+        mask = 0
+        at = nil
+        mine.onState = { [weak self, weak mine] s in
+            Task { @MainActor in
+                // What an earlier connection still says is no news.
+                guard let self, self.client === mine else { return }
+                self.state = s
+            }
         }
-        client.onState = { [weak self] s in
-            Task { @MainActor in self?.state = s }
+        let frames = mine.frames
+        feed.start(FrameFeed.Source(
+            wait: { frames.wait(after: $0, $1) },
+            info: { frames.info() },
+            copy: { frames.copy(into: $0) },
+            bgra: true
+        )) { [weak self] size in
+            self?.picture = size
         }
-        client.start()
+        mine.start()
+    }
+
+    func stop() {
+        client.onState = nil
+        client.stop()
+        feed.stop()
+    }
+
+    func send(_ event: PointerEvent) {
+        switch event {
+        case .move(let x, let y):
+            at = (x, y)
+            client.pointer(mask, x, y)
+        case .down(let button, let x, let y):
+            at = (x, y)
+            client.pointer(0, x, y)
+            mask = button == .left ? 1 : 4
+            client.pointer(mask, x, y)
+        case .up(_, let x, let y):
+            mask = 0
+            client.pointer(0, x, y)
+        case .wheel(let steps):
+            // The wheel is two more buttons (up 8, down 16), pressed where the pointer is.
+            let (x, y) = at ?? (Int(pad.position.x), Int(pad.position.y))
+            for _ in 0..<abs(steps) {
+                client.pointer(steps > 0 ? 8 : 16, x, y)
+                client.pointer(0, x, y)
+            }
+        }
     }
 }
 
@@ -544,10 +646,12 @@ struct VNCScreen: View {
     @Environment(\.dismiss) private var dismiss
     @StateObject private var model: VNCModel
     @State private var typing = ""
+    /// The part of `typing` the other side already has.
+    @State private var typed = ""
     @FocusState private var keyboard: Bool
-    @State private var dragging = false
     @State private var scrollMode = false
-    @State private var lastDrag: CGFloat = 0
+    /// The fingers move a pointer (like a trackpad) instead of clicking where they are.
+    @AppStorage("rc.zeigermodus") private var pointerMode = true
 
     init(target: VNCTarget, embedded: Bool = false) {
         self.target = target
@@ -555,150 +659,135 @@ struct VNCScreen: View {
         _model = StateObject(wrappedValue: VNCModel(target: target))
     }
 
+    private var connected: Bool {
+        if case .connected = model.state { return true }
+        return false
+    }
+
     var body: some View {
         NavigationStack {
-            GeometryReader { geo in
-                ZStack {
-                    Color.black.ignoresSafeArea()
-                    if let img = model.image {
-                        let fit = fitRect(CGSize(width: img.width, height: img.height), in: geo.size)
-                        Image(decorative: img, scale: 1)
-                            .resizable()
-                            .frame(width: fit.width, height: fit.height)
-                            .position(x: fit.midX, y: fit.midY)
-                            .gesture(input(fit: fit))
-                    } else {
-                        VStack(spacing: 12) {
-                            if case .closed(let why) = model.state {
-                                Image(systemName: "exclamationmark.triangle").font(.largeTitle).foregroundStyle(.orange)
-                                Text(why).multilineTextAlignment(.center).foregroundStyle(.secondary)
-                            } else {
-                                ProgressView()
-                                Text("Verbindet mit \(target.host) …").foregroundStyle(.secondary)
-                            }
+            ZStack {
+                Color.black.ignoresSafeArea()
+                content
+                // The on-screen keyboard types into this field; what is typed goes over.
+                TextField("", text: $typing)
+                    .focused($keyboard)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .opacity(0.01)
+                    .frame(width: 1, height: 1)
+                    .accessibilityHidden(true)
+                    .onChange(of: typing) { _, new in
+                        // Compared with what the other side has, not with the last
+                        // keystroke: dictation and suggestions rewrite earlier words.
+                        let steps = TypedText.steps(from: typed, to: new)
+                        for _ in 0..<steps.backspaces { model.client.tap(0xff08) }
+                        if !steps.text.isEmpty { model.client.type(steps.text) }
+                        typed = new
+                        if TypedText.startsAfresh(new) {
+                            typed = TypedText.rest
+                            typing = TypedText.rest
                         }
-                        .padding()
                     }
-                    // The on-screen keyboard types into this field; what is typed goes over.
-                    TextField("", text: $typing)
-                        .focused($keyboard)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .opacity(0.01)
-                        .frame(width: 1, height: 1)
-                        .onChange(of: typing) { old, new in
-                            if new.count < old.count {
-                                model.client.tap(0xff08) // backspace
-                            } else if new.count > old.count {
-                                model.client.type(String(new.dropFirst(old.count)))
-                            }
-                            if new.count > 64 || new.isEmpty { typing = " " }
-                        }
-                        .onSubmit {
-                            model.client.tap(0xff0d)
-                            keyboard = true
-                        }
-                }
+                    .onSubmit {
+                        model.client.tap(0xff0d)
+                        keyboard = true
+                    }
             }
             .navigationTitle(target.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 if !embedded {
                     ToolbarItem(placement: .topBarLeading) {
-                        Button("Schließen") {
-                            model.client.stop()
+                        Button(tr("Schließen", "Close")) {
+                            model.stop()
                             dismiss()
                         }
                     }
                 }
                 ToolbarItemGroup(placement: .topBarTrailing) {
-                    Button {
-                        scrollMode.toggle()
-                    } label: {
-                        Image(systemName: scrollMode ? "scroll.fill" : "scroll")
-                    }
-                    Menu {
-                        Button("Esc") { model.client.tap(0xff1b) }
-                        Button("Tab") { model.client.tap(0xff09) }
-                        Button("Zwischenablage senden") {
-                            if let t = UIPasteboard.general.string { model.client.clipboard(t) }
+                    if connected {
+                        PointerModeButton(on: $pointerMode)
+                        ScrollModeButton(on: $scrollMode)
+                        Menu {
+                            Button("Esc") { model.client.tap(0xff1b) }
+                            Button("Tab") { model.client.tap(0xff09) }
+                            Button(tr("Zwischenablage senden", "Send clipboard")) {
+                                if let t = UIPasteboard.general.string { model.client.clipboard(t) }
+                            }
+                            Divider()
+                            Button(tr("Ganzes Bild zeigen", "Show whole picture"), systemImage: "arrow.down.right.and.arrow.up.left") { model.zoom.reset() }
+                            Button(tr("Neu verbinden", "Reconnect"), systemImage: "arrow.clockwise") { model.start() }
+                            PointerHelp(pointerMode: pointerMode)
+                        } label: {
+                            Label(tr("Tasten und mehr", "Keys and more"), systemImage: "command")
                         }
-                    } label: {
-                        Image(systemName: "command")
-                    }
-                    Button {
-                        typing = " "
-                        keyboard.toggle()
-                    } label: {
-                        Image(systemName: "keyboard")
+                        Button {
+                            typed = TypedText.rest
+                            typing = TypedText.rest
+                            keyboard.toggle()
+                        } label: {
+                            Label(tr("Tastatur", "Keyboard"), systemImage: "keyboard")
+                        }
                     }
                 }
             }
         }
-        .onDisappear { model.client.stop() }
+        .onDisappear { model.stop() }
     }
 
-    private func fitRect(_ img: CGSize, in area: CGSize) -> CGRect {
-        guard img.width > 0, img.height > 0 else { return .zero }
-        let s = min(area.width / img.width, area.height / img.height)
-        let w = img.width * s, h = img.height * s
-        return CGRect(x: (area.width - w) / 2, y: (area.height - h) / 2, width: w, height: h)
+    @ViewBuilder
+    private var content: some View {
+        switch model.state {
+        case .connecting:
+            HausWarten(text: tr("Verbindet mit \(target.host) …", "Connecting to \(target.host) …"))
+        case .connected:
+            if model.picture != .zero {
+                RemoteSurface(feed: model.feed, picture: model.picture, pointerMode: pointerMode, scrollMode: scrollMode, pad: model.pad, zoom: model.zoom) {
+                    model.send($0)
+                }
+            } else {
+                HausWarten(text: tr("Verbunden, warte auf das Bild …", "Connected, waiting for the image …"))
+            }
+        case .closed(let why):
+            HausHinweis(zustand: .rot, titel: tr("Keine VNC-Verbindung", "No VNC connection"), text: why) {
+                Button(tr("Neu verbinden", "Reconnect")) { model.start() }.buttonStyle(.haupt)
+            }
+        }
     }
+}
 
-    /// From a point in the shown picture (its own coordinates) to the remote screen.
-    private func remote(_ p: CGPoint, _ fit: CGRect) -> (Int, Int) {
-        let size = model.client.size
-        let x = Int(p.x / max(fit.width, 1) * size.width)
-        let y = Int(p.y / max(fit.height, 1) * size.height)
-        return (x, y)
+// MARK: - What the remote screens share
+
+/// Pointer (trackpad) or touch: how the fingers steer.
+struct PointerModeButton: View {
+    @Binding var on: Bool
+    var body: some View {
+        Button { on.toggle() } label: {
+            Label(on ? tr("Steuerung: Mauszeiger", "Control: mouse pointer") : tr("Steuerung: Berührung", "Control: touch"), systemImage: on ? "cursorarrow" : "hand.tap")
+        }
     }
+}
 
-    /// Tap = click, long press = right click, drag = move with the button held – or,
-    /// in scroll mode, the mouse wheel.
-    private func input(fit: CGRect) -> some Gesture {
-        let tap = SpatialTapGesture()
-            .onEnded { e in
-                let (x, y) = remote(e.location, fit)
-                model.client.pointer(0, x, y)
-                model.client.pointer(1, x, y)
-                model.client.pointer(0, x, y)
-            }
-        let long = LongPressGesture(minimumDuration: 0.5)
-            .sequenced(before: SpatialTapGesture(count: 1, coordinateSpace: .local))
-            .onEnded { v in
-                if case .second(_, let t?) = v {
-                    let (x, y) = remote(t.location, fit)
-                    model.client.pointer(4, x, y) // right button
-                    model.client.pointer(0, x, y)
-                }
-            }
-        let drag = DragGesture(minimumDistance: 8)
-            .onChanged { v in
-                let (x, y) = remote(v.location, fit)
-                if scrollMode {
-                    let step = v.translation.height - lastDrag
-                    if abs(step) > 24 {
-                        let (sx, sy) = remote(v.startLocation, fit)
-                        model.client.pointer(step > 0 ? 8 : 16, sx, sy)
-                        model.client.pointer(0, sx, sy)
-                        lastDrag = v.translation.height
-                    }
-                    return
-                }
-                if !dragging {
-                    dragging = true
-                    let (sx, sy) = remote(v.startLocation, fit)
-                    model.client.pointer(0, sx, sy)
-                }
-                model.client.pointer(1, x, y)
-            }
-            .onEnded { v in
-                lastDrag = 0
-                if scrollMode { return }
-                let (x, y) = remote(v.location, fit)
-                model.client.pointer(0, x, y)
-                dragging = false
-            }
-        return drag.exclusively(before: long.exclusively(before: tap))
+/// One finger scrolls instead of moving the pointer.
+struct ScrollModeButton: View {
+    @Binding var on: Bool
+    var body: some View {
+        Button { on.toggle() } label: {
+            Label(on ? tr("Blättern ist an", "Scrolling is on") : tr("Blättern", "Scroll"), systemImage: on ? "scroll.fill" : "scroll")
+        }
+        .tint(on ? Haus.mint : Haus.text)
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
+/// The lines in the menu that say what the fingers do.
+struct PointerHelp: View {
+    let pointerMode: Bool
+    var body: some View {
+        Section(pointerMode
+            ? tr("Steuerung: Mauszeiger. Finger bewegen = Zeiger, tippen = Klick, halten = Rechtsklick, halten und ziehen = Ziehen.", "Control: mouse pointer. Move finger = pointer, tap = click, hold = right-click, hold and move = drag.")
+            : tr("Steuerung: Berührung. Tippen klickt dort, wo der Finger ist.", "Control: touch. Tapping clicks where your finger is.")) {}
+        Section(tr("Zwei Finger: auseinanderziehen vergrößert, zusammenschieben verkleinert, gemeinsam schieben verschiebt das Bild.", "Two fingers: spread to zoom in, pinch to zoom out, move together to pan the picture.")) {}
     }
 }

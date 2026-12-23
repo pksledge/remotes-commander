@@ -16,34 +16,34 @@ struct ImportExportView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section {
-                    Button { showCreate = true } label: { Label("Backup erstellen …", systemImage: "lock.doc") }
-                    Button { showPicker = true } label: { Label("Backup einlesen …", systemImage: "square.and.arrow.down") }
-                } header: {
-                    Text("Alles auf einmal")
-                } footer: {
-                    Text("Hosts mit Gruppen, Snippets, Portweiterleitungen, Einstellungen, Verlauf, SSH-Schlüssel und SSH-Konfiguration in einer Datei mit Passwort – lesbar in Remotes! Commander für Windows, Mac, Linux, iPad und iPhone. Gespeichert wird dort, wo Sie es im Dialog wählen (z. B. „Auf meinem iPhone“, iCloud Drive oder ein Netzlaufwerk).")
-                }
-
+            HausFormular {
                 SyncSection()
 
                 Section {
-                    Button { showSnippets = true } label: { Label("Snippets importieren …", systemImage: "text.badge.plus") }
+                    Button { showCreate = true } label: { Label(tr("Backup erstellen …", "Create backup …"), systemImage: "lock.doc") }
+                    Button { showPicker = true } label: { Label(tr("Backup einlesen …", "Import backup …"), systemImage: "square.and.arrow.down") }
                 } header: {
-                    Text("Einzelnes übernehmen")
+                    Text(tr("Sicherung in einer Datei", "Backup in one file"))
                 } footer: {
-                    Text("Aus einer Datei oder eingefügtem Text (Liste, CSV, JSON).")
+                    HausFuss(tr("Hosts mit Gruppen, Snippets, Portweiterleitungen, Einstellungen, Verlauf, SSH-Schlüssel und SSH-Konfiguration in einer Datei mit Passwort – lesbar in Remotes! Commander für Windows, Mac, Linux, iPad und iPhone. Gespeichert wird dort, wo Sie es im Dialog wählen (z. B. „Auf meinem iPhone“, iCloud Drive oder ein Netzlaufwerk).", "Hosts with groups, snippets, port forwardings, settings, history, SSH keys and SSH configuration in one file with a password – readable in Remotes! Commander for Windows, Mac, Linux, iPad and iPhone. It is saved wherever you choose in the dialog (e.g. “On My iPhone”, iCloud Drive or a network drive)."))
                 }
 
-                Section("Speicherorte") {
-                    LabeledContent("Daten der App", value: "im App-Speicher dieses Geräts")
-                    LabeledContent("SSH-Schlüssel", value: "im Schlüsselbund (nur dieses Gerät)")
+                Section {
+                    Button { showSnippets = true } label: { Label(tr("Snippets importieren …", "Import snippets …"), systemImage: "text.badge.plus") }
+                } header: {
+                    Text(tr("Einzelnes übernehmen", "Import individual items"))
+                } footer: {
+                    HausFuss(tr("Aus einer Datei oder eingefügtem Text (Liste, CSV, JSON).", "From a file or pasted text (list, CSV, JSON)."))
+                }
+
+                Section(tr("Speicherorte", "Storage locations")) {
+                    LabeledContent(tr("Daten der App", "App data"), value: tr("im App-Speicher dieses Geräts", "in this device's app storage"))
+                    LabeledContent(tr("SSH-Schlüssel", "SSH keys"), value: tr("im Schlüsselbund (nur dieses Gerät)", "in the keychain (this device only)"))
                     LabeledContent("Hosts / Snippets", value: "\(app.vault.hosts.count) / \(app.vault.snippets.count)")
-                    LabeledContent("Schlüssel", value: "\(app.keys.count)")
+                    LabeledContent(tr("Schlüssel", "Keys"), value: "\(app.keys.count)")
                 }
             }
-            .navigationTitle("Sicherung & Sync")
+            .navigationTitle(tr("Sicherung & Sync", "Backup & sync"))
             .sheet(isPresented: $showCreate) {
                 CreateBackupSheet { data in
                     exportDoc = BackupDocument(data: data)
@@ -57,9 +57,9 @@ struct ImportExportView: View {
                 defaultFilename: "Remotes-Commander-Backup-\(Date.now.formatted(.iso8601.year().month().day())).\(Backup.fileExtension)"
             ) { result in
                 if case .failure(let e) = result {
-                    message = "Speichern fehlgeschlagen: \(e.localizedDescription)"
+                    message = tr("Speichern fehlgeschlagen: \(e.localizedDescription)", "Saving failed: \(e.localizedDescription)")
                 } else if case .success(let url) = result {
-                    message = "Backup gespeichert: \(url.lastPathComponent)"
+                    message = tr("Backup gespeichert: \(url.lastPathComponent)", "Backup saved: \(url.lastPathComponent)")
                 }
             }
             .fileImporter(isPresented: $showPicker, allowedContentTypes: [.item]) { result in
@@ -70,7 +70,7 @@ struct ImportExportView: View {
                     if let d = try? Data(contentsOf: url) {
                         importItem = ImportItem(data: d)
                     } else {
-                        message = "Die Datei konnte nicht gelesen werden."
+                        message = tr("Die Datei konnte nicht gelesen werden.", "The file could not be read.")
                     }
                 case .failure(let e):
                     message = e.localizedDescription
@@ -80,7 +80,7 @@ struct ImportExportView: View {
                 ReadBackupSheet(data: item.data) { summary in message = summary }
             }
             .sheet(isPresented: $showSnippets) {
-                SnippetImportSheet { n in message = "\(n) Snippets übernommen." }
+                SnippetImportSheet { n in message = tr("\(n) Snippets übernommen.", "\(n) snippets imported.") }
             }
             .alert("Remotes! Commander", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
                 Button("OK") { message = nil }
@@ -106,108 +106,130 @@ struct SyncSection: View {
     @State private var busy = false
     @State private var error: String?
     @State private var accessOpen = false
+    @State private var disconnecting = false
+    @State private var removing: SyncDevice?
     @State private var accessError: String?
 
     var body: some View {
+        HausKopf {
+            let lage = sync.lage
+            HausLage(zustand: lage.zustand, satz: lage.satz, zeile: lage.zeile,
+                     punkte: sync.config.enabled && (sync.isError || sync.offline || lage.zustand == .gruen) && !sync.status.isEmpty && sync.status != lage.satz ? [sync.status] : [])
+            if sync.config.enabled {
+                Button { sync.syncNow() } label: {
+                    HStack(spacing: 10) {
+                        if sync.running { ProgressView().controlSize(.small).tint(Haus.aufMint) }
+                        Text(sync.running ? tr("Gleicht ab …", "Syncing …") : tr("Jetzt synchronisieren", "Sync now"))
+                    }
+                }
+                .buttonStyle(.hauptBreit)
+                .disabled(sync.running)
+            }
+        }
         Section {
             if sync.config.enabled {
-                HStack {
-                    if sync.running { ProgressView() } else {
-                        Circle().fill(sync.isError ? Theme.warn : Theme.accent).frame(width: 9, height: 9)
-                    }
-                    Text(sync.running ? "Synchronisiere …" : (sync.status.isEmpty ? "Verbunden" : sync.status))
-                        .font(.subheadline)
-                }
                 LabeledContent("Server", value: sync.config.server)
                 if MiniHTTP.plainOutsideATunnel(sync.config.server) {
-                    Text("Unverschlüsselter Weg (http) außerhalb von Tailscale: Der Zugangsschlüssel ist unterwegs lesbar. Besser die https-Adresse des Servers eintragen.")
+                    Text(tr("Unverschlüsselter Weg (http) außerhalb von Tailscale: Der Zugangsschlüssel ist unterwegs lesbar. Besser die https-Adresse des Servers eintragen.", "Unencrypted route (http) outside Tailscale: the access key can be read in transit. Better enter the server's https address."))
                         .font(.footnote).foregroundStyle(Theme.warn)
                 }
-                DisclosureGroup("Adresse oder Zugangsschlüssel ändern", isExpanded: $accessOpen) {
-                    TextField("Server-Adresse (https://…)", text: $server)
+                DisclosureGroup(tr("Adresse oder Zugangsschlüssel ändern", "Change address or access key"), isExpanded: $accessOpen) {
+                    TextField(tr("Server-Adresse (https://…)", "Server address (https://…)"), text: $server)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .keyboardType(.URL)
-                    SecureField("Zugangsschlüssel (leer: bleibt)", text: $token)
+                    SecureField(tr("Zugangsschlüssel (leer: bleibt)", "Access key (empty: unchanged)"), text: $token)
                     if MiniHTTP.plainOutsideATunnel(server) {
-                        Text("http ohne Tailscale: unverschlüsselt.").font(.footnote).foregroundStyle(Theme.warn)
+                        Text(tr("http ohne Tailscale: unverschlüsselt.", "http without Tailscale: unencrypted.")).font(.footnote).foregroundStyle(Theme.warn)
                     }
-                    Button("Prüfen und übernehmen", action: changeAccess)
+                    Button(tr("Prüfen und übernehmen", "Check and apply"), action: changeAccess)
                         .disabled(server.trimmingCharacters(in: .whitespaces).isEmpty || busy || sync.running)
                     if busy { ProgressView() }
                     if let accessError { Text(accessError).font(.footnote).foregroundStyle(Theme.warn) }
-                    Text("Für den Umzug auf https oder einen erneuerten Schlüssel. Das Gerät bleibt registriert, es wird nichts neu angelegt.")
-                        .font(.footnote).foregroundStyle(.secondary)
+                    Text(tr("Für den Umzug auf https oder einen erneuerten Schlüssel. Das Gerät bleibt registriert, es wird nichts neu angelegt.", "For moving to https or a renewed key. The device stays registered; nothing is created anew."))
+                        .font(.footnote).foregroundStyle(Haus.leise)
                 }
-                if sync.lastSync > 0 { LabeledContent("Zuletzt", value: ago(sync.lastSync)) }
                 ForEach(sync.devices) { d in
-                    HStack {
-                        Image(systemName: d.platform == "ios" ? "iphone" : d.platform == "macos" ? "laptopcomputer" : "desktopcomputer")
-                        Text(d.name)
-                        if d.id == sync.config.deviceId { Text("dieses Gerät").font(.caption).foregroundStyle(Theme.accent) }
-                        Spacer()
-                        Text(ago(d.lastSeen)).font(.caption).foregroundStyle(.secondary)
+                    HStack(spacing: 12) {
+                        Image(systemName: d.platform == "ios" ? "iphone" : d.platform == "macos" ? "laptopcomputer" : "desktopcomputer").foregroundStyle(Haus.leise).frame(width: 26)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(d.name).foregroundStyle(Haus.text)
+                            if d.id == sync.config.deviceId { Text(tr("dieses Gerät", "this device")).font(.footnote).foregroundStyle(Haus.leise) }
+                        }
+                        Spacer(minLength: 8)
+                        Text(ago(d.lastSeen)).font(.footnote).foregroundStyle(Haus.leise)
                     }
                     .swipeActions {
                         if d.id != sync.config.deviceId {
-                            Button("Entfernen", role: .destructive) { sync.removeDevice(d.id) }
+                            Button(tr("Entfernen", "Remove")) { removing = d }.tint(Haus.rot)
                         }
                     }
                     .contextMenu {
                         if d.id != sync.config.deviceId {
-                            Button("Aus der Liste entfernen", systemImage: "trash", role: .destructive) { sync.removeDevice(d.id) }
+                            Button(tr("Aus der Liste entfernen", "Remove from the list"), systemImage: "trash", role: .destructive) { removing = d }
                         }
                     }
                 }
                 if !sync.conflicts.isEmpty {
-                    DisclosureGroup("Unterschiedlich geändert (\(sync.conflicts.count))") {
-                        Text("Diese Felder wurden auf zwei Geräten verschieden geändert, bevor sie sich abgleichen konnten. Es gilt der Stand vom gemeinsamen Speicherort; was hier stand, steht daneben – außer bei Kennwörtern, Notizen und Befehlen, die nur genannt werden.")
-                            .font(.footnote).foregroundStyle(.secondary)
+                    DisclosureGroup(tr("Unterschiedlich geändert (\(sync.conflicts.count))", "Changed differently (\(sync.conflicts.count))")) {
+                        Text(tr("Diese Felder wurden auf zwei Geräten verschieden geändert, bevor sie sich abgleichen konnten. Es gilt der Stand vom gemeinsamen Speicherort; was hier stand, steht daneben – außer bei Kennwörtern, Notizen und Befehlen, die nur genannt werden.", "These fields were changed differently on two devices before they could sync. The version from the shared storage location applies; what was here is shown next to it – except for passwords, notes and commands, which are only named."))
+                            .font(.footnote).foregroundStyle(Haus.leise)
                         ForEach(sync.conflicts) { c in
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(c.headline).font(.subheadline)
-                                Text("\(c.detail) · \(ago(c.time))").font(.caption).foregroundStyle(.secondary)
+                                Text("\(c.detail) · \(ago(c.time))").font(.footnote).foregroundStyle(Haus.leise)
                             }
                         }
-                        Button("Liste leeren") { sync.clearConflicts() }
+                        Button(tr("Liste leeren", "Clear list")) { sync.clearConflicts() }
                     }
                 }
-                Toggle("SSH-Schlüssel mit teilen", isOn: Binding(get: { sync.config.includeKeys }, set: { sync.setIncludeKeys($0) }))
-                Button("Jetzt synchronisieren") { sync.syncNow() }.disabled(sync.running)
-                Button("Trennen", role: .destructive) { sync.disconnect() }
+                Toggle(tr("SSH-Schlüssel mit teilen", "Also share SSH keys"), isOn: Binding(get: { sync.config.includeKeys }, set: { sync.setIncludeKeys($0) }))
+                    .alert(tr("Gerät entfernen?", "Remove device?"), isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), presenting: removing) { d in
+                        Button(tr("Entfernen", "Remove"), role: .destructive) { sync.removeDevice(d.id) }
+                        Button(tr("Abbrechen", "Cancel"), role: .cancel) {}
+                    } message: { d in
+                        Text(tr("„\(d.name)“ verschwindet aus der Liste. Ein Gerät, das noch in Gebrauch ist, trägt sich beim nächsten Abgleich wieder ein.", "“\(d.name)” disappears from the list. A device still in use registers again at its next sync."))
+                    }
+                Button(tr("Vom Sync-Server trennen …", "Disconnect from the sync server …"), role: .destructive) { disconnecting = true }
+                    .alert(tr("Vom Sync-Server trennen?", "Disconnect from the sync server?"), isPresented: $disconnecting) {
+                        Button(tr("Trennen", "Disconnect"), role: .destructive) { sync.disconnect() }
+                        Button(tr("Abbrechen", "Cancel"), role: .cancel) {}
+                    } message: {
+                        Text(tr("Die Daten auf diesem Gerät bleiben. Zum erneuten Verbinden brauchen Sie Zugangsschlüssel und Passwort des Speicherorts.", "The data on this device stays. To connect again you need the access key and the password of the storage location."))
+                    }
             } else {
                 if sync.isError && !sync.status.isEmpty {
-                    Text(sync.status).font(.footnote).foregroundStyle(Theme.warn)
+                    Label { Text(sync.status) } icon: { HausForm(.gelb) }.font(.subheadline)
                 }
-                TextField("Server-Adresse", text: $server)
+                TextField(tr("Server-Adresse", "Server address"), text: $server)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .keyboardType(.URL)
                     .onChange(of: server) { _, _ in probed = nil }
-                SecureField("Zugangsschlüssel des Servers", text: $token)
+                SecureField(tr("Zugangsschlüssel des Servers", "Server access key"), text: $token)
                     .onChange(of: token) { _, _ in probed = nil }
-                Button("Verbindung prüfen", action: probe)
+                Button(tr("Verbindung prüfen", "Check connection"), action: probe)
                     .disabled(server.isEmpty || token.isEmpty || busy)
                 if let probed {
-                    Text(probed ? "✔ Server erreicht – dort liegen schon Daten." : "✔ Server erreicht – noch leer, Ihre Daten werden dort angelegt.")
+                    Text(probed ? tr("✔ Server erreicht – dort liegen schon Daten.", "✔ Server reached – data already exists there.") : tr("✔ Server erreicht – noch leer, Ihre Daten werden dort angelegt.", "✔ Server reached – still empty, your data will be created there."))
                         .font(.footnote).foregroundStyle(Theme.accent)
                 }
                 if let probeError { Text(probeError).font(.footnote).foregroundStyle(Theme.warn) }
                 if probed != nil {
-                    TextField("Gerätename", text: $deviceName)
-                    SecureField(probed == true ? "Passwort des Speicherorts" : "Neues Passwort", text: $password)
-                    if probed == false { SecureField("Passwort wiederholen", text: $password2) }
-                    Toggle("SSH-Schlüssel mit teilen", isOn: $includeKeys)
-                    Button(probed == true ? "Gerät registrieren" : "Speicherort anlegen", action: register)
+                    TextField(tr("Gerätename", "Device name"), text: $deviceName)
+                    SecureField(probed == true ? tr("Passwort des Speicherorts", "Storage location password") : tr("Neues Passwort", "New password"), text: $password)
+                    if probed == false { SecureField(tr("Passwort wiederholen", "Repeat password"), text: $password2) }
+                    Toggle(tr("SSH-Schlüssel mit teilen", "Also share SSH keys"), isOn: $includeKeys)
+                    Button(probed == true ? tr("Gerät registrieren", "Register device") : tr("Speicherort anlegen", "Create storage location"), action: register)
                         .disabled(!valid || busy)
                     if busy { ProgressView() }
-                    if let error { Text(error).font(.footnote).foregroundStyle(Theme.danger) }
+                    if let error { Text(error).font(.footnote).foregroundStyle(Haus.rotText) }
                 }
             }
         } header: {
-            Text("Gemeinsamer Speicherort – Sync-Server")
+            Text(tr("Gemeinsamer Speicherort – Sync-Server", "Shared storage location – sync server"))
         } footer: {
-            Text("Alle registrierten Geräte – Windows, Mac, iPad, iPhone – teilen über den Sync-Server von Remotes! Commander auf dem Docker-Host (Port 8797, zu Hause oder über Tailscale) Hosts, Gruppen, Snippets, Verlauf, Schlüssel und SSH-Konfiguration. Dort liegt nur eine verschlüsselte Datei; ohne Verbindung arbeiten Sie mit der Kopie hier weiter. Im Heimnetz die https-Adresse des Servers eintragen; http ist nur über Tailscale gedacht. Den Zugangsschlüssel legt der Betreiber des Servers fest.")
+            HausFuss(tr("Alle registrierten Geräte – Windows, Mac, iPad, iPhone – teilen über den Sync-Server von Remotes! Commander auf dem Docker-Host (Port 8797, zu Hause oder über Tailscale) Hosts, Gruppen, Snippets, Verlauf, Schlüssel und SSH-Konfiguration. Dort liegt nur eine verschlüsselte Datei; ohne Verbindung arbeiten Sie mit der Kopie hier weiter. Im Heimnetz die https-Adresse des Servers eintragen; http ist nur über Tailscale gedacht. Den Zugangsschlüssel legt der Betreiber des Servers fest.", "All registered devices – Windows, Mac, iPad, iPhone – share hosts, groups, snippets, history, keys and SSH configuration through the Remotes! Commander sync server on the Docker host (port 8797, at home or over Tailscale). Only an encrypted file is stored there; without a connection you keep working with the copy here. On the home network, enter the server's https address; http is only meant for use over Tailscale. The access key is in the infrastructure vault."))
         }
         .onAppear {
             if server.isEmpty { server = sync.config.server }
@@ -267,7 +289,7 @@ struct SnippetImportSheet: View {
     @Environment(\.dismiss) private var dismiss
     var onDone: (Int) -> Void
     @State private var text = ""
-    @State private var group = "Importiert"
+    @State private var group = tr("Importiert", "Imported")
     @State private var keepGroups = true
     @State private var picking = false
 
@@ -275,38 +297,38 @@ struct SnippetImportSheet: View {
         let found = SnippetImport.parse(text)
         let fresh = found.filter { f in !app.vault.snippets.contains { $0.command.trimmingCharacters(in: .whitespaces) == f.command.trimmingCharacters(in: .whitespaces) } }
         NavigationStack {
-            Form {
+            HausFormular {
                 Section {
                     TextEditor(text: $text)
-                        .font(.system(.footnote, design: .monospaced))
+                        .font(.footnote.monospaced())
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .frame(minHeight: 160)
-                    Button("Datei wählen …") { picking = true }
+                    Button(tr("Datei wählen …", "Choose file …")) { picking = true }
                 } header: {
-                    Text("Text einfügen oder Datei wählen")
+                    Text(tr("Text einfügen oder Datei wählen", "Paste text or choose a file"))
                 } footer: {
-                    Text("Eine Zeile je Befehl, „Name: Befehl“, oder „# Name“ über mehrzeiligen Befehlen; dazu JSON und Tabellen (CSV).")
+                    HausFuss(tr("Eine Zeile je Befehl, „Name: Befehl“, oder „# Name“ über mehrzeiligen Befehlen; dazu JSON und Tabellen (CSV).", "One line per command, “Name: command”, or “# Name” above multi-line commands; also JSON and tables (CSV)."))
                 }
                 Section {
-                    TextField("Kategorie", text: $group)
-                    Toggle("Kategorien aus der Datei behalten", isOn: $keepGroups)
+                    TextField(tr("Kategorie", "Category"), text: $group)
+                    Toggle(tr("Kategorien aus der Datei behalten", "Keep categories from the file"), isOn: $keepGroups)
                 }
-                Section("\(found.count) erkannt, \(fresh.count) neu") {
+                Section(tr("\(found.count) erkannt, \(fresh.count) neu", "\(found.count) found, \(fresh.count) new")) {
                     ForEach(Array(found.prefix(50).enumerated()), id: \.offset) { _, f in
                         VStack(alignment: .leading) {
                             Text(f.name).font(.subheadline.weight(.medium))
-                            Text(f.command).font(.system(.caption, design: .monospaced)).foregroundStyle(.secondary).lineLimit(2)
+                            Text(f.command).font(.footnote.monospaced()).foregroundStyle(Haus.leise).lineLimit(2)
                         }
                     }
                 }
             }
-            .navigationTitle("Snippets importieren")
+            .navigationTitle(tr("Snippets importieren", "Import snippets"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button(tr("Abbrechen", "Cancel")) { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Übernehmen") {
+                    Button(tr("Übernehmen", "Import")) {
                         for f in fresh {
                             let g = keepGroups && !f.group.isEmpty ? f.group : group
                             app.vault.snippets.append(Snippet(id: app.vault.newId(), name: f.name, command: f.command, group: g))

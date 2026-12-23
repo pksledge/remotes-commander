@@ -147,12 +147,16 @@ final class SyncEngine: ObservableObject {
             config.enabled = true
             token = nil
             password = nil
-            status = "Auf dem neuesten Stand"
+            status = tr("Auf dem neuesten Stand", "Up to date")
             let t = UInt64(Date().timeIntervalSince1970)
+            devices = [
+                SyncDevice(id: config.deviceId, name: "iPad", platform: "ios", lastSeen: t - 30),
+                SyncDevice(id: "vorschau", name: tr("Büro-PC", "Office PC"), platform: "windows", lastSeen: t - 86400),
+            ]
             conflicts = [
                 SyncConflict(time: t - 90, what: "host", title: "pve", field: "group", kept: "Server", dropped: "Labor"),
                 SyncConflict(time: t - 90, what: "host", title: "pve", field: "password"),
-                SyncConflict(time: t - 7200, what: "workspace", title: "Server 1 · Proxmox", field: "left"),
+                SyncConflict(time: t - 7200, what: "workspace", title: tr("Server 1 · Proxmox", "Server 1 · Proxmox"), field: "left"),
                 SyncConflict(time: t - 86400, what: "host", title: "iMac", field: "address2", kept: "imac.tailnet.example", dropped: ""),
             ]
             return
@@ -162,10 +166,10 @@ final class SyncEngine: ObservableObject {
             syncNow()
             startWatching()
         } else if config.enabled {
-            status = "Bitte Zugangsschlüssel und Passwort erneut eingeben."
+            status = tr("Bitte Zugangsschlüssel und Passwort erneut eingeben.", "Please enter the access key and password again.")
             isError = true
         } else if wasFolder {
-            status = "Der Abgleich läuft jetzt nur noch über den Sync-Server – bitte einmal neu verbinden."
+            status = tr("Der Abgleich läuft jetzt nur noch über den Sync-Server – bitte einmal neu verbinden.", "Syncing now only runs through the sync server – please connect once again.")
             isError = true
         }
     }
@@ -234,7 +238,7 @@ final class SyncEngine: ObservableObject {
     static func probe(server: String, token: String) async throws -> Bool {
         let h = try await MiniHTTP.request("GET", base: server, path: "/health", token: token)
         guard h.status == 200, h.json["name"] as? String == "SSH Commander Sync" else {
-            throw MiniHTTP.Failure.badURL("Unter dieser Adresse läuft kein Sync-Server von Remotes! Commander.")
+            throw MiniHTTP.Failure.badURL(tr("Unter dieser Adresse läuft kein Sync-Server von Remotes! Commander.", "No Remotes! Commander sync server is running at this address."))
         }
         let s = try await MiniHTTP.request("GET", base: server, path: "/api/v1/state", token: token)
         guard s.status == 200 else { throw MiniHTTP.Failure.badURL(MiniHTTP.explain(s)) }
@@ -293,7 +297,7 @@ final class SyncEngine: ObservableObject {
         do {
             let h = try await MiniHTTP.request("GET", base: server, path: "/health", token: token)
             guard h.status == 200, h.json["name"] as? String == "SSH Commander Sync" else {
-                return "Unter dieser Adresse läuft kein Sync-Server von Remotes! Commander."
+                return tr("Unter dieser Adresse läuft kein Sync-Server von Remotes! Commander.", "No Remotes! Commander sync server is running at this address.")
             }
             let g = try await MiniHTTP.request("GET", base: server, path: "/api/v1/vault", token: token)
             var stored: Data?
@@ -399,7 +403,7 @@ final class SyncEngine: ObservableObject {
                 } catch {
                     if !self.offline {
                         self.offline = true
-                        self.status = "Offline – Änderungen bleiben auf diesem Gerät und werden nachgereicht."
+                        self.status = tr("Offline – Änderungen bleiben auf diesem Gerät und werden nachgereicht.", "Offline – changes stay on this device and are sent later.")
                         self.isError = true
                     }
                     try? await Task.sleep(nanoseconds: syncRetryNanoseconds(fails))
@@ -421,7 +425,7 @@ final class SyncEngine: ObservableObject {
     /// One round: register, read, merge, write. Returns an error text or nil.
     @discardableResult
     private func runOnce() async -> String? {
-        guard let app, password != nil, token != nil else { return "Nicht verbunden." }
+        guard let app, password != nil, token != nil else { return tr("Nicht verbunden.", "Not connected.") }
         running = true
         defer { running = false }
         let startLocal = Snapshot(app.vault)
@@ -604,18 +608,19 @@ final class SyncEngine: ObservableObject {
                 lastSync = t
                 offline = false
                 isError = false
-                status = changed ? "Änderungen geteilt" : "Auf dem neuesten Stand"
+                status = changed ? tr("Änderungen geteilt", "Changes shared") : tr("Auf dem neuesten Stand", "Up to date")
                 retryTask?.cancel()
                 retries = 0
                 return nil
             }
-            throw MiniHTTP.Failure.badURL("Andere Geräte schreiben gerade – es wird gleich noch einmal versucht.")
+            throw MiniHTTP.Failure.badURL(tr("Andere Geräte schreiben gerade – es wird gleich noch einmal versucht.", "Other devices are writing right now – trying again shortly."))
         } catch {
             let text = error.localizedDescription
-            let unreachable = error is MiniHTTP.Failure && text.contains("erreichbar") || text.contains("antwortet nicht")
+            // By the kind of failure, not by its words – those depend on the language.
+            let unreachable = (error as? MiniHTTP.Failure)?.isOffline ?? false
             offline = unreachable
             isError = true
-            status = unreachable ? "Offline – Änderungen bleiben auf diesem Gerät und werden nachgereicht." : text
+            status = unreachable ? tr("Offline – Änderungen bleiben auf diesem Gerät und werden nachgereicht.", "Offline – changes stay on this device and are sent later.") : text
             if config.enabled {
                 retryTask?.cancel()
                 let pause = syncRetryNanoseconds(retries)

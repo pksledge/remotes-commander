@@ -6,13 +6,15 @@
 	     keine genehmigungspflichtige Verschlüsselung. Damit fragt TestFlight nicht je Build. -->
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
-	<!-- Deutsch als Sprache der App: Ohne diese Angabe beschriftet iOS die eigenen
-	     Bedienelemente (etwa den Reiter „Mehr“) englisch. -->
+	<!-- Deutsch und Englisch als Sprachen der App (Language.swift): Ohne diese Angabe
+	     beschriftet iOS die eigenen Bedienelemente (etwa den Reiter „Mehr“) immer englisch.
+	     Für jede andere Systemsprache gilt Englisch. -->
 	<key>CFBundleDevelopmentRegion</key>
-	<string>de</string>
+	<string>en</string>
 	<key>CFBundleLocalizations</key>
 	<array>
 		<string>de</string>
+		<string>en</string>
 	</array>
 	<key>UIBackgroundModes</key>
 	<array>

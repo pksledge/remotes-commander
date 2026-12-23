@@ -116,20 +116,20 @@ struct SyncConflict: Codable, Equatable, Identifiable {
         switch what {
         case "host": kind = "Host"
         case "snippet": kind = "Snippet"
-        case "forward": kind = "Portweiterleitung"
-        case "workspace": kind = "Arbeitsbereich"
+        case "forward": kind = tr("Portweiterleitung", "Port forwarding")
+        case "workspace": kind = tr("Arbeitsbereich", "Workspace")
         default: kind = what
         }
-        return "\(kind) „\(title)“: \(SyncConflict.fieldName(field))"
+        return tr("\(kind) „\(title)“: \(SyncConflict.fieldName(field))", "\(kind) “\(title)”: \(SyncConflict.fieldName(field))")
     }
 
     /// "übernommen „Server“, hier stand „Labor“" – or only that it differed.
     var detail: String {
         if kept.isEmpty && dropped.isEmpty {
-            return "auf zwei Geräten unterschiedlich geändert; es gilt der Stand vom gemeinsamen Speicherort"
+            return tr("auf zwei Geräten unterschiedlich geändert; es gilt der Stand vom gemeinsamen Speicherort", "changed differently on two devices; the version from the shared storage location applies")
         }
-        func quoted(_ s: String) -> String { s.isEmpty ? "nichts" : "„\(s)“" }
-        return "übernommen \(quoted(kept)), hier stand \(quoted(dropped))"
+        func quoted(_ s: String) -> String { s.isEmpty ? tr("nichts", "nothing") : tr("„\(s)“", "“\(s)”") }
+        return tr("übernommen \(quoted(kept)), hier stand \(quoted(dropped))", "took \(quoted(kept)), here it was \(quoted(dropped))")
     }
 
     /// A field's name as the editor shows it.
@@ -137,21 +137,21 @@ struct SyncConflict: Codable, Equatable, Identifiable {
         names[key] ?? key
     }
 
-    private static let names: [String: String] = [
-        "label": "Name", "name": "Name", "address": "Adresse", "address2": "Zweite Adresse", "port": "Port",
-        "username": "Benutzer", "identity_file": "SSH-Schlüssel", "group": "Gruppe", "tags": "Tags", "color": "Farbe",
-        "startup_command": "Startbefehl", "agent_forwarding": "Agent-Weiterleitung", "jump_host": "Sprung-Host",
-        "ssh": "SSH", "powershell": "PowerShell", "rdp": "Remotedesktop", "rdp_port": "RDP-Port",
-        "windows_user": "Windows-Benutzer", "rustdesk": "RustDesk", "rustdesk_id": "RustDesk-ID",
-        "password": "Kennwort", "windows_password": "Windows-Kennwort", "rustdesk_password": "RustDesk-Kennwort",
-        "teamviewer": "TeamViewer", "teamviewer_id": "TeamViewer-ID", "teamviewer_password": "TeamViewer-Kennwort",
-        "teamviewer_link": "TeamViewer-Sitzungslink", "vnc": "VNC", "vnc_port": "VNC-Port", "vnc_user": "VNC-Benutzer",
-        "vnc_password": "VNC-Kennwort", "vnc_view_only": "VNC nur ansehen", "vnc_scaling": "VNC-Skalierung",
-        "web": "Webseiten", "notes": "Notizen", "favorite": "Favorit", "kind": "Art", "mac": "MAC-Adresse",
-        "smb": "Dateifreigabe", "smb_share": "Freigabe", "command": "Befehl", "host_id": "Host",
-        "bind_port": "Lokaler Port", "dest_host": "Zielrechner", "dest_port": "Zielport",
-        "left": "linke Seite", "right": "rechte Seite",
-    ]
+    private static var names: [String: String] { [
+        "label": "Name", "name": "Name", "address": tr("Adresse", "Address"), "address2": tr("Zweite Adresse", "Second address"), "port": "Port",
+        "username": tr("Benutzer", "User"), "identity_file": tr("SSH-Schlüssel", "SSH key"), "group": tr("Gruppe", "Group"), "tags": "Tags", "color": tr("Farbe", "Color"),
+        "startup_command": tr("Startbefehl", "Startup command"), "agent_forwarding": tr("Agent-Weiterleitung", "Agent forwarding"), "jump_host": tr("Sprung-Host", "Jump host"),
+        "ssh": "SSH", "powershell": "PowerShell", "rdp": tr("Remotedesktop", "Remote Desktop"), "rdp_port": tr("RDP-Port", "RDP port"),
+        "windows_user": tr("Windows-Benutzer", "Windows user"), "rustdesk": "RustDesk", "rustdesk_id": "RustDesk-ID",
+        "password": tr("Kennwort", "Password"), "windows_password": tr("Windows-Kennwort", "Windows password"), "rustdesk_password": tr("RustDesk-Kennwort", "RustDesk password"),
+        "teamviewer": "TeamViewer", "teamviewer_id": tr("TeamViewer-ID", "TeamViewer ID"), "teamviewer_password": tr("TeamViewer-Kennwort", "TeamViewer password"),
+        "teamviewer_link": tr("TeamViewer-Sitzungslink", "TeamViewer session link"), "vnc": "VNC", "vnc_port": tr("VNC-Port", "VNC port"), "vnc_user": tr("VNC-Benutzer", "VNC user"),
+        "vnc_password": tr("VNC-Kennwort", "VNC password"), "vnc_view_only": tr("VNC nur ansehen", "VNC view only"), "vnc_scaling": tr("VNC-Skalierung", "VNC scaling"),
+        "web": tr("Webseiten", "Web pages"), "notes": tr("Notizen", "Notes"), "favorite": tr("Favorit", "Favorite"), "kind": tr("Art", "Type"), "mac": tr("MAC-Adresse", "MAC address"),
+        "smb": tr("Dateifreigabe", "File share"), "smb_share": tr("Freigabe", "Share"), "command": tr("Befehl", "Command"), "host_id": "Host",
+        "bind_port": tr("Lokaler Port", "Local port"), "dest_host": tr("Zielrechner", "Destination computer"), "dest_port": tr("Zielport", "Destination port"),
+        "left": tr("linke Seite", "left side"), "right": tr("rechte Seite", "right side"),
+    ] }
 }
 
 /// A merge and what it did besides.
@@ -275,7 +275,7 @@ enum SyncMerge {
         switch v {
         case nil, is NSNull: text = ""
         case let s as String: text = s
-        case let n as NSNumber: text = CFGetTypeID(n) == CFBooleanGetTypeID() ? (n.boolValue ? "an" : "aus") : n.stringValue
+        case let n as NSNumber: text = CFGetTypeID(n) == CFBooleanGetTypeID() ? (n.boolValue ? tr("an", "on") : tr("aus", "off")) : n.stringValue
         default: return nil
         }
         return text.count <= 60 && !text.contains("\n") ? text : nil
@@ -442,10 +442,10 @@ enum SyncAccess {
     /// comes later – or hand its data to the wrong place.
     static func refusal(hasData: Bool, opens: Bool?, syncedBefore: Bool) -> String? {
         if !hasData {
-            return syncedBefore ? "Unter dieser Adresse liegt noch kein gemeinsamer Stand – das ist ein anderer, leerer Server. Nichts geändert." : nil
+            return syncedBefore ? tr("Unter dieser Adresse liegt noch kein gemeinsamer Stand – das ist ein anderer, leerer Server. Nichts geändert.", "There is no shared state at this address yet – this is a different, empty server. Nothing was changed.") : nil
         }
         if opens == false {
-            return "Die Daten unter dieser Adresse lassen sich mit dem Sync-Passwort dieses Geräts nicht öffnen – das ist nicht derselbe Speicherort. Nichts geändert."
+            return tr("Die Daten unter dieser Adresse lassen sich mit dem Sync-Passwort dieses Geräts nicht öffnen – das ist nicht derselbe Speicherort. Nichts geändert.", "The data at this address cannot be opened with this device's sync password – this is not the same storage location. Nothing changed.")
         }
         return nil
     }

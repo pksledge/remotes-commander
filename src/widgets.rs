@@ -155,25 +155,23 @@ fn plain_card(
     mono_sub: bool,
     glyph: impl FnOnce(&egui::Painter, Rect),
 ) -> egui::Response {
-    let (r, resp) = ui.allocate_exact_size(Vec2::new(w, 68.0), Sense::click());
+    let (r, resp) = ui.allocate_exact_size(Vec2::new(w, 76.0), Sense::click());
     let p = ui.painter();
     let fill = if selected || resp.hovered() { theme::SURFACE_HI() } else { theme::SURFACE() };
-    p.rect_filled(r, 10.0, fill);
-    if selected {
-        p.rect_stroke(r, 10.0, Stroke::new(1.5, theme::ACCENT()), StrokeKind::Inside);
-    }
-    let ir = Rect::from_min_size(r.min + Vec2::new(12.0, 14.0), Vec2::splat(40.0));
-    p.rect_filled(ir, 9.0, icon);
+    p.rect_filled(r, 12.0, fill);
+    p.rect_stroke(r, 12.0, Stroke::new(1.0, if selected { theme::ACCENT() } else { theme::BORDER() }), StrokeKind::Inside);
+    let ir = Rect::from_min_size(r.min + Vec2::new(14.0, 18.0), Vec2::splat(40.0));
+    p.rect_filled(ir, 10.0, icon);
     glyph(p, ir);
     let text_x = ir.right() + 12.0;
     let clip = Rect::from_min_max(Pos2::new(text_x, r.top()), Pos2::new(r.right() - 10.0, r.bottom()));
     let cp = ui.painter_at(clip);
-    let tf = FontId::proportional(14.5);
+    let tf = theme::heavy(16.0);
     let title = fit(ui, title, tf.clone(), clip.width());
-    cp.text(Pos2::new(text_x, r.top() + 15.0), Align2::LEFT_TOP, title, tf, theme::TEXT());
-    let sf = if mono_sub { FontId::monospace(12.0) } else { FontId::proportional(12.0) };
+    cp.text(Pos2::new(text_x, r.top() + 17.0), Align2::LEFT_TOP, title, tf, theme::TEXT());
+    let sf = if mono_sub { FontId::monospace(13.0) } else { FontId::proportional(14.0) };
     let sub = fit(ui, sub, sf.clone(), clip.width());
-    cp.text(Pos2::new(text_x, r.top() + 37.0), Align2::LEFT_TOP, sub, sf, theme::TEXT_DIM());
+    cp.text(Pos2::new(text_x, r.top() + 40.0), Align2::LEFT_TOP, sub, sf, theme::TEXT_DIM());
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
@@ -247,17 +245,17 @@ pub fn protocol_icon(p: &egui::Painter, proto: crate::model::Protocol, c: Pos2, 
     }
 }
 
-/// A group (or snippet package) card: dark blue square with four tiles.
+/// A group (or snippet package) card: a grey square with four tiles.
 pub fn group_card(ui: &mut egui::Ui, name: &str, sub: &str, w: f32) -> egui::Response {
-    plain_card(ui, w, false, theme::FOLDER(), name, sub, false, |p, ir| {
+    plain_card(ui, w, false, theme::SURFACE_HI(), name, sub, false, |p, ir| {
         let c = ir.center();
         let t = 6.0;
         for (dx, dy, full) in [(-3.5, -3.5, true), (3.5, -3.5, false), (-3.5, 3.5, true), (3.5, 3.5, true)] {
             let tr = Rect::from_center_size(c + Vec2::new(dx, dy), Vec2::splat(t));
             if full {
-                p.rect_filled(tr, 1.0, Color32::WHITE);
+                p.rect_filled(tr, 1.0, theme::SYMBOL());
             } else {
-                p.rect_stroke(tr, 1.0, Stroke::new(1.2, Color32::WHITE), StrokeKind::Inside);
+                p.rect_stroke(tr, 1.0, Stroke::new(1.2, theme::SYMBOL()), StrokeKind::Inside);
             }
         }
     })
@@ -266,8 +264,8 @@ pub fn group_card(ui: &mut egui::Ui, name: &str, sub: &str, w: f32) -> egui::Res
 /// A snippet card: `{ }` icon, name and the command in small type.
 pub fn snippet_card(ui: &mut egui::Ui, name: &str, cmd: &str, w: f32, selected: bool) -> egui::Response {
     let first = cmd.lines().next().unwrap_or("");
-    plain_card(ui, w, selected, theme::FOLDER(), name, first, false, |p, ir| {
-        braces(p, ir.center(), Color32::WHITE, 16.0);
+    plain_card(ui, w, selected, theme::SURFACE_HI(), name, first, false, |p, ir| {
+        braces(p, ir.center(), theme::SYMBOL(), 16.0);
     })
 }
 
@@ -294,16 +292,17 @@ pub fn fit(ui: &egui::Ui, text: &str, font: FontId, max_w: f32) -> String {
 }
 
 pub fn icon_square(ui: &mut egui::Ui, s: Section, col: Color32) {
-    let (r, _) = ui.allocate_exact_size(Vec2::splat(38.0), Sense::hover());
-    ui.painter().rect_filled(r, 9.0, col.gamma_multiply(0.22));
+    let (r, _) = ui.allocate_exact_size(Vec2::splat(42.0), Sense::hover());
+    ui.painter().rect_filled(r, 10.0, theme::SURFACE_HI());
     nav_icon(ui.painter(), s, r.center(), col);
 }
 
 pub fn card(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
     egui::Frame::new()
         .fill(theme::SURFACE())
-        .corner_radius(10)
-        .inner_margin(Margin::symmetric(14, 12))
+        .stroke(Stroke::new(1.0, theme::BORDER()))
+        .corner_radius(12)
+        .inner_margin(Margin::symmetric(16, 14))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             add(ui);
@@ -314,23 +313,34 @@ pub fn card(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
 pub fn empty_state(ui: &mut egui::Ui, title: &str, sub: &str) {
     ui.add_space(40.0);
     ui.vertical_centered(|ui| {
-        ui.label(RichText::new(title).size(17.0).strong());
+        ui.label(RichText::new(title).font(theme::heavy(20.0)));
         ui.label(RichText::new(sub).color(theme::TEXT_DIM()));
     });
 }
 
 pub fn field(ui: &mut egui::Ui, name: &str, hint: &str) {
     ui.add_space(6.0);
-    ui.horizontal(|ui| {
-        ui.label(RichText::new(name).small().strong().color(theme::TEXT_DIM()));
+    // The hint stands beside the name; where it doesn't fit it gets its own line.
+    let wide = |t: &str, f: FontId| ui.painter().layout_no_wrap(t.to_string(), f, theme::TEXT()).size().x;
+    let fits = wide(name, theme::heavy(15.0)) + wide(hint, FontId::proportional(14.0)) + 12.0 <= ui.available_width();
+    let show = |ui: &mut egui::Ui| {
+        ui.label(RichText::new(name).font(theme::heavy(15.0)));
         if !hint.is_empty() {
-            ui.label(RichText::new(hint).small().color(Color32::from_rgb(0x66, 0x6c, 0x82)));
+            ui.add(egui::Label::new(RichText::new(hint).small().color(theme::TEXT_DIM())).wrap());
         }
-    });
+    };
+    if fits {
+        ui.horizontal(show);
+    } else {
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 1.0;
+            show(ui);
+        });
+    }
 }
 
 pub fn accent_btn(text: &str) -> egui::Button<'_> {
-    egui::Button::new(RichText::new(text).color(theme::ON_ACCENT()).strong()).fill(theme::ACCENT())
+    egui::Button::new(RichText::new(text).font(theme::heavy(15.5)).color(theme::ON_ACCENT())).fill(theme::ACCENT())
 }
 
 pub fn accent_button(ui: &mut egui::Ui, text: &str) -> egui::Response {

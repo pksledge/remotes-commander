@@ -64,7 +64,8 @@ gespeicherten Host. **Strg+K** (am Mac Cmd+K) sucht einen Host und verbindet.
 
 ## 4. Prüfen, ob alles erreichbar ist
 
-- Der **Punkt** neben jedem Host zeigt, ob sein Port antwortet.
+- Das **Zeichen** am Bild jedes Hosts zeigt, ob sein Port antwortet: grüner Haken oder
+  gelbes Dreieck.
 - **Verbindung prüfen** im Detailbereich zeigt Schritt für Schritt, was die App
   versuchen würde: Namensauflösung, Ports, SSH-Hostschlüssel, Anmeldung mit Schlüssel,
   Webseiten. Nichts wird dabei verändert.
@@ -106,7 +107,7 @@ Mit Sync-Server:
    zusammengeführt, nicht verdoppelt.
 
 Ab dann erscheinen Änderungen nach wenigen Sekunden auf allen Geräten. Verschlüsselt
-wird auf den Geräten; der Server sieht den Inhalt nicht. Der Punkt oben im Fenster zeigt
+wird auf den Geräten; der Server sieht den Inhalt nicht. Das Zeichen oben rechts zeigt
 den Zustand des Abgleichs.
 
 **SSH-Schlüssel** reisen nur mit, wenn sie auf einem Gerät unter *Schlüssel* zum Teilen

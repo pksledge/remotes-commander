@@ -1,7 +1,7 @@
 //! The main window: sidebar, tab bar, the host list and the terminal tabs.
 //! The other vault sections live in views.rs.
 
-use eframe::egui::{self, Align, Align2, Color32, FontId, Layout, Margin, RichText, Sense, Stroke, Vec2};
+use eframe::egui::{self, Align, Align2, FontId, Layout, Margin, RichText, Sense, Vec2};
 use std::collections::HashMap;
 use std::io::Read;
 use std::process::{Child, Command, Stdio};
@@ -63,6 +63,14 @@ pub struct PendingRun {
 pub enum Confirm {
     DeleteHost(u64),
     DeleteKnown(usize, String),
+    DeleteSnippet(u64),
+    DeleteForward(u64),
+    DeleteWorkspace(u64),
+    ClearHistory,
+    /// This device leaves the shared storage location.
+    SyncOff,
+    /// Another device is taken off the sync server's list: (id, name).
+    SyncDevice(String, String),
 }
 
 pub struct App {
@@ -529,6 +537,12 @@ impl App {
             }
             return;
         }
+        // The question of a new version, as it looks once one is loaded (preview only).
+        if name == "update" && self.demo {
+            self.update = crate::updates::State::Ready { version: "9.9.9".into(), path: Default::default() };
+            self.update_ask = true;
+            return;
+        }
         if name == "editor" {
             if let Some(h) = self.vault.hosts.first().cloned() {
                 self.selected = Some(h.id);
@@ -739,7 +753,7 @@ impl App {
                 ui.add_space(6.0);
                 let n = p.names.len();
                 for i in 0..n {
-                    ui.label(RichText::new(&p.names[i]).strong());
+                    ui.label(RichText::new(&p.names[i]).font(crate::theme::heavy(16.0)));
                     let r = ui.add(egui::TextEdit::singleline(&mut p.values[i]).desired_width(320.0));
                     if i == 0 && p.values.iter().all(|v| v.is_empty()) && !ui.memory(|m| m.focused().is_some()) {
                         r.request_focus();
@@ -1004,24 +1018,23 @@ impl App {
         let teamviewer = self.sessions[i].title.contains("TeamViewer");
         let mut web_client = false;
         egui::Panel::top("window_bar")
-            .exact_size(34.0)
-            .frame(egui::Frame::new().fill(theme::TERM_PANEL()).inner_margin(Margin::symmetric(12, 6)))
+            .exact_size(crate::kit::BAR_H)
+            .frame(egui::Frame::new().fill(theme::TERM_PANEL()).inner_margin(Margin::symmetric(12, 5)))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    let (txt, col) = if !live {
-                        (t!("Verbindung beendet", "Connection ended"), theme::TERM_DIM())
+                    let (state, txt) = if !live {
+                        (Some(crate::kit::State::Unknown), t!("Verbindung beendet", "Connection ended"))
                     } else if attached {
-                        (t!("Verbunden", "Connected"), theme::ACCENT())
+                        (Some(crate::kit::State::Good), t!("Verbunden", "Connected"))
                     } else if lost {
-                        (t!("Das Fenster wurde nicht gefunden – die Verbindung läuft im eigenen Fenster", "The window was not found – the connection is running in its own window"), theme::TERM_DIM())
+                        (Some(crate::kit::State::Attention), t!("Das Fenster wurde nicht gefunden – die Verbindung läuft im eigenen Fenster", "The window was not found – the connection is running in its own window"))
                     } else {
-                        (t!("Verbindet … (Anmeldung erscheint im eigenen Fenster)", "Connecting … (login appears in its own window)"), theme::TERM_DIM())
+                        (None, t!("Verbindet … (Anmeldung erscheint im eigenen Fenster)", "Connecting … (login appears in its own window)"))
                     };
-                    ui.label(RichText::new("●").color(col));
-                    ui.label(RichText::new(txt).color(theme::TERM_FG()));
+                    crate::kit::session_state(ui, state, txt);
                     if rustdesk && attached {
                         ui.label(RichText::new(t!("·  mehrere Reiter im Fenster?", "·  multiple tabs in the window?")).small().color(theme::TERM_DIM())).on_hover_text(
-                            t!("RustDesk legt neue Verbindungen als Reiter in ein Fenster. Für einen eigenen Tab je Verbindung in RustDesk unter                              Einstellungen › Anzeige „Neue Verbindungen in Tabs öffnen“ ausschalten.", "RustDesk opens new connections as tabs in one window. For a separate tab per connection, turn off “Open new connections in tabs” in RustDesk under Settings › Display."),
+                            t!("RustDesk legt neue Verbindungen als Reiter in ein Fenster. Für einen eigenen Tab je Verbindung in RustDesk unter Einstellungen › Anzeige „Neue Verbindungen in Tabs öffnen“ ausschalten.", "RustDesk opens new connections as tabs in one window. For a separate tab per connection, turn off “Open new connections in tabs” in RustDesk under Settings › Display."),
                         );
                     }
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -1107,7 +1120,7 @@ impl App {
         if self.term_panel && self.shown_tabs().len() < 2 {
             egui::Panel::right("term_side")
                 .resizable(false)
-                .exact_size(264.0)
+                .exact_size(300.0)
                 .frame(egui::Frame::new().fill(theme::TERM_PANEL()).inner_margin(Margin::symmetric(10, 12)))
                 .show(ui, |ui| {
                     // The panel is dark like the terminal beside it.
@@ -1116,30 +1129,27 @@ impl App {
                     v.extreme_bg_color = theme::TERM_BG();
                     v.widgets.inactive.weak_bg_fill = theme::TERM_PANEL_HI();
                     v.widgets.inactive.bg_fill = theme::TERM_PANEL_HI();
-                    v.widgets.hovered.weak_bg_fill = Color32::from_rgb(0x30, 0x35, 0x50);
-                    v.widgets.hovered.bg_fill = Color32::from_rgb(0x30, 0x35, 0x50);
+                    v.widgets.hovered.weak_bg_fill = theme::TERM_TAB();
+                    v.widgets.hovered.bg_fill = theme::TERM_TAB();
                     v.selection.bg_fill = theme::TERM_TAB();
                     *ui.visuals_mut() = v;
 
                     let s = &self.sessions[i];
-                    let (txt, col) = if s.is_live() || s.program.is_empty() {
-                        (t!("Verbunden", "Connected"), theme::ONLINE())
+                    let (state, txt) = if s.is_live() || s.program.is_empty() {
+                        (crate::kit::State::Good, t!("Verbunden", "Connected"))
                     } else if s.error.is_some() {
-                        (t!("Fehlgeschlagen", "Failed"), theme::DANGER())
+                        (crate::kit::State::Broken, t!("Fehlgeschlagen", "Failed"))
                     } else {
-                        (t!("Beendet", "Ended"), theme::TERM_DIM())
+                        (crate::kit::State::Unknown, t!("Beendet", "Ended"))
                     };
-                    ui.horizontal(|ui| {
-                        ui.label(RichText::new("●").small().color(col));
-                        ui.label(RichText::new(txt).small().color(theme::TERM_DIM()));
-                    });
+                    ui.horizontal(|ui| crate::kit::session_state(ui, Some(state), txt));
                     ui.add_space(2.0);
                     ui.horizontal_wrapped(|ui| {
-                        ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
+                        ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
                         let b = |t: &str| egui::Button::new(RichText::new(t).small());
-                        reconnect = ui.add(b(t!("↻ Neu verbinden", "↻ Reconnect"))).clicked();
+                        reconnect = ui.add(b(t!("Neu verbinden", "Reconnect"))).clicked();
                         popout = ui
-                            .add(b(t!("⇗ Fenster", "⇗ Window")))
+                            .add(b(t!("Eigenes Fenster", "Own window")))
                             .on_hover_text(t!("Dieselbe Verbindung in einem eigenen Konsolenfenster öffnen", "Open the same connection in a console window of its own"))
                             .clicked();
                         if let Some(hid) = self.sessions[i].host_id {
@@ -1155,7 +1165,7 @@ impl App {
                     ui.add_space(10.0);
                     ui.horizontal(|ui| {
                         new_snippet = ui
-                            .add(egui::Button::new(RichText::new(t!("{ }  Neues Snippet", "{ }  New snippet")).small()))
+                            .add(egui::Button::new(RichText::new(t!("+  Snippet", "+  Snippet")).small()))
                             .clicked();
                         ui.add(
                             egui::TextEdit::singleline(&mut self.term_search)
@@ -1206,7 +1216,7 @@ impl App {
                         } else {
                             self.term_pkg.as_deref().map(|p| crate::i18n::tr(p).to_string()).unwrap_or_else(|| t!("Meine Snippets", "My snippets").into())
                         };
-                        ui.label(RichText::new(title).small().strong());
+                        ui.label(RichText::new(title).font(theme::heavy(15.5)));
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             egui::ComboBox::from_id_salt("term_pkg")
                                 .selected_text(RichText::new(format!("{} Snippets", rows.len())).small())
@@ -1234,27 +1244,27 @@ impl App {
                     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
                         for (name, cmd) in &rows {
                             let (r, resp) =
-                                ui.allocate_exact_size(Vec2::new(ui.available_width(), 46.0), Sense::click());
+                                ui.allocate_exact_size(Vec2::new(ui.available_width(), 54.0), Sense::click());
                             let p = ui.painter();
                             if resp.hovered() {
-                                p.rect_filled(r, 6.0, theme::TERM_PANEL_HI());
+                                p.rect_filled(r, 10.0, theme::TERM_PANEL_HI());
                             }
                             let w = r.width() - 16.0;
-                            braces(p, egui::pos2(r.left() + 14.0, r.top() + 14.0), theme::TERM_FG(), 11.0);
-                            let t = fit(ui, name, FontId::proportional(12.0), w - 26.0);
+                            braces(p, egui::pos2(r.left() + 16.0, r.top() + 17.0), theme::TERM_DIM(), 13.0);
+                            let t = fit(ui, name, FontId::proportional(15.0), w - 30.0);
                             p.text(
-                                egui::pos2(r.left() + 28.0, r.top() + 14.0),
+                                egui::pos2(r.left() + 34.0, r.top() + 17.0),
                                 Align2::LEFT_CENTER,
                                 t,
-                                FontId::proportional(12.0),
+                                FontId::proportional(15.0),
                                 theme::TERM_FG(),
                             );
-                            let c = fit(ui, cmd.lines().next().unwrap_or(""), FontId::monospace(10.5), w);
+                            let c = fit(ui, cmd.lines().next().unwrap_or(""), FontId::monospace(12.5), w);
                             p.text(
-                                egui::pos2(r.left() + 8.0, r.top() + 33.0),
+                                egui::pos2(r.left() + 8.0, r.top() + 39.0),
                                 Align2::LEFT_CENTER,
                                 c,
-                                FontId::monospace(10.5),
+                                FontId::monospace(12.5),
                                 theme::TERM_DIM(),
                             );
                             if resp

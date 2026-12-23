@@ -192,15 +192,15 @@ final class FileBrowser: ObservableObject {
         case .sftp:
             let t = target
             address = "\(t.user)@\(t.host)" + (t.port == 22 ? "" : ":\(t.port)")
-            app.noteConnection(host, target: host.subtitle, kind: "Dateien")
+            app.noteConnection(host, target: host.subtitle, kind: tr("Dateien", "Files"))
         case .smb:
             let user = host.shareSignIn.user
-            address = (user.isEmpty ? "Gast" : user) + "@" + machine
-            app.noteConnection(host, target: host.shareLink(machine), kind: "Dateifreigabe")
+            address = (user.isEmpty ? tr("Gast", "Guest") : user) + "@" + machine
+            app.noteConnection(host, target: host.shareLink(machine), kind: tr("Dateifreigabe", "File share"))
         case .rustdesk:
             let peer = rustdesk?.peer ?? host.rustdeskId
             address = "RustDesk " + peer
-            app.noteConnection(host, target: "RustDesk " + peer, kind: "Dateien über RustDesk")
+            app.noteConnection(host, target: "RustDesk " + peer, kind: tr("Dateien über RustDesk", "Files via RustDesk"))
         }
         Self.removeLeftovers()
         connect()
@@ -285,7 +285,7 @@ final class FileBrowser: ObservableObject {
         guard canSignIn else { throw NeedsPassword() }
         let machine = self.machine
         guard !machine.isEmpty else {
-            throw RemoteFailure.local("Für die Dateifreigabe fehlt die Adresse am Host.")
+            throw RemoteFailure.local(tr("Für die Dateifreigabe fehlt die Adresse am Host.", "The host has no address for the file share."))
         }
         let who = host.shareSignIn
         #if targetEnvironment(simulator)
@@ -304,7 +304,7 @@ final class FileBrowser: ObservableObject {
     /// A file session to the RustDesk peer, with the stored RustDesk password or the
     /// one typed for this browser.
     private func signInRustDesk() throws -> Task<any RemoteFiles, Error> {
-        guard let t = rustdesk else { throw RemoteFailure.local("Für die Dateien über RustDesk fehlt die Gegenstelle.") }
+        guard let t = rustdesk else { throw RemoteFailure.local(tr("Für die Dateien über RustDesk fehlt die Gegenstelle.", "The remote peer for files via RustDesk is missing.")) }
         let password = typedPassword ?? t.password
         guard !password.isEmpty else { throw NeedsPassword() }
         let (rendezvous, relay, key) = (t.server["custom-rendezvous-server"] ?? "", t.server["relay-server"] ?? "", t.server["key"] ?? "")
@@ -377,7 +377,7 @@ final class FileBrowser: ObservableObject {
     /// a short look into another app doesn't cost a running transfer.
     private func beginBackgroundTime() {
         guard backgroundTask == .invalid else { return }
-        backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "Dateiübertragung") { [weak self] in
+        backgroundTask = UIApplication.shared.beginBackgroundTask(withName: tr("Dateiübertragung", "File transfer")) { [weak self] in
             // Time is up: give the task back, or iOS ends the whole app.
             MainActor.assumeIsolated { self?.endBackgroundTime() }
         }
@@ -471,7 +471,7 @@ final class FileBrowser: ObservableObject {
             case .smb:
                 if host.shareSignIn.password.isEmpty { typedPassword = nil }
                 if host.shareSignIn.user.isEmpty {
-                    text += " Am Host ist kein Benutzer hinterlegt – die App hat es als Gast versucht."
+                    text += tr(" Am Host ist kein Benutzer hinterlegt – die App hat es als Gast versucht.", " The host has no user saved – the app tried as a guest.")
                 }
             case .rustdesk:
                 if rustdesk?.password.isEmpty ?? true { typedPassword = nil }
@@ -491,7 +491,7 @@ final class FileBrowser: ObservableObject {
             listError = text
         } else if let wanted {
             // The folder shown stays; the one asked for could not be opened.
-            notice = "„\(RemotePath.name(wanted))“ lässt sich nicht öffnen. \(text)"
+            notice = tr("„\(RemotePath.name(wanted))“ lässt sich nicht öffnen. \(text)", "“\(RemotePath.name(wanted))” cannot be opened. \(text)")
         } else {
             notice = text
         }
@@ -526,7 +526,7 @@ final class FileBrowser: ObservableObject {
             do {
                 if folder { try await c.removeFolder(entry.path) } else { try await c.removeFile(entry.path) }
             } catch where folder && engine.isFolderNotEmpty(error) {
-                throw RemoteFailure.local("Der Ordner „\(entry.name)“ ist nicht leer. Hier lassen sich nur leere Ordner löschen.")
+                throw RemoteFailure.local(tr("Der Ordner „\(entry.name)“ ist nicht leer. Hier lassen sich nur leere Ordner löschen.", "The folder “\(entry.name)” is not empty. Only empty folders can be deleted here."))
             }
         }
     }
@@ -555,11 +555,11 @@ final class FileBrowser: ObservableObject {
             return
         }
         guard job == nil else {
-            notice = "Es läuft bereits eine Übertragung."
+            notice = tr("Es läuft bereits eine Übertragung.", "A transfer is already running.")
             return
         }
         if let size = entry.size, let free = Self.freeSpace(), size > free {
-            notice = "Auf diesem Gerät ist nicht genug Speicher frei für „\(entry.name)“ (\(Self.bytes(size)))."
+            notice = tr("Auf diesem Gerät ist nicht genug Speicher frei für „\(entry.name)“ (\(Self.bytes(size))).", "There is not enough free storage on this device for “\(entry.name)” (\(Self.bytes(size))).")
             return
         }
         // A folder of its own per file: the file keeps its name for the preview and the share sheet.
@@ -585,7 +585,7 @@ final class FileBrowser: ObservableObject {
             } catch is CancellationError {
                 // "Abbrechen": nothing to say.
             } catch {
-                if !closed { notice = "„\(entry.name)“ konnte nicht geladen werden. \(explain(error))" }
+                if !closed { notice = tr("„\(entry.name)“ konnte nicht geladen werden. \(explain(error))", "“\(entry.name)” could not be downloaded. \(explain(error))") }
             }
         }
     }
@@ -612,7 +612,7 @@ final class FileBrowser: ObservableObject {
     func upload(_ urls: [URL]) {
         guard !urls.isEmpty else { return }
         guard job == nil else {
-            notice = "Es läuft bereits eine Übertragung."
+            notice = tr("Es läuft bereits eine Übertragung.", "A transfer is already running.")
             return
         }
         let folder = path
@@ -673,7 +673,7 @@ final class FileBrowser: ObservableObject {
                 } catch {
                     let (cause, left) = RemoteLeftover.split(error)
                     if let left { leftovers.append(left) }
-                    problems.append("„\(picked)“: \(explain(cause))")
+                    problems.append(tr("„\(picked)“: \(explain(cause))", "“\(picked)”: \(explain(cause))"))
                     // Without a connection the rest would only fail the same way.
                     if !engine.saidNo(cause) { break files }
                 }
@@ -686,12 +686,12 @@ final class FileBrowser: ObservableObject {
                 do {
                     try await run { try await $0.removeFile(left) }
                 } catch {
-                    problems.append("Ein unvollständiger Rest liegt noch als „\(RemotePath.name(left))“ auf dem Server und kann gelöscht werden.")
+                    problems.append(tr("Ein unvollständiger Rest liegt noch als „\(RemotePath.name(left))“ auf dem Server und kann gelöscht werden.", "An incomplete remainder is still on the server as “\(RemotePath.name(left))” and can be deleted."))
                 }
             }
             if path == folder { await load(folder, quiet: true) }
             if !problems.isEmpty {
-                notice = "Nicht hochgeladen:\n" + problems.joined(separator: "\n")
+                notice = tr("Nicht hochgeladen:\n", "Not uploaded:\n") + problems.joined(separator: "\n")
             }
         }
     }
@@ -704,7 +704,7 @@ final class FileBrowser: ObservableObject {
     private func uploadFolder(_ local: URL, to remote: String, merge: Bool) async throws -> [String] {
         let keys: [URLResourceKey] = [.isDirectoryKey, .isSymbolicLinkKey, .fileSizeKey]
         guard let walk = FileManager.default.enumerator(at: local, includingPropertiesForKeys: keys) else {
-            throw RemoteFailure.local("Der Ordner ließ sich nicht lesen.")
+            throw RemoteFailure.local(tr("Der Ordner ließ sich nicht lesen.", "The folder could not be read."))
         }
         let base = local.standardizedFileURL.pathComponents.count
         var folders: [String] = []
@@ -741,7 +741,7 @@ final class FileBrowser: ObservableObject {
                 // Without a connection the rest would only fail the same way.
                 let cause = RemoteLeftover.split(error).cause
                 if !engine.saidNo(cause) { throw error }
-                problems.append("„\(name)/\(f.rel)“: \(explain(cause))")
+                problems.append(tr("„\(name)/\(f.rel)“: \(explain(cause))", "“\(name)/\(f.rel)”: \(explain(cause))"))
             }
         }
         return problems
@@ -816,9 +816,7 @@ final class FileBrowser: ObservableObject {
 struct FilesScreen: View {
     let target: FilesTarget
     @EnvironmentObject var app: AppState
-    @EnvironmentObject var lock: AppLock
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.scenePhase) private var scenePhase
     @StateObject private var model: FileBrowser
     @AppStorage("rc.files.showHidden") private var showHidden = false
     @State private var password = ""
@@ -868,7 +866,7 @@ struct FilesScreen: View {
                 content
             }
             .background(Theme.background)
-            .navigationTitle("\(target.host.displayName) · \(isShare ? "Dateifreigabe" : "Dateien")")
+            .navigationTitle(tr("\(target.host.displayName) · \(isShare ? "Dateifreigabe" : "Dateien")", "\(target.host.displayName) · \(isShare ? "File share" : "Files")"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { toolbar }
             .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -876,17 +874,17 @@ struct FilesScreen: View {
                     TransferBar(transfer: t) { model.cancelTransfer() }
                 }
             }
-            .alert(model.conflict?.folder == true ? "Ordner gibt es schon" : "Datei gibt es schon", isPresented: conflictShown, presenting: model.conflict) { c in
-                Button(c.folder ? "Zusammenführen" : "Ersetzen", role: .destructive) { model.answer(.replace) }
-                Button("Beide behalten") { model.answer(.keepBoth) }
+            .alert(model.conflict?.folder == true ? tr("Ordner gibt es schon", "Folder already exists") : tr("Datei gibt es schon", "File already exists"), isPresented: conflictShown, presenting: model.conflict) { c in
+                Button(c.folder ? tr("Zusammenführen", "Merge") : tr("Ersetzen", "Replace"), role: .destructive) { model.answer(.replace) }
+                Button(tr("Beide behalten", "Keep both")) { model.answer(.keepBoth) }
                 if c.more {
-                    Button("Überspringen") { model.answer(.skip) }
+                    Button(tr("Überspringen", "Skip")) { model.answer(.skip) }
                 }
-                Button("Abbrechen", role: .cancel) { model.answer(.stop) }
+                Button(tr("Abbrechen", "Cancel"), role: .cancel) { model.answer(.stop) }
             } message: { c in
                 Text(c.folder
-                     ? "Den Ordner „\(c.name)“ gibt es hier schon. „Zusammenführen“ legt den Inhalt hinein und überschreibt dabei Dateien gleichen Namens, „Beide behalten“ lädt den Ordner unter einem anderen Namen hoch."
-                     : "„\(c.name)“ liegt bereits in diesem Ordner. „Ersetzen“ überschreibt die Datei auf dem Server, „Beide behalten“ lädt die neue unter einem anderen Namen hoch.")
+                     ? tr("Den Ordner „\(c.name)“ gibt es hier schon. „Zusammenführen“ legt den Inhalt hinein und überschreibt dabei Dateien gleichen Namens, „Beide behalten“ lädt den Ordner unter einem anderen Namen hoch.", "The folder “\(c.name)” already exists here. “Merge” puts the contents into it and overwrites files with the same name; “Keep both” uploads the folder under a different name.")
+                     : tr("„\(c.name)“ liegt bereits in diesem Ordner. „Ersetzen“ überschreibt die Datei auf dem Server, „Beide behalten“ lädt die neue unter einem anderen Namen hoch.", "“\(c.name)” is already in this folder. “Replace” overwrites the file on the server; “Keep both” uploads the new one under a different name."))
             }
             .alert(promptTitle, isPresented: Binding(get: { prompt != nil }, set: { if !$0 { prompt = nil } }), presenting: prompt) { p in
                 promptActions(p)
@@ -894,17 +892,17 @@ struct FilesScreen: View {
                 Text(promptMessage(p))
             }
         }
-        .alert("Passwort für \(model.address)", isPresented: $askPassword) {
-            SecureField("Passwort", text: $password)
-            Button("Verbinden") {
+        .alert(tr("Passwort für \(model.address)", "Password for \(model.address)"), isPresented: $askPassword) {
+            SecureField(tr("Passwort", "Password"), text: $password)
+            Button(tr("Verbinden", "Connect")) {
                 model.connect(password: password)
                 password = ""
             }
-            Button("Abbrechen", role: .cancel) { password = "" }
+            Button(tr("Abbrechen", "Cancel"), role: .cancel) { password = "" }
         } message: {
-            Text("Das Passwort wird nicht gespeichert.")
+            Text(tr("Das Passwort wird nicht gespeichert.", "The password is not saved."))
         }
-        .alert("Hinweis", isPresented: Binding(get: { model.notice != nil }, set: { if !$0 { model.notice = nil } })) {
+        .alert(tr("Hinweis", "Note"), isPresented: Binding(get: { model.notice != nil }, set: { if !$0 { model.notice = nil } })) {
             Button("OK", role: .cancel) {}
         } message: {
             Text(model.notice ?? "")
@@ -912,7 +910,7 @@ struct FilesScreen: View {
         .fileImporter(isPresented: $importing, allowedContentTypes: importingFolder ? [.folder] : [.item], allowsMultipleSelection: !importingFolder) { result in
             switch result {
             case .success(let urls): model.upload(urls)
-            case .failure(let error): model.notice = "Die Auswahl ließ sich nicht öffnen: \(error.localizedDescription)"
+            case .failure(let error): model.notice = tr("Die Auswahl ließ sich nicht öffnen: \(error.localizedDescription)", "The selection could not be opened: \(error.localizedDescription)")
             }
         }
         .quickLookPreview($model.preview)
@@ -923,11 +921,6 @@ struct FilesScreen: View {
         .sheet(item: $model.sharing) { handout in
             ShareSheet(url: handout.url) { model.sharing = nil }
                 .ignoresSafeArea()
-        }
-        // The app's lock screen lies under this cover: the same rule here, or the
-        // files would show past it (locked, or hidden while in the app switcher).
-        .overlay {
-            if lock.locked || (lock.enabled && scenePhase != .active) { LockScreen() }
         }
         .onAppear { model.start(app: app) }
         .onDisappear {
@@ -953,26 +946,15 @@ struct FilesScreen: View {
     // MARK: Parts
 
     private var statusBar: some View {
-        HStack(spacing: 8) {
-            Circle().fill(statusColor).frame(width: 8, height: 8)
-            Text(model.address)
-                .font(.system(.caption, design: .monospaced))
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .truncationMode(.middle)
-            Spacer(minLength: 0)
-            if model.loading || model.phase == .connecting { ProgressView().controlSize(.small) }
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 7)
-        .background(Theme.surface)
+        HausStatusleiste(zustand: state, text: model.address, technisch: true, laeuft: model.loading || model.phase == .connecting)
     }
 
-    private var statusColor: Color {
+    private var state: HausZustand {
         switch model.phase {
-        case .ready: return model.listError == nil ? Theme.accent : Theme.warn
-        case .failed: return Theme.danger
-        case .connecting, .needsPassword: return Theme.warn
+        case .ready: return model.listError == nil ? .gruen : .gelb
+        case .failed: return .rot
+        case .needsPassword: return .gelb
+        case .connecting: return .grau
         }
     }
 
@@ -983,30 +965,27 @@ struct FilesScreen: View {
             pathBar
             list
         case .connecting:
-            message(title: "Verbinde mit \(model.address) …", text: nil, button: nil) {}
+            message(title: tr("Verbinde mit \(model.address) …", "Connecting to \(model.address) …"), text: nil, button: nil) {}
         case .needsPassword:
-            message(title: "Wartet auf Passwort", text: target.kind == .rustdesk ? "Für RustDesk ist an diesem Host kein Kennwort gespeichert." : isShare ? "Für die Dateifreigabe dieses Hosts ist kein Passwort gespeichert." : "Für diesen Host ist weder ein Schlüssel noch ein Passwort gespeichert.", button: "Passwort eingeben") {
+            message(title: tr("Wartet auf Passwort", "Waiting for password"), text: target.kind == .rustdesk ? tr("Für RustDesk ist an diesem Host kein Kennwort gespeichert.", "No RustDesk password is saved for this host.") : isShare ? tr("Für die Dateifreigabe dieses Hosts ist kein Passwort gespeichert.", "No password is saved for this host's file share.") : tr("Für diesen Host ist weder ein Schlüssel noch ein Passwort gespeichert.", "Neither a key nor a password is saved for this host."), button: tr("Passwort eingeben", "Enter password")) {
                 showPasswordPrompt()
             }
         case .failed(let text):
-            message(title: isShare ? "Die Dateifreigabe konnte nicht geöffnet werden" : "Die Dateien konnten nicht geöffnet werden", text: text, button: "Neu verbinden") {
+            message(title: isShare ? tr("Die Dateifreigabe konnte nicht geöffnet werden", "The file share could not be opened") : tr("Die Dateien konnten nicht geöffnet werden", "The files could not be opened"), text: text, button: tr("Neu verbinden", "Reconnect")) {
                 model.connect()
             }
         }
     }
 
+    @ViewBuilder
     private func message(title: String, text: String?, button: String?, action: @escaping () -> Void) -> some View {
-        VStack(spacing: 10) {
-            Text(title).font(.headline).multilineTextAlignment(.center)
-            if let text {
-                Text(text).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
+        if let button {
+            HausHinweis(zustand: state, titel: title, text: text) {
+                Button(button, action: action).buttonStyle(.haupt)
             }
-            if let button {
-                Button(button, action: action).buttonStyle(.borderedProminent).foregroundStyle(Theme.terminal)
-            }
+        } else {
+            HausWarten(text: title)
         }
-        .padding(24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     /// Where the list is: one step up, and every folder on the way as a button.
@@ -1014,22 +993,22 @@ struct FilesScreen: View {
         let crumbs = RemotePath.crumbs(model.path)
         return HStack(spacing: 0) {
             Button { model.up() } label: {
-                Image(systemName: "arrow.up").frame(width: 40, height: 34)
+                Image(systemName: "arrow.up").frame(width: 48, height: 44)
             }
             .disabled(model.path == "/")
-            .accessibilityLabel("Eine Ebene höher")
+            .accessibilityLabel(tr("Eine Ebene höher", "Up one level"))
             ScrollViewReader { proxy in
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 2) {
                         ForEach(Array(crumbs.enumerated()), id: \.offset) { i, crumb in
                             if i > 1 {
-                                Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.tertiary)
+                                Image(systemName: "chevron.right").font(.footnote).foregroundStyle(Haus.sehrLeise)
                             }
                             Button(crumb.name) { model.open(crumb.path) }
-                                .font(.system(.footnote, design: .monospaced))
-                                .foregroundStyle(i == crumbs.count - 1 ? Color.primary : Theme.accent)
-                                .padding(.horizontal, 5)
-                                .padding(.vertical, 8)
+                                .font(.footnote.monospaced())
+                                .foregroundStyle(i == crumbs.count - 1 ? Haus.text : Haus.mint)
+                                .padding(.horizontal, 6)
+                                .frame(minHeight: 44)
                                 .id(i)
                         }
                     }
@@ -1048,13 +1027,13 @@ struct FilesScreen: View {
     private var list: some View {
         let shown = visible
         let hidden = model.entries.count - shown.count
-        return List {
+        return HausListe {
             if let error = model.listError {
                 Section {
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("Der Ordner konnte nicht gelesen werden").font(.headline)
-                        Text(error).font(.subheadline).foregroundStyle(.secondary)
-                        Button("Noch einmal versuchen") { Task { await model.refresh() } }
+                        Label { Text(tr("Der Ordner konnte nicht gelesen werden", "The folder could not be read")).font(.headline) } icon: { HausForm(.gelb) }
+                        Text(error).font(.subheadline).foregroundStyle(Haus.leise)
+                        Button(tr("Noch einmal versuchen", "Try again")) { Task { await model.refresh() } }
                     }
                     .padding(.vertical, 6)
                 }
@@ -1065,7 +1044,7 @@ struct FilesScreen: View {
                 }
             } footer: {
                 if model.listError == nil {
-                    Text(footer(shown: shown.count, hidden: hidden))
+                    HausFuss(footer(shown: shown.count, hidden: hidden))
                 }
             }
         }
@@ -1074,11 +1053,11 @@ struct FilesScreen: View {
 
     private func footer(shown: Int, hidden: Int) -> String {
         if model.atShareList {
-            return shown == 0 ? "Der Server zeigt für diesen Benutzer keine Freigaben." : (shown == 1 ? "1 Freigabe" : "\(shown) Freigaben")
+            return shown == 0 ? tr("Der Server zeigt für diesen Benutzer keine Freigaben.", "The server shows no shares for this user.") : (shown == 1 ? tr("1 Freigabe", "1 share") : tr("\(shown) Freigaben", "\(shown) shares"))
         }
-        var text = shown == 0 ? "Dieser Ordner ist leer." : (shown == 1 ? "1 Eintrag" : "\(shown) Einträge")
+        var text = shown == 0 ? tr("Dieser Ordner ist leer.", "This folder is empty.") : (shown == 1 ? tr("1 Eintrag", "1 item") : tr("\(shown) Einträge", "\(shown) items"))
         if hidden > 0 {
-            text += shown == 0 ? " \(hidden) versteckte Einträge sind ausgeblendet." : " · \(hidden) versteckte ausgeblendet"
+            text += shown == 0 ? tr(" \(hidden) versteckte Einträge sind ausgeblendet.", " \(hidden) hidden items are not shown.") : tr(" · \(hidden) versteckte ausgeblendet", " · \(hidden) hidden")
         }
         return text
     }
@@ -1093,29 +1072,29 @@ struct FilesScreen: View {
             // A share in the list of shares is neither deleted nor renamed from here.
             if !model.atShareList {
                 // Asks first, so not the kind of button that makes the row vanish.
-                Button("Löschen") { ask(.delete(entry)) }.tint(Theme.danger)
-                Button("Umbenennen") { ask(.rename(entry)) }.tint(.blue)
+                Button(tr("Löschen", "Delete")) { ask(.delete(entry)) }.tint(Theme.danger)
+                Button(tr("Umbenennen", "Rename")) { ask(.rename(entry)) }.tint(Haus.grau)
             }
         }
         .swipeActions(edge: .leading) {
             if !entry.isDirectory {
-                Button("Sichern") { model.fetch(entry, for: .save) }.tint(Theme.accent)
+                Button(tr("Sichern", "Save")) { model.fetch(entry, for: .save) }.tint(Theme.accent)
             }
         }
         .contextMenu {
             if entry.isDirectory {
-                Button("Öffnen", systemImage: "folder") { model.open(entry.path) }
+                Button(tr("Öffnen", "Open"), systemImage: "folder") { model.open(entry.path) }
             } else {
-                Button("Vorschau", systemImage: "eye") { model.fetch(entry, for: .preview) }
-                Button("In Dateien sichern", systemImage: "square.and.arrow.down") { model.fetch(entry, for: .save) }
-                Button("Teilen", systemImage: "square.and.arrow.up") { model.fetch(entry, for: .share) }
+                Button(tr("Vorschau", "Preview"), systemImage: "eye") { model.fetch(entry, for: .preview) }
+                Button(tr("In Dateien sichern", "Save to Files"), systemImage: "square.and.arrow.down") { model.fetch(entry, for: .save) }
+                Button(tr("Teilen", "Share"), systemImage: "square.and.arrow.up") { model.fetch(entry, for: .share) }
             }
             if !model.atShareList {
-                Button("Umbenennen", systemImage: "pencil") { ask(.rename(entry)) }
+                Button(tr("Umbenennen", "Rename"), systemImage: "pencil") { ask(.rename(entry)) }
             }
-            Button("Pfad kopieren", systemImage: "doc.on.doc") { UIPasteboard.general.string = entry.path }
+            Button(tr("Pfad kopieren", "Copy path"), systemImage: "doc.on.doc") { UIPasteboard.general.string = entry.path }
             if !model.atShareList {
-                Button("Löschen", systemImage: "trash", role: .destructive) { ask(.delete(entry)) }
+                Button(tr("Löschen", "Delete"), systemImage: "trash", role: .destructive) { ask(.delete(entry)) }
             }
         }
     }
@@ -1123,42 +1102,42 @@ struct FilesScreen: View {
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
         ToolbarItem(placement: .cancellationAction) {
-            Button("Schließen") {
+            Button(tr("Schließen", "Close")) {
                 model.shutdown()
                 dismiss()
             }
         }
         ToolbarItemGroup(placement: .topBarTrailing) {
             Menu {
-                Button("Dateien hochladen …", systemImage: "doc.badge.arrow.up") {
+                Button(tr("Dateien hochladen …", "Upload files …"), systemImage: "doc.badge.arrow.up") {
                     importingFolder = false
                     importing = true
                 }
-                Button("Ordner hochladen …", systemImage: "folder") {
+                Button(tr("Ordner hochladen …", "Upload folder …"), systemImage: "folder") {
                     importingFolder = true
                     importing = true
                 }
             } label: {
-                Label("Hochladen", systemImage: "arrow.up.doc")
+                Label(tr("Hochladen", "Upload"), systemImage: "arrow.up.doc")
             }
             .disabled(model.phase != .ready || model.busy || model.atShareList)
             Menu {
-                Button("Neuer Ordner", systemImage: "folder.badge.plus") { ask(.newFolder) }
+                Button(tr("Neuer Ordner", "New folder"), systemImage: "folder.badge.plus") { ask(.newFolder) }
                     .disabled(model.atShareList)
-                Button("Aktualisieren", systemImage: "arrow.clockwise") { Task { await model.refresh() } }
+                Button(tr("Aktualisieren", "Refresh"), systemImage: "arrow.clockwise") { Task { await model.refresh() } }
                 Divider()
-                Button(isShare ? "Startordner" : "Heimatordner", systemImage: "house") { model.goHome() }
-                Button("Gehe zu Pfad …", systemImage: "arrow.turn.down.right") { ask(.goTo) }
-                Button("Pfad kopieren", systemImage: "doc.on.doc") { UIPasteboard.general.string = model.path }
+                Button(isShare ? tr("Startordner", "Start folder") : tr("Heimatordner", "Home folder"), systemImage: "house") { model.goHome() }
+                Button(tr("Gehe zu Pfad …", "Go to path …"), systemImage: "arrow.turn.down.right") { ask(.goTo) }
+                Button(tr("Pfad kopieren", "Copy path"), systemImage: "doc.on.doc") { UIPasteboard.general.string = model.path }
                 Divider()
                 Toggle(isOn: $showHidden) {
-                    Label("Versteckte Dateien zeigen", systemImage: "eye")
+                    Label(tr("Versteckte Dateien zeigen", "Show hidden files"), systemImage: "eye")
                 }
                 Divider()
-                Button("Neu verbinden", systemImage: "arrow.triangle.2.circlepath") { model.connect() }
+                Button(tr("Neu verbinden", "Reconnect"), systemImage: "arrow.triangle.2.circlepath") { model.connect() }
                     .disabled(model.busy)
             } label: {
-                Image(systemName: "ellipsis.circle")
+                Label(tr("Mehr", "More"), systemImage: "ellipsis.circle")
             }
             .disabled(model.phase != .ready)
         }
@@ -1180,15 +1159,15 @@ struct FilesScreen: View {
         switch p {
         case .newFolder:
             typed = ""
-            promptTitle = "Neuer Ordner"
+            promptTitle = tr("Neuer Ordner", "New folder")
         case .rename(let e):
             typed = e.name
-            promptTitle = "Umbenennen"
+            promptTitle = tr("Umbenennen", "Rename")
         case .delete(let e):
-            promptTitle = "„\(e.name)“ löschen?"
+            promptTitle = tr("„\(e.name)“ löschen?", "Delete “\(e.name)”?")
         case .goTo:
             typed = model.path
-            promptTitle = "Gehe zu Pfad"
+            promptTitle = tr("Gehe zu Pfad", "Go to path")
         }
         prompt = p
     }
@@ -1198,33 +1177,33 @@ struct FilesScreen: View {
         switch p {
         case .newFolder:
             TextField("Name", text: $typed).textInputAutocapitalization(.never).autocorrectionDisabled()
-            Button("Anlegen") { model.makeFolder(typed) }
-            Button("Abbrechen", role: .cancel) {}
+            Button(tr("Anlegen", "Create")) { model.makeFolder(typed) }
+            Button(tr("Abbrechen", "Cancel"), role: .cancel) {}
         case .rename(let e):
             TextField("Name", text: $typed).textInputAutocapitalization(.never).autocorrectionDisabled()
-            Button("Umbenennen") { model.rename(e, to: typed) }
-            Button("Abbrechen", role: .cancel) {}
+            Button(tr("Umbenennen", "Rename")) { model.rename(e, to: typed) }
+            Button(tr("Abbrechen", "Cancel"), role: .cancel) {}
         case .delete(let e):
-            Button("Löschen", role: .destructive) { model.delete(e) }
-            Button("Abbrechen", role: .cancel) {}
+            Button(tr("Löschen", "Delete"), role: .destructive) { model.delete(e) }
+            Button(tr("Abbrechen", "Cancel"), role: .cancel) {}
         case .goTo:
             TextField(isShare ? "/freigabe/ordner" : "/pfad/zum/ordner", text: $typed).textInputAutocapitalization(.never).autocorrectionDisabled()
-            Button("Öffnen") { model.go(to: typed) }
-            Button("Abbrechen", role: .cancel) {}
+            Button(tr("Öffnen", "Open")) { model.go(to: typed) }
+            Button(tr("Abbrechen", "Cancel"), role: .cancel) {}
         }
     }
 
     private func promptMessage(_ p: Prompt) -> String {
         switch p {
-        case .newFolder: return "Wird in \(model.path) angelegt."
-        case .rename(let e): return "Neuer Name für „\(e.name)“."
+        case .newFolder: return tr("Wird in \(model.path) angelegt.", "Will be created in \(model.path).")
+        case .rename(let e): return tr("Neuer Name für „\(e.name)“.", "New name for “\(e.name)”.")
         case .delete(let e):
-            if e.isLink { return "Die Verknüpfung wird auf dem Server gelöscht – nicht das, worauf sie zeigt. Das lässt sich nicht rückgängig machen." }
-            if e.isDirectory { return "Der Ordner wird auf dem Server gelöscht, wenn er leer ist. Das lässt sich nicht rückgängig machen." }
-            return "Die Datei wird auf dem Server gelöscht. Das lässt sich nicht rückgängig machen."
+            if e.isLink { return tr("Die Verknüpfung wird auf dem Server gelöscht – nicht das, worauf sie zeigt. Das lässt sich nicht rückgängig machen.", "The link is deleted on the server – not what it points to. This cannot be undone.") }
+            if e.isDirectory { return tr("Der Ordner wird auf dem Server gelöscht, wenn er leer ist. Das lässt sich nicht rückgängig machen.", "The folder is deleted on the server if it is empty. This cannot be undone.") }
+            return tr("Die Datei wird auf dem Server gelöscht. Das lässt sich nicht rückgängig machen.", "The file is deleted on the server. This cannot be undone.")
         case .goTo:
-            if isShare { return "Ein Pfad auf dem Server: zuerst die Freigabe, dann die Ordner, z. B. /Daten/Bilder. „/“ zeigt die Freigaben." }
-            return "Ein Pfad auf dem Server, z. B. /var/log oder ~/dokumente."
+            if isShare { return tr("Ein Pfad auf dem Server: zuerst die Freigabe, dann die Ordner, z. B. /Daten/Bilder. „/“ zeigt die Freigaben.", "A path on the server: first the share, then the folders, e.g. /Data/Pictures. “/” shows the shares.") }
+            return tr("Ein Pfad auf dem Server, z. B. /var/log oder ~/dokumente.", "A path on the server, e.g. /var/log or ~/documents.")
         }
     }
 }
@@ -1235,29 +1214,25 @@ struct FileRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: symbol)
-                .font(.system(size: 16, weight: .medium))
-                .foregroundStyle(entry.isDirectory ? Theme.accent : Theme.dim)
-                .frame(width: 34, height: 34)
-                .background((entry.isDirectory ? Theme.accent : Theme.dim).opacity(0.14), in: RoundedRectangle(cornerRadius: 8))
+            HausBild(symbol: symbol, farbe: entry.isDirectory ? Haus.text : Haus.sehrLeise)
                 .overlay(alignment: .bottomTrailing) {
                     if entry.isLink {
                         Image(systemName: "arrow.up.right.circle.fill")
-                            .font(.system(size: 12))
-                            .foregroundStyle(Theme.warn, Theme.background)
+                            .font(.footnote)
+                            .foregroundStyle(Haus.text, Haus.linie)
                             .offset(x: 3, y: 3)
                     }
                 }
             VStack(alignment: .leading, spacing: 2) {
-                Text(entry.name).foregroundStyle(Color.primary).lineLimit(1).truncationMode(.middle)
+                Text(entry.name).foregroundStyle(Haus.text).lineLimit(1).truncationMode(.middle)
                 Text(detail)
-                    .font(.system(.caption, design: .monospaced))
-                    .foregroundStyle(.secondary)
+                    .font(.footnote.monospaced())
+                    .foregroundStyle(Haus.leise)
                     .lineLimit(1)
             }
             Spacer(minLength: 4)
             if entry.isDirectory {
-                Image(systemName: "chevron.right").font(.footnote).foregroundStyle(.tertiary)
+                Image(systemName: "chevron.right").font(.footnote).foregroundStyle(Haus.sehrLeise)
             }
         }
         .contentShape(Rectangle())
@@ -1266,9 +1241,9 @@ struct FileRow: View {
     private var detail: String {
         var parts: [String] = []
         if entry.isDirectory {
-            parts.append(entry.isLink ? "Verknüpfung · Ordner" : "Ordner")
+            parts.append(entry.isLink ? tr("Verknüpfung · Ordner", "Link · Folder") : tr("Ordner", "Folder"))
         } else {
-            if entry.isLink { parts.append("Verknüpfung") }
+            if entry.isLink { parts.append(tr("Verknüpfung", "Link")) }
             if let size = entry.size { parts.append(FileBrowser.bytes(size)) }
         }
         if let date = entry.modified {
@@ -1309,15 +1284,15 @@ struct TransferBar: View {
                 if transfer.stopping {
                     ProgressView().controlSize(.small)
                 } else {
-                    Button("Abbrechen", action: cancel).font(.subheadline)
+                    Button(tr("Abbrechen", "Cancel"), action: cancel).font(.subheadline)
                 }
             }
             if let fraction = transfer.fraction {
                 ProgressView(value: fraction).tint(Theme.accent)
             }
             Text(detail)
-                .font(.system(.caption, design: .monospaced))
-                .foregroundStyle(.secondary)
+                .font(.footnote.monospaced())
+                .foregroundStyle(Haus.leise)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
@@ -1326,17 +1301,17 @@ struct TransferBar: View {
     }
 
     private var title: String {
-        var text = (transfer.upload ? "Lade hoch: " : "Lade: ") + transfer.name
-        if transfer.count > 1 { text += " (\(transfer.number) von \(transfer.count))" }
+        var text = (transfer.upload ? tr("Lade hoch: ", "Uploading: ") : tr("Lade: ", "Downloading: ")) + transfer.name
+        if transfer.count > 1 { text += tr(" (\(transfer.number) von \(transfer.count))", " (\(transfer.number) of \(transfer.count))") }
         return text
     }
 
     private var detail: String {
-        if transfer.stopping { return "Wird abgebrochen …" }
+        if transfer.stopping { return tr("Wird abgebrochen …", "Canceling …") }
         guard let total = transfer.total, let fraction = transfer.fraction else {
             return FileBrowser.bytes(transfer.done)
         }
-        return "\(FileBrowser.bytes(min(transfer.done, total))) von \(FileBrowser.bytes(total)) · \(Int(fraction * 100)) %"
+        return tr("\(FileBrowser.bytes(min(transfer.done, total))) von \(FileBrowser.bytes(total)) · \(Int(fraction * 100)) %", "\(FileBrowser.bytes(min(transfer.done, total))) of \(FileBrowser.bytes(total)) · \(Int(fraction * 100)) %")
     }
 }
 

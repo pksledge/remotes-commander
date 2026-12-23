@@ -1,0 +1,5 @@
+// Für ausliefern.sh (xcodebuild -xcconfig). Xcode 27.3 linkt über swiftc, der das SDK als
+// --sysroot an clang gibt; clang liest daraus keine SDK-Version und trägt das Mindest-iOS
+// ins Programm ein (sdk 26.0 statt 27.3). App Store Connect lehnt das ab (ITMS-90725,
+// Build 30 am 17.12.2026). Hier wird die Version dem Linker ausdrücklich genannt.
+OTHER_LDFLAGS[sdk=iphoneos*] = $(inherited) -Xlinker -platform_version -Xlinker ios -Xlinker $(IPHONEOS_DEPLOYMENT_TARGET) -Xlinker $(SDK_VERSION)

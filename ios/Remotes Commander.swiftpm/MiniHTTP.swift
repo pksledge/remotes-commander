@@ -24,16 +24,24 @@ enum MiniHTTP {
     enum Failure: LocalizedError {
         case badURL(String), unreachable(String), certificate(String, String), handshake(String, Int32), timeout, broken
 
+        /// The server could not be reached at all (as opposed to: it answered badly).
+        var isOffline: Bool {
+            switch self {
+            case .unreachable, .timeout: return true
+            default: return false
+            }
+        }
+
         var errorDescription: String? {
             switch self {
             case .badURL(let s): return s
-            case .unreachable(let host): return "Server \(host) nicht erreichbar – im Heimnetz oder über Tailscale verbunden?"
+            case .unreachable(let host): return tr("Server \(host) nicht erreichbar – im Heimnetz oder über Tailscale verbunden?", "Server \(host) not reachable – are you on the home network or connected via Tailscale?")
             case .certificate(let host, let why):
-                return "Das Zertifikat von „\(host)“ wird nicht anerkannt: \(why). Es wird nichts übertragen."
+                return tr("Das Zertifikat von „\(host)“ wird nicht anerkannt: \(why). Es wird nichts übertragen.", "The certificate of “\(host)” is not trusted: \(why). Nothing is transmitted.")
             case .handshake(let host, let status):
-                return "Die verschlüsselte Verbindung zu „\(host)“ kam nicht zustande – spricht der Server dort HTTPS, und stimmt der Name? (Fehler \(status)) Es wird nichts übertragen."
-            case .timeout: return "Der Server antwortet nicht."
-            case .broken: return "Unverständliche Antwort vom Server."
+                return tr("Die verschlüsselte Verbindung zu „\(host)“ kam nicht zustande – spricht der Server dort HTTPS, und stimmt der Name? (Fehler \(status)) Es wird nichts übertragen.", "The encrypted connection to “\(host)” could not be established – does the server speak HTTPS there, and is the name correct? (Error \(status)) Nothing is transmitted.")
+            case .timeout: return tr("Der Server antwortet nicht.", "The server is not responding.")
+            case .broken: return tr("Unverständliche Antwort vom Server.", "Unintelligible response from the server.")
             }
         }
     }
@@ -60,7 +68,7 @@ enum MiniHTTP {
         } else if u.lowercased().hasPrefix("http://") {
             u = String(u.dropFirst(7))
         } else if u.contains("://") {
-            throw Failure.badURL("Die Server-Adresse beginnt mit https:// oder http://.")
+            throw Failure.badURL(tr("Die Server-Adresse beginnt mit https:// oder http://.", "The server address starts with https:// or http://."))
         }
         var prefix = ""
         if let slash = u.firstIndex(of: "/") {
@@ -68,16 +76,16 @@ enum MiniHTTP {
             while prefix.hasSuffix("/") { prefix.removeLast() }
             u = String(u[..<slash])
         }
-        guard !u.isEmpty else { throw Failure.badURL("Die Server-Adresse fehlt.") }
+        guard !u.isEmpty else { throw Failure.badURL(tr("Die Server-Adresse fehlt.", "The server address is missing.")) }
         var host = u
         var port: UInt16 = tls ? 443 : 8797
         if let colon = u.lastIndex(of: ":"), !u[..<colon].contains(":") || u.hasPrefix("[") {
             host = String(u[..<colon])
-            guard let p = UInt16(u[u.index(after: colon)...]) else { throw Failure.badURL("Ungültiger Port.") }
+            guard let p = UInt16(u[u.index(after: colon)...]) else { throw Failure.badURL(tr("Ungültiger Port.", "Invalid port.")) }
             port = p
         }
         host = host.trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
-        guard !host.isEmpty else { throw Failure.badURL("Die Server-Adresse fehlt.") }
+        guard !host.isEmpty else { throw Failure.badURL(tr("Die Server-Adresse fehlt.", "The server address is missing.")) }
         return Address(tls: tls, host: host, port: port, prefix: prefix)
     }
 
@@ -117,13 +125,13 @@ enum MiniHTTP {
     static func certificateText(_ status: OSStatus) -> String? {
         switch status {
         case errSSLHostNameMismatch, -67602:
-            return "es ist nicht auf diesen Namen ausgestellt (Adresse mit dem Namen aus dem Zertifikat eintragen, nicht mit der IP)"
-        case errSSLCertExpired, errSSLPeerCertExpired, -67818: return "es ist abgelaufen"
-        case errSSLCertNotYetValid, -67819: return "es gilt noch nicht (stimmt die Uhr dieses Geräts?)"
+            return tr("es ist nicht auf diesen Namen ausgestellt (Adresse mit dem Namen aus dem Zertifikat eintragen, nicht mit der IP)", "it was not issued for this name (enter the address using the name from the certificate, not the IP)")
+        case errSSLCertExpired, errSSLPeerCertExpired, -67818: return tr("es ist abgelaufen", "it has expired")
+        case errSSLCertNotYetValid, -67819: return tr("es gilt noch nicht (stimmt die Uhr dieses Geräts?)", "it is not valid yet (is this device's clock correct?)")
         case errSSLXCertChainInvalid, errSSLUnknownRootCert, errSSLNoRootCert, errSSLPeerUnknownCA, -67843:
-            return "der Aussteller ist auf diesem Gerät nicht anerkannt (selbst ausgestellt?)"
+            return tr("der Aussteller ist auf diesem Gerät nicht anerkannt (selbst ausgestellt?)", "the issuer is not trusted on this device (self-signed?)")
         case errSSLBadCert, errSSLPeerBadCert, errSSLPeerCertUnknown:
-            return "es hält der Prüfung nicht stand (selbst ausgestellt, für einen anderen Namen oder beschädigt; Fehler \(status))"
+            return tr("es hält der Prüfung nicht stand (selbst ausgestellt, für einen anderen Namen oder beschädigt; Fehler \(status))", "it does not pass the check (self-signed, for another name or damaged; error \(status))")
         default:
             return nil
         }
@@ -268,10 +276,10 @@ enum MiniHTTP {
     /// German text for an error reply.
     static func explain(_ r: Reply) -> String {
         switch r.status {
-        case 401: return "Der Zugangsschlüssel stimmt nicht."
-        case 404: return "Diese Adresse gehört zu keinem Sync-Server von Remotes! Commander."
-        case 413: return "Die Daten sind zu groß für den Server."
-        default: return (r.json["error"] as? String).map { "Server: \($0)" } ?? "Server antwortet mit Fehler \(r.status)"
+        case 401: return tr("Der Zugangsschlüssel stimmt nicht.", "The access key is incorrect.")
+        case 404: return tr("Diese Adresse gehört zu keinem Sync-Server von Remotes! Commander.", "This address does not belong to any Remotes! Commander sync server.")
+        case 413: return tr("Die Daten sind zu groß für den Server.", "The data is too large for the server.")
+        default: return (r.json["error"] as? String).map { "Server: \($0)" } ?? tr("Server antwortet mit Fehler \(r.status)", "Server responds with error \(r.status)")
         }
     }
 }

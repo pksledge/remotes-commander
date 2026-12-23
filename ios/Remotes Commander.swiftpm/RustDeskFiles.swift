@@ -33,7 +33,7 @@ actor RustDeskFiles: RemoteFiles {
     /// Signs in to the peer and waits for its home folder (which it sends on its own).
     static func connect(rendezvous: String, relay: String, key: String, peer: String, password: String, name: String) async throws -> RustDeskFiles {
         guard let link = RustDeskLink.files(rendezvous: rendezvous, relay: relay, key: key, peer: peer, password: password, name: name) else {
-            throw Failure(kind: .refused, text: "Dateien gehen über RustDesk nur mit RustDesks eigener Bibliothek – diese Fassung der App hat den eigenen Kern.")
+            throw Failure(kind: .refused, text: tr("Dateien gehen über RustDesk nur mit RustDesks eigener Bibliothek – diese Fassung der App hat den eigenen Kern.", "Files via RustDesk only work with RustDesk's own library – this version of the app has its own core."))
         }
         // Signing in.
         let until = Date().addingTimeInterval(60)
@@ -44,17 +44,17 @@ actor RustDeskFiles: RemoteFiles {
                 break
             case .needPassword:
                 link.close()
-                throw Failure(kind: .signIn, text: text.isEmpty ? "Die Gegenstelle verlangt das RustDesk-Kennwort." : text)
+                throw Failure(kind: .signIn, text: text.isEmpty ? tr("Die Gegenstelle verlangt das RustDesk-Kennwort.", "The remote peer requires the RustDesk password.") : text)
             case .need2fa, .need2faAgain:
                 link.close()
-                throw Failure(kind: .needsCode, text: "Die Gegenstelle verlangt den Zwei-Faktor-Code. Einmal am Bildschirm verbinden und „Diesem Gerät vertrauen“ wählen – danach gehen die Dateien ohne Code.")
+                throw Failure(kind: .needsCode, text: tr("Die Gegenstelle verlangt den Zwei-Faktor-Code. Einmal am Bildschirm verbinden und „Diesem Gerät vertrauen“ wählen – danach gehen die Dateien ohne Code.", "The remote peer requires the two-factor code. Connect to the screen once and choose “Trust this device from now on” – after that, files work without a code."))
             case .failed, .closed:
                 link.close()
-                throw Failure(kind: .lost, text: text.isEmpty ? "Die Verbindung kam nicht zustande." : text)
+                throw Failure(kind: .lost, text: text.isEmpty ? tr("Die Verbindung kam nicht zustande.", "The connection could not be established.") : text)
             case .connecting:
                 if Date() > until {
                     link.close()
-                    throw Failure(kind: .lost, text: "Die Gegenstelle antwortet nicht (60 s).")
+                    throw Failure(kind: .lost, text: tr("Die Gegenstelle antwortet nicht (60 s).", "The remote peer is not responding (60 s)."))
                 }
                 try await Task.sleep(for: .milliseconds(100))
                 continue
@@ -101,7 +101,7 @@ actor RustDeskFiles: RemoteFiles {
             try await Task.sleep(for: .milliseconds(80))
             try alive()
             guard let l = RustDeskListing.parse(link.filesListing()), l.n > before else { continue }
-            if let e = l.error { throw Failure(kind: .refused, text: "Der Ordner lässt sich nicht lesen: \(e)") }
+            if let e = l.error { throw Failure(kind: .refused, text: tr("Der Ordner lässt sich nicht lesen: \(e)", "The folder cannot be read: \(e)")) }
             let shown = paths.local(l.path)
             return RemoteEntry.sorted(l.entries.map { e in
                 RemoteEntry(name: e.name, path: RemotePath.join(shown, e.name), isDirectory: e.isFolder, isLink: e.isLink,
@@ -109,7 +109,7 @@ actor RustDeskFiles: RemoteFiles {
                             permissions: nil, isHidden: e.hidden)
             })
         }
-        throw Failure(kind: .lost, text: "Die Gegenstelle hat den Ordner nicht geschickt (20 s).")
+        throw Failure(kind: .lost, text: tr("Die Gegenstelle hat den Ordner nicht geschickt (20 s).", "The remote peer did not send the folder (20 s)."))
     }
 
     func stat(_ path: String) async throws -> RemoteEntry? {
@@ -131,7 +131,7 @@ actor RustDeskFiles: RemoteFiles {
 
     func rename(_ old: String, to new: String) async throws {
         guard RemotePath.parent(old) == RemotePath.parent(new) else {
-            throw RemoteFailure.local("In einen anderen Ordner verschieben geht über RustDesk nicht – nur umbenennen.")
+            throw RemoteFailure.local(tr("In einen anderen Ordner verschieben geht über RustDesk nicht – nur umbenennen.", "Moving to another folder does not work via RustDesk – only renaming."))
         }
         if try await exists(new) { throw RemoteFailure.exists(RemotePath.name(new)) }
         try await finish(link.filesRename(paths.remote(old), to: RemotePath.name(new)))
@@ -194,7 +194,7 @@ actor RustDeskFiles: RemoteFiles {
 
     /// Waits for a short job (new folder, delete, rename).
     private func finish(_ id: Int32) async throws {
-        guard id > 0 else { throw Failure(kind: .refused, text: "Die Gegenstelle hat die Anfrage nicht angenommen.") }
+        guard id > 0 else { throw Failure(kind: .refused, text: tr("Die Gegenstelle hat die Anfrage nicht angenommen.", "The remote peer did not accept the request.")) }
         let until = Date().addingTimeInterval(20)
         while Date() < until {
             try alive()
@@ -204,13 +204,13 @@ actor RustDeskFiles: RemoteFiles {
             case .running: try await Task.sleep(for: .milliseconds(60))
             }
         }
-        throw Failure(kind: .lost, text: "Die Gegenstelle hat nicht geantwortet (20 s).")
+        throw Failure(kind: .lost, text: tr("Die Gegenstelle hat nicht geantwortet (20 s).", "The remote peer did not respond (20 s)."))
     }
 
     /// Waits for a transfer, reporting its progress; gives up when nothing moves for a
     /// minute. Cancelling the task stops the transfer.
     private func transfer(_ id: Int32, known: UInt64?, progress: @escaping RemoteProgress) async throws -> UInt64 {
-        guard id > 0 else { throw Failure(kind: .refused, text: "Die Gegenstelle hat die Übertragung nicht angenommen.") }
+        guard id > 0 else { throw Failure(kind: .refused, text: tr("Die Gegenstelle hat die Übertragung nicht angenommen.", "The remote peer did not accept the transfer.")) }
         var last: UInt64 = 0
         var moved = Date()
         var reported = Date.distantPast
@@ -237,7 +237,7 @@ actor RustDeskFiles: RemoteFiles {
                 }
                 if Date().timeIntervalSince(moved) > 60 {
                     link.filesCancel(id)
-                    throw Failure(kind: .lost, text: "Die Übertragung steht seit einer Minute still.")
+                    throw Failure(kind: .lost, text: tr("Die Übertragung steht seit einer Minute still.", "The transfer has been stalled for a minute."))
                 }
                 if Date().timeIntervalSince(reported) >= 0.1 {
                     reported = Date()

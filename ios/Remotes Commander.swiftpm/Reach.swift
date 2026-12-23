@@ -23,11 +23,11 @@ enum Reach {
         /// In plain words, as in the Windows/Mac app.
         var text: String {
             switch self {
-            case .open(let ms): return "antwortet (\(ms) ms)"
-            case .refused: return "abgelehnt – der Rechner antwortet, aber auf dem Port lauscht kein Dienst"
-            case .timeout: return "keine Antwort (Zeitüberschreitung) – Rechner aus, Firewall dazwischen oder falscher Weg"
-            case .unresolved: return "lässt sich nicht auflösen (DNS) – Tippfehler, oder der Name gilt nur in einem anderen Netz"
-            case .failed(let why): return "nicht erreichbar (\(why))"
+            case .open(let ms): return tr("antwortet (\(ms) ms)", "responds (\(ms) ms)")
+            case .refused: return tr("abgelehnt – der Rechner antwortet, aber auf dem Port lauscht kein Dienst", "refused – the computer responds, but no service is listening on the port")
+            case .timeout: return tr("keine Antwort (Zeitüberschreitung) – Rechner aus, Firewall dazwischen oder falscher Weg", "no response (timed out) – computer off, firewall in between or wrong route")
+            case .unresolved: return tr("lässt sich nicht auflösen (DNS) – Tippfehler, oder der Name gilt nur in einem anderen Netz", "cannot be resolved (DNS) – typo, or the name is only valid on another network")
+            case .failed(let why): return tr("nicht erreichbar (\(why))", "not reachable (\(why))")
             }
         }
     }
@@ -37,7 +37,7 @@ enum Reach {
 
     /// Opens a TCP connection to the port and closes it again.
     static func knock(_ host: String, _ port: Int, timeout: Double = 2.0) async -> Knock {
-        guard !host.isEmpty, let p = NWEndpoint.Port(rawValue: UInt16(clamping: port)), port > 0 else { return .failed("keine Adresse") }
+        guard !host.isEmpty, let p = NWEndpoint.Port(rawValue: UInt16(clamping: port)), port > 0 else { return .failed(tr("keine Adresse", "no address")) }
         let connection = NWConnection(host: NWEndpoint.Host(host), port: p, using: .tcp)
         let started = Date()
         let once = Once()
@@ -70,7 +70,7 @@ enum Reach {
             switch code {
             case .ECONNREFUSED: return .refused
             case .ETIMEDOUT: return .timeout
-            case .EHOSTUNREACH, .ENETUNREACH, .EHOSTDOWN, .ENETDOWN: return .failed("kein Weg dorthin")
+            case .EHOSTUNREACH, .ENETUNREACH, .EHOSTDOWN, .ENETDOWN: return .failed(tr("kein Weg dorthin", "no route there"))
             default: return .failed(error.localizedDescription)
             }
         default:
@@ -139,9 +139,9 @@ enum ConnectionCheck {
     static func probes(_ h: Host) -> [(name: String, kind: Reach.Kind?, port: Int)] {
         var out: [(String, Reach.Kind?, Int)] = []
         if h.ssh { out.append(("SSH", .ssh, 0)) }
-        if h.rdp { out.append(("Remotedesktop", nil, h.rdpPort == 0 ? 3389 : h.rdpPort)) }
+        if h.rdp { out.append((tr("Remotedesktop", "Remote Desktop"), nil, h.rdpPort == 0 ? 3389 : h.rdpPort)) }
         if h.vnc { out.append(("VNC", .vnc, 0)) }
-        if h.smb { out.append(("Dateifreigabe (SMB)", .smb, 0)) }
+        if h.smb { out.append((tr("Dateifreigabe (SMB)", "File share (SMB)"), .smb, 0)) }
         return out
     }
 
@@ -150,8 +150,8 @@ enum ConnectionCheck {
         let a = h.address.trimmingCharacters(in: .whitespaces)
         let b = h.address2.trimmingCharacters(in: .whitespaces)
         var out: [(String, String)] = []
-        if !a.isEmpty { out.append((b.isEmpty ? "Adresse" : "Erste Adresse", a)) }
-        if !b.isEmpty { out.append(("Zweite Adresse", b)) }
+        if !a.isEmpty { out.append((b.isEmpty ? tr("Adresse", "Address") : tr("Erste Adresse", "First address"), a)) }
+        if !b.isEmpty { out.append((tr("Zweite Adresse", "Second address"), b)) }
         return out
     }
 
@@ -169,10 +169,10 @@ enum ConnectionCheck {
         for (index, way) in ways(h).enumerated() {
             let cfg = SSHConfig.resolve(way.address, in: sshConfig)
             if let real = cfg.hostName, real != way.address {
-                await line(CheckLine(mark: .info, what: "\(way.label) · SSH-Alias", detail: "\(way.address) steht in der SSH-Konfiguration der App für \(real), Port \(cfg.port ?? 22)"))
+                await line(CheckLine(mark: .info, what: tr("\(way.label) · SSH-Alias", "\(way.label) · SSH alias"), detail: tr("\(way.address) steht in der SSH-Konfiguration der App für \(real), Port \(cfg.port ?? 22)", "\(way.address) stands for \(real), port \(cfg.port ?? 22), in the app's SSH configuration")))
             }
             if probes.isEmpty {
-                await line(CheckLine(mark: .info, what: way.label, detail: "\(way.address) – für diesen Host ist keine Verbindung mit eigenem Port eingerichtet"))
+                await line(CheckLine(mark: .info, what: way.label, detail: tr("\(way.address) – für diesen Host ist keine Verbindung mit eigenem Port eingerichtet", "\(way.address) – no connection with its own port is set up for this host")))
                 continue
             }
             var answered = false
@@ -188,8 +188,8 @@ enum ConnectionCheck {
                 if n == 0 { answered = result.answers }
                 if probe.kind == .ssh, result.answers {
                     let known = knownHosts.contains(KnownHosts.pattern(host: place.name, port: place.port))
-                    await line(CheckLine(mark: known ? .ok : .info, what: "\(way.label) · SSH-Hostschlüssel",
-                                         detail: known ? "Für \(place.name) ist ein Hostschlüssel bekannt; er wird beim Verbinden verglichen" : "Noch keiner bekannt – der erste wird beim Verbinden gemerkt"))
+                    await line(CheckLine(mark: known ? .ok : .info, what: tr("\(way.label) · SSH-Hostschlüssel", "\(way.label) · SSH host key"),
+                                         detail: known ? tr("Für \(place.name) ist ein Hostschlüssel bekannt; er wird beim Verbinden verglichen", "A host key is known for \(place.name); it is compared when connecting") : tr("Noch keiner bekannt – der erste wird beim Verbinden gemerkt", "None known yet – the first one is remembered when connecting")))
                 }
                 // Nothing behind a name that doesn't resolve: the other ports say the same.
                 if result == .unresolved { break }
@@ -198,7 +198,7 @@ enum ConnectionCheck {
             if taken == nil, answered, index == 0 || !firstAnswered { taken = way }
         }
         if h.ssh {
-            await line(CheckLine(mark: .info, what: "SSH-Anmeldung", detail: "Wird auf dem iPhone und iPad erst beim Verbinden geprüft; „Verbindung prüfen“ am PC oder Mac meldet sich dafür probeweise an"))
+            await line(CheckLine(mark: .info, what: tr("SSH-Anmeldung", "SSH login"), detail: tr("Wird auf dem iPhone und iPad erst beim Verbinden geprüft; „Verbindung prüfen“ am PC oder Mac meldet sich dafür probeweise an", "On iPhone and iPad this is only checked when connecting; “Check connection” on PC or Mac does a trial login for it")))
         }
         for page in h.web {
             guard let place = webPlace(page.origin) else { continue }
@@ -208,15 +208,15 @@ enum ConnectionCheck {
         if h.teamviewer {
             let id = !h.teamviewerId.filter(\.isNumber).isEmpty
             let link = Host.teamviewerSessionLink(h.teamviewerLink) != nil
-            let text = id ? "Öffnet die TeamViewer-App mit der ID\(link ? "; der Sitzungslink steht als eigene Zeile bereit" : "")"
-                : (link ? "Öffnet den Sitzungslink – in TeamViewer, wenn die App installiert ist, sonst im Browser" : "Weder ID noch gültiger Sitzungslink hinterlegt – eine Verbindung käme nicht zustande")
+            let text = id ? tr("Öffnet die TeamViewer-App mit der ID\(link ? "; der Sitzungslink steht als eigene Zeile bereit" : "")", "Opens the TeamViewer app with the ID\(link ? "; the session link is available as its own row" : "")")
+                : (link ? tr("Öffnet den Sitzungslink – in TeamViewer, wenn die App installiert ist, sonst im Browser", "Opens the session link – in TeamViewer if the app is installed, otherwise in the browser") : tr("Weder ID noch gültiger Sitzungslink hinterlegt – eine Verbindung käme nicht zustande", "Neither an ID nor a valid session link is saved – a connection would not be established"))
             await line(CheckLine(mark: id || link ? .info : .fail, what: "TeamViewer", detail: text))
         }
         if !probes.isEmpty, !ways(h).isEmpty {
             if let t = taken {
-                await line(CheckLine(mark: .info, what: "Weg der App", detail: "\(t.label): \(t.address)"))
+                await line(CheckLine(mark: .info, what: tr("Weg der App", "Route taken by the app"), detail: "\(t.label): \(t.address)"))
             } else {
-                await line(CheckLine(mark: .fail, what: "Weg der App", detail: "Keine Adresse antwortet – eine Verbindung käme nicht zustande"))
+                await line(CheckLine(mark: .fail, what: tr("Weg der App", "Route taken by the app"), detail: tr("Keine Adresse antwortet – eine Verbindung käme nicht zustande", "No address responds – a connection would not be established")))
             }
         }
     }
@@ -233,7 +233,18 @@ struct CheckSheet: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            HausListe {
+                if !lines.isEmpty || running {
+                    HausKopf {
+                        let v = CheckVerdict.of(lines)
+                        HausLage(zustand: running ? .grau : v.mark.zustand,
+                                 satz: running ? tr("Prüft …", "Checking …")
+                                     : v.mark == .fail ? tr("Etwas antwortet nicht", "Something does not answer")
+                                     : v.mark == .warn ? tr("Erreichbar, mit einem Hinweis", "Reachable, with a note")
+                                     : v.mark == .ok ? tr("Alles erreichbar", "Everything is reachable") : tr("Nichts mit eigenem Port zu prüfen", "Nothing with its own port to check"),
+                                 punkte: running || v.mark == .info || v.mark == .ok ? [] : [v.text])
+                    }
+                }
                 Section {
                     ForEach(lines) { l in
                         CheckLineRow(line: l)
@@ -241,23 +252,23 @@ struct CheckSheet: View {
                     if running {
                         HStack(spacing: 10) {
                             ProgressView().controlSize(.small)
-                            Text("prüft …").font(.footnote).foregroundStyle(.secondary)
+                            Text(tr("prüft …", "checking …")).font(.footnote).foregroundStyle(Haus.leise)
                         }
                     } else if lines.isEmpty {
-                        Text("Für diesen Host ist nichts eingerichtet, das sich prüfen ließe.").foregroundStyle(.secondary)
+                        Text(tr("Für diesen Host ist nichts eingerichtet, das sich prüfen ließe.", "Nothing that could be checked is set up for this host.")).foregroundStyle(Haus.leise)
                     }
                 } footer: {
-                    Text("Geprüft wird von diesem Gerät aus, mit dem Netz, in dem es gerade ist. Angemeldet wird dabei nirgends.")
+                    HausFuss(tr("Geprüft wird von diesem Gerät aus, mit dem Netz, in dem es gerade ist. Angemeldet wird dabei nirgends.", "The check runs from this device, on the network it is currently on. It does not sign in anywhere."))
                 }
             }
-            .navigationTitle("\(host.displayName) · Prüfung")
+            .navigationTitle(tr("\(host.displayName) · Prüfung", "\(host.displayName) · Check"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Schließen") { dismiss() }
+                    Button(tr("Schließen", "Close")) { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Noch einmal") { round += 1 }.disabled(running)
+                    Button(tr("Noch einmal", "Again")) { round += 1 }.disabled(running)
                 }
             }
             .task(id: round) {
@@ -299,8 +310,8 @@ struct ReachPresenter: ViewModifier {
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 9)
-                        .background(Theme.surface, in: Capsule())
-                        .overlay(Capsule().stroke(Theme.warn.opacity(0.6)))
+                        .background(Haus.gelbFlaeche, in: RoundedRectangle(cornerRadius: 12))
+                        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Haus.gelbLinie))
                         .padding(.bottom, 24)
                         .padding(.horizontal, 20)
                         .task(id: n) {

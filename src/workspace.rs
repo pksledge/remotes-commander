@@ -171,8 +171,8 @@ impl App {
         let Some(mut ws) = self.ws_edit.clone() else { return };
         let hosts: Vec<Host> = self.vault.hosts.iter().filter(|h| IN_TAB.iter().any(|p| h.has(*p))).cloned().collect();
         let (mut save, mut cancel, mut delete) = (false, false, false);
-        egui::Modal::new(egui::Id::unique("workspace")).show(ctx, |ui| {
-            ui.set_width(460.0);
+        crate::kit::modal(ctx, "workspace", |ui| {
+            ui.set_width(520.0);
             ui.heading(if ws.id == 0 { t!("Neuer Arbeitsbereich", "New workspace") } else { t!("Arbeitsbereich bearbeiten", "Edit workspace") });
             ui.label(RichText::new(t!("Zwei Verbindungen nebeneinander, mit einem Klick wieder geöffnet. Angemeldet wird wie sonst über den Host; fragt eine Seite nach dem zweiten Faktor, geben Sie ihn dort ein.", "Two connections side by side, reopened with one click. Sign-in works as usual via the host; if a page asks for the second factor, enter it there.")).small().color(theme::TEXT_DIM()));
             ui.add_space(10.0);
@@ -180,13 +180,13 @@ impl App {
             ui.add(egui::TextEdit::singleline(&mut ws.name).hint_text(t!("Server 1 · Proxmox", "Host machine 1 · Proxmox")).desired_width(f32::INFINITY));
             for (n, (title, pane)) in [(t!("Links", "Left"), &mut ws.left), (t!("Rechts", "Right"), &mut ws.right)].into_iter().enumerate() {
                 ui.add_space(10.0);
-                ui.label(RichText::new(title).strong());
+                crate::kit::eyebrow(ui, title);
                 pane_picker(ui, n, pane, &hosts);
             }
             ui.add_space(14.0);
             let ready = !ws.name.trim().is_empty() && pane_ready(&ws.left, &hosts) && pane_ready(&ws.right, &hosts);
             ui.horizontal(|ui| {
-                if ui.add_enabled(ready, egui::Button::new(RichText::new(t!("Speichern", "Save")).color(theme::ON_ACCENT())).fill(theme::ACCENT())).clicked() {
+                if ui.add_enabled(ready, accent_btn(t!("Speichern", "Save"))).clicked() {
                     save = true;
                 }
                 if ui.button(t!("Abbrechen", "Cancel")).clicked() {
@@ -194,7 +194,7 @@ impl App {
                 }
                 if ws.id != 0 {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.button(RichText::new(t!("Löschen", "Delete")).color(theme::DANGER())).clicked() {
+                        if crate::kit::danger_button(ui, t!("Löschen", "Delete")).clicked() {
                             delete = true;
                         }
                     });
@@ -215,8 +215,7 @@ impl App {
             self.dirty = true;
             self.ws_edit = None;
         } else if delete {
-            self.vault.workspaces.retain(|w| w.id != ws.id);
-            self.dirty = true;
+            self.confirm = Some(crate::app::Confirm::DeleteWorkspace(ws.id));
             self.ws_edit = None;
         } else if cancel {
             self.ws_edit = None;

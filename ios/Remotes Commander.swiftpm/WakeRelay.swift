@@ -21,13 +21,18 @@ enum WakeRelay {
         app.vault.hosts.filter { $0.ssh && !$0.address.trimmingCharacters(in: .whitespaces).isEmpty && $0.id != except }
     }
 
+    /// Whether what `wake` said means the packet went out, in either language.
+    static func wasSent(_ said: String) -> Bool {
+        said.hasPrefix("Weckpaket") || said.hasPrefix("Wake packet")
+    }
+
     /// Wakes `target` through `relay`; returns what to tell the person.
     @MainActor static func wake(_ target: Host, via relay: Host, app: AppState) async -> String {
         guard let mac = WakePlan.macHex(target.mac) else {
-            return "Die MAC-Adresse „\(target.mac)“ ist nicht lesbar (erwartet z. B. 00:11:22:33:44:55)."
+            return tr("Die MAC-Adresse „\(target.mac)“ ist nicht lesbar (erwartet z. B. 00:11:22:33:44:55).", "The MAC address “\(target.mac)” is not readable (expected e.g. 00:11:22:33:44:55).")
         }
         guard let command = WakePlan.command(macHex: mac, broadcasts: WakePlan.broadcasts(address: target.address, tags: target.tags)) else {
-            return "Das Weckpaket ließ sich nicht zusammenstellen."
+            return tr("Das Weckpaket ließ sich nicht zusammenstellen.", "The wake packet could not be put together.")
         }
         let password = relay.password.isEmpty ? nil : relay.password
         // Only the home address – not the second (Tailscale) one: no SSH from outside.
@@ -38,7 +43,7 @@ enum WakeRelay {
             way.address = address
             let t = TerminalSession.target(for: way, app: app)
             if t.key == nil && password == nil {
-                return "Für den Weckhost „\(relay.displayName)“ ist weder ein SSH-Schlüssel noch ein Kennwort hinterlegt."
+                return tr("Für den Weckhost „\(relay.displayName)“ ist weder ein SSH-Schlüssel noch ein Kennwort hinterlegt.", "Neither an SSH key nor a password is saved for the wake host “\(relay.displayName)”.")
             }
             // First a knock with a firm limit: a connection a firewall or a Tailscale rule
             // drops silently would otherwise keep the SSH sign-in waiting for over a minute.
@@ -55,19 +60,19 @@ enum WakeRelay {
             switch await run(command, host: t.host, port: t.port, user: t.user, key: t.key, password: password, pattern: pattern, known: known, learn: learn) {
             case .output(let out):
                 if out.contains(WakePlan.done) {
-                    return "Weckpaket für \(target.displayName) (\(WakePlan.pretty(mac))) über \(relay.displayName) gesendet. Ein Rechner braucht meist 10 bis 30 Sekunden, bis er antwortet."
+                    return tr("Weckpaket für \(target.displayName) (\(WakePlan.pretty(mac))) über \(relay.displayName) gesendet. Ein Rechner braucht meist 10 bis 30 Sekunden, bis er antwortet.", "Wake packet for \(target.displayName) (\(WakePlan.pretty(mac))) sent via \(relay.displayName). A computer usually takes 10 to 30 seconds to respond.")
                 }
                 let said = out.trimmingCharacters(in: .whitespacesAndNewlines)
                 return said.isEmpty || said.contains("python3")
-                    ? "Auf \(relay.displayName) fehlt python3 – damit sendet der Weckhost das Paket. Einen anderen Weckhost wählen (Einstellungen › Aufwecken)."
-                    : "\(relay.displayName) hat das Weckpaket nicht gesendet: \(String(said.prefix(200)))"
+                    ? tr("Auf \(relay.displayName) fehlt python3 – damit sendet der Weckhost das Paket. Einen anderen Weckhost wählen (Einstellungen › Aufwecken).", "\(relay.displayName) has no python3 – the wake host needs it to send the packet. Choose another wake host (Settings › Wake).")
+                    : tr("\(relay.displayName) hat das Weckpaket nicht gesendet: \(String(said.prefix(200)))", "\(relay.displayName) did not send the wake packet: \(String(said.prefix(200)))")
             case .failed(let why):
                 tried.append("\(t.host):\(t.port) \(why)")
             case .timedOut:
-                tried.append("\(t.host):\(t.port) Anmeldung ohne Antwort (\(Int(signInSeconds)) s)")
+                tried.append(tr("\(t.host):\(t.port) Anmeldung ohne Antwort (\(Int(signInSeconds)) s)", "\(t.host):\(t.port) no response to the login (\(Int(signInSeconds)) s)"))
             }
         }
-        return "Weckhost „\(relay.displayName)“ nicht erreichbar – \(tried.joined(separator: "; ")). Der Weckhost ist per SSH nur im Heimnetz erreichbar."
+        return tr("Weckhost „\(relay.displayName)“ nicht erreichbar – \(tried.joined(separator: "; ")). Der Weckhost ist per SSH nur im Heimnetz erreichbar.", "Wake host “\(relay.displayName)” not reachable – \(tried.joined(separator: "; ")). The wake host is only reachable via SSH on the home network.")
     }
 
     /// Whether the machine woke: knocks on its ports (SSH, Remotedesktop, VNC) at both
@@ -87,11 +92,11 @@ enum WakeRelay {
             if Task.isCancelled { return nil }
             for a in addresses {
                 for p in ports where await Reach.knock(a, p, timeout: 2).answers {
-                    return "\(h.displayName) antwortet nach \(Int(Date().timeIntervalSince(start))) s (\(a):\(p))."
+                    return tr("\(h.displayName) antwortet nach \(Int(Date().timeIntervalSince(start))) s (\(a):\(p)).", "\(h.displayName) responded after \(Int(Date().timeIntervalSince(start))) s (\(a):\(p)).")
                 }
             }
         }
-        return "\(h.displayName) antwortet nach \(seconds / 60) Minuten noch nicht. Der Weckruf ist rausgegangen – ob der Rechner aufwacht, hängt an seinem Wake-on-LAN (BIOS, Netzwerkkarte, Energiesparplan)."
+        return tr("\(h.displayName) antwortet nach \(seconds / 60) Minuten noch nicht. Der Weckruf ist rausgegangen – ob der Rechner aufwacht, hängt an seinem Wake-on-LAN (BIOS, Netzwerkkarte, Energiesparplan).", "\(h.displayName) has not responded after \(seconds / 60) minutes. The wake request went out – whether the computer wakes up depends on its Wake-on-LAN setup (BIOS, network card, power plan).")
     }
 
 
@@ -101,11 +106,11 @@ enum WakeRelay {
 
     private static func short(_ k: Reach.Knock) -> String {
         switch k {
-        case .timeout: return "keine Antwort (\(Int(knockSeconds)) s)"
-        case .refused: return "abgelehnt – dort lauscht kein SSH"
-        case .unresolved: return "Name nicht auflösbar"
+        case .timeout: return tr("keine Antwort (\(Int(knockSeconds)) s)", "no response (\(Int(knockSeconds)) s)")
+        case .refused: return tr("abgelehnt – dort lauscht kein SSH", "refused – no SSH is listening there")
+        case .unresolved: return tr("Name nicht auflösbar", "name cannot be resolved")
         case .failed(let why): return why
-        case .open: return "antwortet"
+        case .open: return tr("antwortet", "responds")
         }
     }
 
@@ -172,7 +177,7 @@ struct WakeFlow: ViewModifier {
     @State private var choosing: Host?
     @State private var running = false
     /// What the capsule says while it runs; while waiting for the machine it can be closed.
-    @State private var status = "Weckpaket wird gesendet …"
+    @State private var status = tr("Weckpaket wird gesendet …", "Sending wake packet …")
     @State private var waiting: Task<String?, Never>?
     @State private var result: String?
 
@@ -187,16 +192,16 @@ struct WakeFlow: ViewModifier {
                     choosing = h
                 }
             }
-            .confirmationDialog("Aufwecken über …", isPresented: Binding(get: { choosing != nil }, set: { if !$0 { choosing = nil } }), presenting: choosing) { h in
+            .confirmationDialog(tr("Aufwecken über …", "Wake via …"), isPresented: Binding(get: { choosing != nil }, set: { if !$0 { choosing = nil } }), presenting: choosing) { h in
                 ForEach(WakeRelay.candidates(app, except: h.id)) { relay in
                     Button(relay.displayName) {
                         WakeRelay.relayId = relay.id
                         start(h, via: relay)
                     }
                 }
-                Button("Abbrechen", role: .cancel) {}
+                Button(tr("Abbrechen", "Cancel"), role: .cancel) {}
             } message: { _ in
-                Text("Das Weckpaket kommt vom iPhone nicht ins Heimnetz – ein Rechner dort, der immer läuft, sendet es per SSH. Die Wahl gilt für dieses Gerät; ändern unter Einstellungen › Aufwecken.")
+                Text(tr("Das Weckpaket kommt vom iPhone nicht ins Heimnetz – ein Rechner dort, der immer läuft, sendet es per SSH. Die Wahl gilt für dieses Gerät; ändern unter Einstellungen › Aufwecken.", "The wake packet cannot get from the iPhone into the home network – a computer there that is always on sends it via SSH. The choice applies to this device; change it under Settings › Wake."))
             }
             .overlay(alignment: .bottom) {
                 if running {
@@ -207,10 +212,10 @@ struct WakeFlow: ViewModifier {
                             Button {
                                 waiting.cancel()
                             } label: {
-                                Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                                Image(systemName: "xmark.circle.fill").foregroundStyle(Haus.leise)
                             }
                             .buttonStyle(.plain)
-                            .accessibilityLabel("Nicht weiter warten")
+                            .accessibilityLabel(tr("Nicht weiter warten", "Stop waiting"))
                         }
                     }
                     .padding(.horizontal, 14).padding(.vertical, 9)
@@ -218,7 +223,7 @@ struct WakeFlow: ViewModifier {
                     .padding(.bottom, 24)
                 }
             }
-            .alert("Aufwecken", isPresented: Binding(get: { result != nil }, set: { if !$0 { result = nil } })) {
+            .alert(tr("Aufwecken", "Wake"), isPresented: Binding(get: { result != nil }, set: { if !$0 { result = nil } })) {
                 Button("OK", role: .cancel) {}
             } message: {
                 Text(result ?? "")
@@ -226,11 +231,11 @@ struct WakeFlow: ViewModifier {
     }
 
     private func start(_ h: Host, via relay: Host) {
-        status = "Weckpaket wird gesendet …"
+        status = tr("Weckpaket wird gesendet …", "Sending wake packet …")
         running = true
         Task {
             let said = await WakeRelay.wake(h, via: relay, app: app)
-            if said.hasPrefix("Weckpaket") {
+            if WakeRelay.wasSent(said) {
                 await settle(h, said)
                 return
             }
@@ -244,14 +249,14 @@ struct WakeFlow: ViewModifier {
     /// The packet went out: wait (up to 2 min, closable) whether the machine answers,
     /// then say both in one message.
     @MainActor private func settle(_ h: Host, _ sent: String) async {
-        status = "Gesendet – warte auf \(h.displayName) …"
+        status = tr("Gesendet – warte auf \(h.displayName) …", "Sent – waiting for \(h.displayName) …")
         let watch = Task { await WakeRelay.watch(h) }
         waiting = watch
         let seen = await watch.value
         waiting = nil
         running = false
         if let seen, !watch.isCancelled {
-            result = sent.replacingOccurrences(of: " Ein Rechner braucht meist 10 bis 30 Sekunden, bis er antwortet.", with: "") + "\n\n" + seen
+            result = sent.replacingOccurrences(of: tr(" Ein Rechner braucht meist 10 bis 30 Sekunden, bis er antwortet.", " A computer usually takes 10 to 30 seconds to respond."), with: "") + "\n\n" + seen
         } else {
             result = sent
         }

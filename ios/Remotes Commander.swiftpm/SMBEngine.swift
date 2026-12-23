@@ -28,7 +28,7 @@ struct SMBLogin: Sendable {
 // The password must never end up in a log or an error text: whatever prints a
 // login prints this.
 extension SMBLogin: CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
-    var description: String { "\(user.isEmpty ? "Gast" : user)@\(host)" + (port == 445 ? "" : ":\(port)") }
+    var description: String { tr("\(user.isEmpty ? "Gast" : user)@\(host)", "\(user.isEmpty ? "Guest" : user)@\(host)") + (port == 445 ? "" : ":\(port)") }
     var debugDescription: String { description }
     var customMirror: Mirror { Mirror(self, children: ["host": host, "port": port, "user": user]) }
 }
@@ -94,12 +94,12 @@ enum SMBFailure: Error, Equatable {
 }
 
 enum SMBText {
-    private static let lost = "Die Verbindung zum Server wurde getrennt."
+    private static var lost: String { tr("Die Verbindung zum Server wurde getrennt.", "The connection to the server was lost.") }
 
     /// What went wrong, in plain German. Has words for everything that comes
     /// out of `SMBConnection`.
     static func explain(_ error: Error) -> String? {
-        if error is CancellationError { return "Abgebrochen." }
+        if error is CancellationError { return tr("Abgebrochen.", "Canceled.") }
         if let e = error as? RemoteFailure { return e.text }
         if let e = error as? SMBFailure { return explain(e) }
         return nil
@@ -108,68 +108,68 @@ enum SMBText {
     private static func explain(_ e: SMBFailure) -> String {
         switch e {
         case .unreachable(.refused):
-            return "Der Server nimmt keine Verbindung für Dateifreigaben an (SMB, Port 445). Ist dort eine Freigabe eingerichtet?"
-        case .unreachable(.unknownName): return "Der Servername wurde nicht gefunden."
-        case .unreachable(.noRoute): return "Kein Netz zum Server."
-        case .unreachable(.other(let t)): return "Keine Verbindung zum Server (\(t))."
-        case .timeout: return "Der Server antwortet nicht."
+            return tr("Der Server nimmt keine Verbindung für Dateifreigaben an (SMB, Port 445). Ist dort eine Freigabe eingerichtet?", "The server does not accept connections for file shares (SMB, port 445). Is a share set up there?")
+        case .unreachable(.unknownName): return tr("Der Servername wurde nicht gefunden.", "The server name was not found.")
+        case .unreachable(.noRoute): return tr("Kein Netz zum Server.", "No network route to the server.")
+        case .unreachable(.other(let t)): return tr("Keine Verbindung zum Server (\(t)).", "No connection to the server (\(t)).")
+        case .timeout: return tr("Der Server antwortet nicht.", "The server is not responding.")
         case .smb1Only:
-            return "Der Server hat die Verbindung beim Aushandeln beendet. Vermutlich spricht er nur das veraltete SMB 1 – die App braucht SMB 2 oder 3."
-        case .signIn: return "Anmeldung abgelehnt – Benutzer oder Kennwort stimmt nicht."
+            return tr("Der Server hat die Verbindung beim Aushandeln beendet. Vermutlich spricht er nur das veraltete SMB 1 – die App braucht SMB 2 oder 3.", "The server ended the connection during negotiation. It probably only speaks the outdated SMB 1 – the app needs SMB 2 or 3.")
+        case .signIn: return tr("Anmeldung abgelehnt – Benutzer oder Kennwort stimmt nicht.", "Login rejected – user or password is incorrect.")
         case .account(let s): return account(s)
         case .guestSigning:
-            return "Der Server verlangt signierte Nachrichten, hat die Anmeldung aber nur als Gast angenommen. Stimmen Benutzername und Kennwort?"
-        case .shareNotFound(let n): return "Die Freigabe „\(n)“ gibt es auf dem Server nicht."
-        case .shareDenied(let n): return "Kein Zugriff auf die Freigabe „\(n)“ – der angemeldete Benutzer darf sie nicht öffnen."
+            return tr("Der Server verlangt signierte Nachrichten, hat die Anmeldung aber nur als Gast angenommen. Stimmen Benutzername und Kennwort?", "The server requires signed messages but accepted the login only as a guest. Are the username and password correct?")
+        case .shareNotFound(let n): return tr("Die Freigabe „\(n)“ gibt es auf dem Server nicht.", "The share “\(n)” does not exist on the server.")
+        case .shareDenied(let n): return tr("Kein Zugriff auf die Freigabe „\(n)“ – der angemeldete Benutzer darf sie nicht öffnen.", "No access to the share “\(n)” – the signed-in user is not allowed to open it.")
         case .noShareList(let why):
-            return "Der Server zeigt seine Freigaben nicht an. " + (why.isEmpty ? "" : why + " ")
-                + "Bitte die Freigabe am Host eintragen (Host bearbeiten › Dateifreigabe)."
-        case .shareLevel: return "Das geht nur in einer Freigabe – bitte zuerst eine öffnen."
+            return tr("Der Server zeigt seine Freigaben nicht an. ", "The server does not list its shares. ") + (why.isEmpty ? "" : why + " ")
+                + tr("Bitte die Freigabe am Host eintragen (Host bearbeiten › Dateifreigabe).", "Please enter the share in the host (Edit host › File share).")
+        case .shareLevel: return tr("Das geht nur in einer Freigabe – bitte zuerst eine öffnen.", "That only works inside a share – please open one first.")
         case .badName(let n):
-            return "„\(n)“ kann auf einer Freigabe nicht so heißen. Nicht erlaubt sind dort \\ / : * ? \" < > |"
+            return tr("„\(n)“ kann auf einer Freigabe nicht so heißen. Nicht erlaubt sind dort \\ / : * ? \" < > |", "“\(n)” is not a valid name on a share. Not allowed there: \\ / : * ? \" < > |")
         case .status(let s): return explain(status: s)
-        case .other(let t): return "Der Server meldet einen Fehler (\(t))."
+        case .other(let t): return tr("Der Server meldet einen Fehler (\(t)).", "The server reports an error (\(t)).")
         }
     }
 
     /// Why signing in was refused although the password may be right.
     private static func account(_ status: UInt32) -> String {
         switch status {
-        case 0xC000_0072: return "Anmeldung abgelehnt – das Benutzerkonto ist auf dem Server deaktiviert."
-        case 0xC000_0234: return "Anmeldung abgelehnt – das Benutzerkonto ist auf dem Server gesperrt (zu viele Fehlversuche)."
-        case 0xC000_0071, 0xC000_0224: return "Anmeldung abgelehnt – das Kennwort ist abgelaufen und muss am Server erneuert werden."
-        case 0xC000_0193: return "Anmeldung abgelehnt – das Benutzerkonto ist abgelaufen."
-        case 0xC000_006E: return "Anmeldung abgelehnt – der Server lässt dieses Konto über das Netz nicht zu (zum Beispiel ein Konto ohne Kennwort)."
-        case 0xC000_006F, 0xC000_0070, 0xC000_015B: return "Anmeldung abgelehnt – der Server lässt dieses Konto von hier oder zu dieser Zeit nicht zu."
-        case 0xC000_0022: return "Der Server verweigert die Anmeldung."
-        case 0xC000_00BB: return "Der Server lehnt die Art der Anmeldung ab (die App meldet sich mit Benutzer und Kennwort über NTLM an)."
-        default: return "Anmeldung abgelehnt (\(hex(status)))."
+        case 0xC000_0072: return tr("Anmeldung abgelehnt – das Benutzerkonto ist auf dem Server deaktiviert.", "Login rejected – the user account is disabled on the server.")
+        case 0xC000_0234: return tr("Anmeldung abgelehnt – das Benutzerkonto ist auf dem Server gesperrt (zu viele Fehlversuche).", "Login rejected – the user account is locked on the server (too many failed attempts).")
+        case 0xC000_0071, 0xC000_0224: return tr("Anmeldung abgelehnt – das Kennwort ist abgelaufen und muss am Server erneuert werden.", "Login rejected – the password has expired and must be renewed on the server.")
+        case 0xC000_0193: return tr("Anmeldung abgelehnt – das Benutzerkonto ist abgelaufen.", "Login rejected – the user account has expired.")
+        case 0xC000_006E: return tr("Anmeldung abgelehnt – der Server lässt dieses Konto über das Netz nicht zu (zum Beispiel ein Konto ohne Kennwort).", "Login rejected – the server does not allow this account over the network (for example an account without a password).")
+        case 0xC000_006F, 0xC000_0070, 0xC000_015B: return tr("Anmeldung abgelehnt – der Server lässt dieses Konto von hier oder zu dieser Zeit nicht zu.", "Login rejected – the server does not allow this account from here or at this time.")
+        case 0xC000_0022: return tr("Der Server verweigert die Anmeldung.", "The server refuses the login.")
+        case 0xC000_00BB: return tr("Der Server lehnt die Art der Anmeldung ab (die App meldet sich mit Benutzer und Kennwort über NTLM an).", "The server rejects the type of login (the app signs in with user and password via NTLM).")
+        default: return tr("Anmeldung abgelehnt (\(hex(status))).", "Login rejected (\(hex(status))).")
         }
     }
 
     /// The server's answer to a request (an NTSTATUS value).
     private static func explain(status: UInt32) -> String {
         switch status {
-        case 0xC000_0034, 0xC000_003A, 0xC000_000F: return "Die Datei oder der Ordner wurde auf dem Server nicht gefunden."
-        case 0xC000_0022: return "Keine Berechtigung – der angemeldete Benutzer darf das auf dem Server nicht."
-        case 0xC000_0035: return "Etwas mit diesem Namen gibt es dort schon."
-        case 0xC000_0033, 0xC000_0039: return "Diesen Namen lässt der Server nicht zu."
-        case 0xC000_0043, 0xC000_0054: return "Die Datei ist gerade woanders geöffnet und gesperrt."
-        case 0xC000_0056: return "Die Datei wird gerade gelöscht."
-        case 0xC000_007F, 0xC000_0044: return "Auf dem Server ist kein Platz mehr frei (oder das Kontingent des Benutzers ist erschöpft)."
-        case 0xC000_0101: return "Der Ordner ist nicht leer."
-        case 0xC000_0121: return "Das lässt sich nicht löschen – vermutlich ist es schreibgeschützt."
-        case 0xC000_00A2: return "Die Freigabe ist schreibgeschützt."
-        case 0xC000_00BA: return "Das ist auf dem Server ein Ordner, keine Datei."
-        case 0xC000_0103: return "Das ist auf dem Server kein Ordner."
-        case 0xC000_00CC: return "Die Freigabe gibt es auf dem Server nicht."
-        case 0xC000_006D: return "Anmeldung abgelehnt – Benutzer oder Kennwort stimmt nicht."
-        case 0xC000_00BB, 0xC000_0002, 0xC000_0010, 0xC000_000D: return "Der Server unterstützt diesen Vorgang nicht."
-        case 0xC000_00B5: return "Der Server hat zu lange gebraucht."
-        case 0xC000_0427: return "Das lässt das Dateisystem des Servers nicht zu (zum Beispiel eine zu große Datei)."
+        case 0xC000_0034, 0xC000_003A, 0xC000_000F: return tr("Die Datei oder der Ordner wurde auf dem Server nicht gefunden.", "The file or folder was not found on the server.")
+        case 0xC000_0022: return tr("Keine Berechtigung – der angemeldete Benutzer darf das auf dem Server nicht.", "No permission – the signed-in user is not allowed to do that on the server.")
+        case 0xC000_0035: return tr("Etwas mit diesem Namen gibt es dort schon.", "Something with this name already exists there.")
+        case 0xC000_0033, 0xC000_0039: return tr("Diesen Namen lässt der Server nicht zu.", "The server does not allow this name.")
+        case 0xC000_0043, 0xC000_0054: return tr("Die Datei ist gerade woanders geöffnet und gesperrt.", "The file is currently open and locked elsewhere.")
+        case 0xC000_0056: return tr("Die Datei wird gerade gelöscht.", "The file is currently being deleted.")
+        case 0xC000_007F, 0xC000_0044: return tr("Auf dem Server ist kein Platz mehr frei (oder das Kontingent des Benutzers ist erschöpft).", "There is no space left on the server (or the user's quota is used up).")
+        case 0xC000_0101: return tr("Der Ordner ist nicht leer.", "The folder is not empty.")
+        case 0xC000_0121: return tr("Das lässt sich nicht löschen – vermutlich ist es schreibgeschützt.", "This cannot be deleted – it is probably write-protected.")
+        case 0xC000_00A2: return tr("Die Freigabe ist schreibgeschützt.", "The share is write-protected.")
+        case 0xC000_00BA: return tr("Das ist auf dem Server ein Ordner, keine Datei.", "On the server this is a folder, not a file.")
+        case 0xC000_0103: return tr("Das ist auf dem Server kein Ordner.", "On the server this is not a folder.")
+        case 0xC000_00CC: return tr("Die Freigabe gibt es auf dem Server nicht.", "The share does not exist on the server.")
+        case 0xC000_006D: return tr("Anmeldung abgelehnt – Benutzer oder Kennwort stimmt nicht.", "Login rejected – user or password is incorrect.")
+        case 0xC000_00BB, 0xC000_0002, 0xC000_0010, 0xC000_000D: return tr("Der Server unterstützt diesen Vorgang nicht.", "The server does not support this operation.")
+        case 0xC000_00B5: return tr("Der Server hat zu lange gebraucht.", "The server took too long.")
+        case 0xC000_0427: return tr("Das lässt das Dateisystem des Servers nicht zu (zum Beispiel eine zu große Datei).", "The server's file system does not allow this (for example a file that is too large).")
         default:
             if sessionGone(status) { return lost }
-            return "Der Server meldet einen Fehler (\(hex(status)))."
+            return tr("Der Server meldet einen Fehler (\(hex(status))).", "The server reports an error (\(hex(status))).")
         }
     }
 
@@ -594,7 +594,7 @@ actor SMBConnection {
         let old = Self.clean(old), new = Self.clean(new)
         guard let (share, from) = Self.split(old), let (other, to) = Self.split(new), !from.isEmpty, !to.isEmpty else { throw SMBFailure.shareLevel }
         guard share.lowercased() == other.lowercased() else {
-            throw RemoteFailure.local("Von einer Freigabe in eine andere lässt sich hier nichts verschieben.")
+            throw RemoteFailure.local(tr("Von einer Freigabe in eine andere lässt sich hier nichts verschieben.", "Nothing can be moved from one share to another here."))
         }
         let name = RemotePath.name(new)
         guard Self.isValidName(name) else { throw SMBFailure.badName(name) }
@@ -829,7 +829,7 @@ actor SMBConnection {
                 throw CocoaError(.fileWriteUnknown)
             }
         } catch {
-            throw RemoteFailure.local("Die Datei ließ sich auf diesem Gerät nicht anlegen: \(error.localizedDescription)")
+            throw RemoteFailure.local(tr("Die Datei ließ sich auf diesem Gerät nicht anlegen: \(error.localizedDescription)", "The file could not be created on this device: \(error.localizedDescription)"))
         }
         await progress(0, total)
         let meter = Meter(total: total, halt: halt, progress: progress)
@@ -845,7 +845,7 @@ actor SMBConnection {
             // The server's answer first; what is left went wrong on this side.
             let translated = SMBFault.translate(error)
             if case SMBFailure.other(let text) = translated {
-                throw RemoteFailure.local("Die Datei ließ sich auf diesem Gerät nicht schreiben – ist der Speicher voll? (\(text))")
+                throw RemoteFailure.local(tr("Die Datei ließ sich auf diesem Gerät nicht schreiben – ist der Speicher voll? (\(text))", "The file could not be written on this device – is the storage full? (\(text))"))
             }
             throw translated
         }
@@ -868,7 +868,7 @@ actor SMBConnection {
             // Asked here, for an answer in plain words; the library reads the file itself.
             try FileHandle(forReadingFrom: local).close()
         } catch {
-            throw RemoteFailure.local("„\(local.lastPathComponent)“ ließ sich auf diesem Gerät nicht lesen: \(error.localizedDescription)")
+            throw RemoteFailure.local(tr("„\(local.lastPathComponent)“ ließ sich auf diesem Gerät nicht lesen: \(error.localizedDescription)", "“\(local.lastPathComponent)” could not be read on this device: \(error.localizedDescription)"))
         }
         let total = (try? local.resourceValues(forKeys: [.fileSizeKey]))?.fileSize.map { UInt64($0) }
 

@@ -26,7 +26,7 @@ struct TerminalViewBox: UIViewRepresentable {
         let tv = KeyboardTerminalView(frame: .zero)
         tv.terminalDelegate = context.coordinator
         tv.font = UIFont.monospacedSystemFont(ofSize: fontSize, weight: .regular)
-        tv.nativeBackgroundColor = UIColor(red: 0x12 / 255, green: 0x13 / 255, blue: 0x1b / 255, alpha: 1)
+        tv.nativeBackgroundColor = UIColor(red: 0x04 / 255, green: 0x07 / 255, blue: 0x0a / 255, alpha: 1)
         tv.nativeForegroundColor = UIColor(red: 0xd6 / 255, green: 0xda / 255, blue: 0xe3 / 255, alpha: 1)
         session.attach(tv)
         context.coordinator.focus = focus
@@ -133,10 +133,10 @@ struct TerminalScreen: View {
                 snippetMenu
                 Menu {
                     // The host's files, over a connection of their own: the terminal goes on beside them.
-                    Button("Dateien", systemImage: "folder") { files = FilesTarget(host: session.host) }
+                    Button(tr("Dateien", "Files"), systemImage: "folder") { files = FilesTarget(host: session.host) }
                     Divider()
-                    Button("Neu verbinden", systemImage: "arrow.clockwise") { reconnect() }
-                    Button("Trennen", systemImage: "xmark.circle", role: .destructive) { session.disconnect() }
+                    Button(tr("Neu verbinden", "Reconnect"), systemImage: "arrow.clockwise") { reconnect() }
+                    Button(tr("Trennen", "Disconnect"), systemImage: "xmark.circle", role: .destructive) { session.disconnect() }
                     Divider()
                     // tmux on the server keeps what runs alive through a lost
                     // connection; counts from the next connect of this host.
@@ -144,31 +144,31 @@ struct TerminalScreen: View {
                         get: { app.usesTmux(session.host) },
                         set: { app.setTmux($0, for: session.host) }
                     )) {
-                        Label("In tmux ausführen (übersteht Abbrüche)", systemImage: "rectangle.stack")
+                        Label(tr("In tmux ausführen (übersteht Abbrüche)", "Run in tmux (survives disconnects)"), systemImage: "rectangle.stack")
                     }
                     if app.usesTmux(session.host), session.status == .connected {
-                        Button("tmux-Sitzung \(session.tmuxName) beenden", systemImage: "trash", role: .destructive) {
+                        Button(tr("tmux-Sitzung \(session.tmuxName) beenden", "End tmux session \(session.tmuxName)"), systemImage: "trash", role: .destructive) {
                             session.endTmuxSession()
                         }
                     }
                     Divider()
-                    Button("Schrift größer", systemImage: "textformat.size.larger") { setFont(fontSize + 1) }
-                    Button("Schrift kleiner", systemImage: "textformat.size.smaller") { setFont(fontSize - 1) }
-                    Button("Strg+C senden", systemImage: "stop.circle") { session.send([0x03]) }
+                    Button(tr("Schrift größer", "Larger text"), systemImage: "textformat.size.larger") { setFont(fontSize + 1) }
+                    Button(tr("Schrift kleiner", "Smaller text"), systemImage: "textformat.size.smaller") { setFont(fontSize - 1) }
+                    Button(tr("Strg+C senden", "Send Ctrl+C"), systemImage: "stop.circle") { session.send([0x03]) }
                 } label: {
-                    Image(systemName: "ellipsis.circle")
+                    Label(tr("Mehr", "More"), systemImage: "ellipsis.circle")
                 }
             }
         }
-        .alert("Passwort für \(session.target.user)@\(session.target.host)", isPresented: $askPassword) {
-            SecureField("Passwort", text: $password)
-            Button("Verbinden") {
+        .alert(tr("Passwort für \(session.target.user)@\(session.target.host)", "Password for \(session.target.user)@\(session.target.host)"), isPresented: $askPassword) {
+            SecureField(tr("Passwort", "Password"), text: $password)
+            Button(tr("Verbinden", "Connect")) {
                 session.connect(password: password)
                 password = ""
             }
-            Button("Abbrechen", role: .cancel) {}
+            Button(tr("Abbrechen", "Cancel"), role: .cancel) {}
         } message: {
-            Text("Das Passwort wird nicht gespeichert.")
+            Text(tr("Das Passwort wird nicht gespeichert.", "The password is not saved."))
         }
         .sheet(item: $pending) { p in PlaceholderSheet(pending: p) }
         .fullScreenCover(item: $files) { t in FilesScreen(target: t) }
@@ -197,41 +197,27 @@ struct TerminalScreen: View {
     @State private var started = false
 
     private var statusBar: some View {
-        HStack(spacing: 8) {
-            Circle().fill(statusColor).frame(width: 8, height: 8)
-            Text(statusText).font(.caption).foregroundStyle(.secondary).lineLimit(2)
-            Spacer()
-            if case .failed = session.status {
-                Button("Neu verbinden") { reconnect() }.font(.caption)
-            } else if case .ended = session.status {
-                Button("Neu verbinden") { reconnect() }.font(.caption)
-            } else if case .reconnecting = session.status {
-                ProgressView().controlSize(.small)
+        HausStatusleiste(zustand: session.status.zustand, text: statusText, laeuft: session.status.laeuft) {
+            switch session.status {
+            case .failed, .ended:
+                Button(tr("Neu verbinden", "Reconnect")) { reconnect() }
+                    .font(.subheadline.weight(.semibold)).tint(Haus.mint).frame(minHeight: 44)
+            case .needsPassword:
+                Button(tr("Passwort eingeben", "Enter password")) { askPassword = true }
+                    .font(.subheadline.weight(.semibold)).tint(Haus.mint).frame(minHeight: 44)
+            default: EmptyView()
             }
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 6)
-        .background(Theme.background)
-    }
-
-    // SwiftTerm hat einen eigenen Typ `Color`, daher ausdrücklich SwiftUI.
-    private var statusColor: SwiftUI.Color {
-        switch session.status {
-        case .connected: return Theme.accent
-        case .failed: return Theme.danger
-        case .connecting, .needsPassword, .reconnecting: return Theme.warn
-        case .ended: return .gray
         }
     }
 
     private var statusText: String {
         switch session.status {
-        case .needsPassword: return "Wartet auf Passwort"
-        case .connecting: return "Verbinde …"
+        case .needsPassword: return tr("Wartet auf Passwort", "Waiting for password")
+        case .connecting: return tr("Verbinde …", "Connecting …")
         case .connected:
-            return app.usesTmux(session.host) ? "Verbunden mit \(session.target.host) · tmux \(session.tmuxName)" : "Verbunden mit \(session.target.host)"
+            return app.usesTmux(session.host) ? tr("Verbunden mit \(session.target.host) · tmux \(session.tmuxName)", "Connected to \(session.target.host) · tmux \(session.tmuxName)") : tr("Verbunden mit \(session.target.host)", "Connected to \(session.target.host)")
         case .reconnecting(let n):
-            return app.isActive ? "Verbindung unterbrochen – verbinde neu (Versuch \(n))" : "Verbindung unterbrochen – verbinde neu, sobald die App vorn ist"
+            return app.isActive ? tr("Verbindung unterbrochen – verbinde neu (Versuch \(n))", "Connection lost – reconnecting (attempt \(n))") : tr("Verbindung unterbrochen – verbinde neu, sobald die App vorn ist", "Connection lost – reconnecting once the app is in front")
         case .ended(let s): return s
         case .failed(let s): return s
         }
@@ -239,20 +225,20 @@ struct TerminalScreen: View {
 
     private var snippetMenu: some View {
         Menu {
-            Section("Meine Snippets") {
+            Section(tr("Meine Snippets", "My snippets")) {
                 ForEach(app.vault.snippets) { s in
                     Button(s.name) { run(s.command) }
                 }
             }
             ForEach(Library.categories, id: \.self) { cat in
-                Menu(cat) {
+                Menu(tr(cat)) {
                     ForEach(Library.entries.filter { $0.category == cat }, id: \.name) { e in
-                        Button(e.name) { run(e.command) }
+                        Button(tr(e.name)) { run(e.command) }
                     }
                 }
             }
         } label: {
-            Image(systemName: "text.badge.plus")
+            Label(tr("Snippet einfügen", "Insert snippet"), systemImage: "text.badge.plus")
         }
     }
 
@@ -281,5 +267,36 @@ struct TerminalScreen: View {
         fontSize = min(max(size, 9), 28)
         app.vault.terminalFontSize = fontSize
         app.save()
+    }
+}
+
+extension TerminalSession.Status {
+    var zustand: HausZustand {
+        switch self {
+        case .connected: return .gruen
+        case .failed: return .rot
+        case .needsPassword, .reconnecting: return .gelb
+        case .connecting, .ended: return .grau
+        }
+    }
+
+    /// Something is under way by itself.
+    var laeuft: Bool {
+        switch self {
+        case .connecting, .reconnecting: return true
+        default: return false
+        }
+    }
+
+    /// In a word or two, for lists.
+    var wort: String {
+        switch self {
+        case .needsPassword: return tr("wartet auf das Passwort", "waiting for the password")
+        case .connecting: return tr("verbindet …", "connecting …")
+        case .connected: return tr("verbunden", "connected")
+        case .reconnecting: return tr("unterbrochen, verbindet neu …", "interrupted, reconnecting …")
+        case .ended: return tr("beendet", "ended")
+        case .failed: return tr("nicht verbunden", "not connected")
+        }
     }
 }

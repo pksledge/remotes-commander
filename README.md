@@ -22,7 +22,9 @@ ein Klick auf das Bild öffnet es auf YouTube:
 **Website:** [www.remotes-commander.de](https://www.remotes-commander.de) ·
 **Handbuch (PDF):** [Deutsch](docs/manual-de.pdf) · [English](docs/manual-en.pdf)
 
-*Video in German with German and English subtitles · website · manual in German and English.*
+Video und Handbuch zeigen noch die Oberfläche vor 2.5; die Bilder unten sind aktuell.
+
+*Video in German with German and English subtitles · website · manual in German and English. Video and manual still show the interface before 2.5; the pictures below are current.*
 
 ![Hostliste mit Detailbereich (macOS)](docs/bilder/macos-details.png)
 
@@ -52,7 +54,7 @@ Das Wichtigste:
 
 **Hosts**
 - Hostliste als Liste oder Kacheln, mit Gruppen, Tags, Favoriten, Farben und einem
-  Punkt für die Erreichbarkeit; Suche über Name, Adresse, Gruppe, Tags und Notizen
+  Zeichen für die Erreichbarkeit; Suche über Name, Adresse, Gruppe, Tags und Notizen
 - Host-Editor mit einer Seite je Verbindungsart; **zweite Adresse** für den Fall, dass
   die erste nicht antwortet (etwa ein VPN-Name unterwegs)
 - Übernahme aus `~/.ssh/config`, Erkennung mehrfach eingetragener Rechner,

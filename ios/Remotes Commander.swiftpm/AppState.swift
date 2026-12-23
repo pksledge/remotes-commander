@@ -112,7 +112,7 @@ final class AppState: ObservableObject {
     /// a short look into another app doesn't cost the connections.
     private func beginBackgroundTime() {
         guard backgroundTask == .invalid, sessions.contains(where: { $0.isLive }) else { return }
-        backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "SSH-Sitzungen offen halten") { [weak self] in
+        backgroundTask = UIApplication.shared.beginBackgroundTask(withName: tr("SSH-Sitzungen offen halten", "Keep SSH sessions open")) { [weak self] in
             // Time is up: give the task back, or iOS ends the whole app.
             MainActor.assumeIsolated { self?.endBackgroundTime() }
         }
@@ -141,7 +141,7 @@ final class AppState: ObservableObject {
             }
         } else {
             vault = Vault()
-            for (name, cmd) in [("Speicherplatz", "df -h"), ("Arbeitsspeicher", "free -h"), ("Laufende Container", "docker ps")] {
+            for (name, cmd) in [(tr("Speicherplatz", "Disk space"), "df -h"), (tr("Arbeitsspeicher", "Memory"), "free -h"), (tr("Laufende Container", "Running containers"), "docker ps")] {
                 vault.snippets.append(Snippet(id: vault.newId(), name: name, command: cmd))
             }
         }
@@ -379,7 +379,7 @@ final class AppState: ObservableObject {
             var v = c.vault
             let maxId = (v.hosts.map(\.id) + v.snippets.map(\.id) + v.forwards.map(\.id)).max() ?? 0
             v.nextId = max(v.nextId, maxId)
-            summary = "Ersetzt: \(v.hosts.count) Hosts, \(v.snippets.count) Snippets"
+            summary = tr("Ersetzt: \(v.hosts.count) Hosts, \(v.snippets.count) Snippets", "Replaced: \(v.hosts.count) hosts, \(v.snippets.count) snippets")
             vault = v
         } else {
             var ids: [UInt64: UInt64] = [:]
@@ -408,9 +408,9 @@ final class AppState: ObservableObject {
                 vault.forwards.append(f)
                 rules += 1
             }
-            summary = "Neu: \(hosts) Hosts, \(snippets) Snippets, \(rules) Regeln"
+            summary = tr("Neu: \(hosts) Hosts, \(snippets) Snippets, \(rules) Regeln", "New: \(hosts) hosts, \(snippets) snippets, \(rules) rules")
         }
         save()
-        return summary + ", \(keysAdded) Schlüssel, \(configAdded) Einträge in der SSH-Konfiguration, \(knownAdded) bekannte Server."
+        return summary + tr(", \(keysAdded) Schlüssel, \(configAdded) Einträge in der SSH-Konfiguration, \(knownAdded) bekannte Server.", ", \(keysAdded) keys, \(configAdded) entries in the SSH configuration, \(knownAdded) known servers.")
     }
 }

@@ -196,12 +196,15 @@ impl App {
             .frame(egui::Frame::new().fill(theme::SIDEBAR()).inner_margin(Margin::symmetric(0, 8)))
             .show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 2.0;
+                // The entries share the height there is, so the last ones never run into
+                // each other in a low window.
+                let h = ((ui.available_height() - 58.0) / (RAIL.len() + 2) as f32 - 2.0).clamp(44.0, 64.0);
                 // The mark of the program.
-                let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 40.0), Sense::hover());
-                let m = Rect::from_center_size(r.center(), Vec2::splat(30.0));
-                ui.painter().rect_filled(m, 8.0, theme::ACCENT());
-                ui.painter().text(m.center(), Align2::CENTER_CENTER, ">_", FontId::monospace(13.0), theme::ON_ACCENT());
-                ui.add_space(8.0);
+                let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 46.0), Sense::hover());
+                let m = Rect::from_center_size(r.center(), Vec2::splat(34.0));
+                ui.painter().rect_filled(m, 10.0, theme::ACCENT());
+                ui.painter().text(m.center(), Align2::CENTER_CENTER, ">_", FontId::monospace(15.0), theme::ON_ACCENT());
+                ui.add_space(6.0);
                 for (s, name) in RAIL {
                     let name = crate::i18n::tr(name);
                     let badge = match s {
@@ -209,18 +212,18 @@ impl App {
                         _ => 0,
                     };
                     let on = self.section == s && self.active.is_none();
-                    if kit::rail_item(ui, s, name, on, badge).on_hover_text(s.name()).clicked() {
+                    if kit::rail_item(ui, s, name, on, badge, h).on_hover_text(s.name()).clicked() {
                         self.go(s);
                     }
                 }
                 ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
                     ui.spacing_mut().item_spacing.y = 2.0;
                     let on = self.section == Section::Settings && self.active.is_none();
-                    if kit::rail_item(ui, Section::Settings, t!("Optionen", "Options"), on, 0).on_hover_text(t!("Einstellungen", "Settings")).clicked() {
+                    if kit::rail_item(ui, Section::Settings, t!("Optionen", "Options"), on, 0, h).on_hover_text(t!("Einstellungen", "Settings")).clicked() {
                         self.go(Section::Settings);
                     }
                     let on = self.section == Section::Data && self.active.is_none();
-                    if kit::rail_item(ui, Section::Data, "Sync", on, 0).on_hover_text(t!("Sicherung, Übertragen und Synchronisierung", "Backup, transfer and sync")).clicked() {
+                    if kit::rail_item(ui, Section::Data, "Sync", on, 0, h).on_hover_text(t!("Sicherung, Übertragen und Synchronisierung", "Backup, transfer and sync")).clicked() {
                         self.go(Section::Data);
                     }
                 });
@@ -276,27 +279,33 @@ impl App {
         });
         egui::Panel::top("tabs")
             .exact_size(kit::TABS_H)
-            .frame(egui::Frame::new().fill(theme::SIDEBAR()).inner_margin(Margin { left: 6, right: 10, top: 10, bottom: 0 }))
+            .frame(egui::Frame::new().fill(theme::SIDEBAR()).inner_margin(Margin { left: 8, right: 10, top: 0, bottom: 0 }))
             .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 2.0;
+                ui.horizontal_centered(|ui| {
+                    ui.spacing_mut().item_spacing.x = 4.0;
                     let (r, _) = kit::session_tab(ui, t!("Übersicht", "Overview"), TabMark::Home, true, !in_session, false);
                     if r.clicked() {
                         self.active = None;
                     }
                     // What stays on the right; the tabs scroll in what is left.
-                    let right_w = 250.0 + if in_terminal { 100.0 } else { 0.0 };
+                    let wide = ui.available_width() > 760.0;
+                    let update = matches!(self.update, crate::updates::State::Ready { .. } | crate::updates::State::Hint { .. });
+                    let right_w = if wide { 220.0 } else { 44.0 }
+                        + 48.0
+                        + if self.lock.active() { 44.0 } else { 0.0 }
+                        + if update { 110.0 } else { 0.0 }
+                        + if in_terminal { 124.0 } else { 0.0 };
                     let tabs_w = (ui.available_width() - right_w).max(120.0);
                     let mut close = None;
                     let mut close_others = None;
                     let mut again = None;
-                    ui.allocate_ui(Vec2::new(tabs_w, 34.0), |ui| {
+                    ui.allocate_ui_with_layout(Vec2::new(tabs_w, 36.0), Layout::left_to_right(Align::Center), |ui| {
                         egui::ScrollArea::horizontal()
                             .id_salt("tabs_scroll")
                             .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
                             .show(ui, |ui| {
                                 ui.horizontal(|ui| {
-                                    ui.spacing_mut().item_spacing.x = 2.0;
+                                    ui.spacing_mut().item_spacing.x = 4.0;
                                     for i in 0..self.sessions.len() {
                                         let s = &self.sessions[i];
                                         let live = s.is_live() || (s.program.is_empty() && s.embed.is_none() && s.rdp.is_none() && s.vnc.is_none() && s.rustdesk.is_none() && s.web.is_none());
@@ -393,20 +402,24 @@ impl App {
                         }
                         self.sync_light(ui);
                         self.update_badge(ui);
-                        // The command line.
-                        let (r, resp) = ui.allocate_exact_size(Vec2::new(170.0, 26.0), Sense::click());
+                        // The command line; in a narrow window its magnifier alone.
+                        let (r, resp) = ui.allocate_exact_size(Vec2::new(if wide { 214.0 } else { 38.0 }, 36.0), Sense::click());
                         let p = ui.painter();
-                        p.rect_filled(r, 6.0, if resp.hovered() { theme::SURFACE_HI() } else { theme::SURFACE() });
-                        p.rect_stroke(r, 6.0, Stroke::new(1.0, theme::BORDER()), egui::StrokeKind::Inside);
-                        p.text(Pos2::new(r.left() + 10.0, r.center().y), Align2::LEFT_CENTER, t!("Verbinden mit …", "Connect to …"), FontId::proportional(12.5), theme::TEXT_DIM());
-                        p.text(Pos2::new(r.right() - 8.0, r.center().y), Align2::RIGHT_CENTER, if cfg!(target_os = "macos") { "⌘K" } else { t!("Strg K", "Ctrl K") }, FontId::monospace(10.5), theme::TEXT_DIM());
+                        p.rect_filled(r, 10.0, if resp.hovered() { theme::SURFACE_HI() } else { theme::SURFACE() });
+                        p.rect_stroke(r, 10.0, Stroke::new(1.0, theme::BORDER()), egui::StrokeKind::Inside);
+                        let c = Pos2::new(r.left() + 18.0, r.center().y - 1.0);
+                        p.circle_stroke(c, 5.0, Stroke::new(1.6, theme::TEXT_DIM()));
+                        p.line_segment([c + Vec2::new(3.7, 3.7), c + Vec2::new(7.5, 7.5)], Stroke::new(1.6, theme::TEXT_DIM()));
+                        if wide {
+                            p.text(Pos2::new(r.left() + 34.0, r.center().y), Align2::LEFT_CENTER, t!("Verbinden mit …", "Connect to …"), FontId::proportional(15.0), theme::TEXT_DIM());
+                            p.text(Pos2::new(r.right() - 11.0, r.center().y), Align2::RIGHT_CENTER, if cfg!(target_os = "macos") { "⌘K" } else { t!("Strg K", "Ctrl K") }, FontId::monospace(13.0), theme::TEXT_DIM());
+                        }
                         if resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(t!("Host suchen und verbinden", "Search and connect to a host")).clicked() {
                             self.palette = Some((String::new(), 0));
                         }
                         if in_terminal {
-                            let fill = if self.term_panel { theme::ACCENT_DARK() } else { theme::SURFACE() };
-                            let t = tf!("Snippet-Leiste {} ({})", "{} snippet bar ({})", if self.term_panel { "ausblenden" } else { "einblenden" }, kit::shortcut("."));
-                            if ui.add(egui::Button::new(RichText::new("{ } Snippets").size(12.5)).fill(fill)).on_hover_text(t).clicked() {
+                            let t = if self.term_panel { tf!("Snippet-Leiste ausblenden ({})", "Hide snippet bar ({})", kit::shortcut(".")) } else { tf!("Snippet-Leiste einblenden ({})", "Show snippet bar ({})", kit::shortcut(".")) };
+                            if kit::choice(ui, self.term_panel, "{ } Snippets").on_hover_text(t).clicked() {
                                 self.term_panel = !self.term_panel;
                             }
                         }
@@ -450,13 +463,12 @@ impl App {
         }
         use crate::updates::State;
         let mut close = false;
-        let frame = egui::Frame::popup(&ctx.global_style()).inner_margin(egui::Margin::same(22)).corner_radius(10.0);
-        egui::Modal::new(egui::Id::unique("update_ask")).frame(frame).show(ctx, |ui| {
+        crate::kit::modal(ctx, "update_ask", |ui| {
             ui.set_width(480.0);
             ui.spacing_mut().item_spacing.y = 8.0;
             match self.update.clone() {
                 State::Ready { version, path } => {
-                    ui.label(RichText::new(tf!("Remotes! Commander {version} ist da", "Remotes! Commander {version} is here")).size(19.0).strong());
+                    ui.label(RichText::new(tf!("Remotes! Commander {version} ist da", "Remotes! Commander {version} is here")).font(crate::theme::heavy(19.0)));
                     ui.add_space(6.0);
                     ui.label(t!("Die neue Fassung ist geladen und geprüft: Signatur und Prüfsumme stimmen.", "The new version has been downloaded and verified: signature and checksum match."));
                     ui.label(if cfg!(windows) {
@@ -494,7 +506,7 @@ impl App {
                     });
                 }
                 State::Hint { version, page } => {
-                    ui.label(RichText::new(tf!("Remotes! Commander {version} ist erschienen", "Remotes! Commander {version} has been released")).size(19.0).strong());
+                    ui.label(RichText::new(tf!("Remotes! Commander {version} ist erschienen", "Remotes! Commander {version} has been released")).font(crate::theme::heavy(19.0)));
                     ui.add_space(6.0);
                     ui.label(t!("Für den Mac liegt in dieser Fassung kein Paket in der Update-Zentrale. Die Seite zeigt, was es dort gibt.", "There is no Mac package in the update center for this version. The page shows what is available there."));
                     ui.add_space(4.0);
@@ -526,33 +538,34 @@ impl App {
             _ => return,
         };
         let b = ui
-            .add(egui::Button::new(RichText::new(format!("⬆ {version}")).size(12.0).color(theme::ACCENT())).fill(theme::ACCENT_DARK()))
+            .add(egui::Button::new(RichText::new(format!("Update {version}")).color(theme::ACCENT())).fill(theme::ACCENT_DARK()))
             .on_hover_text(t!("Eine neue Fassung von Remotes! Commander ist da", "A new version of Remotes! Commander is available"));
         if b.clicked() {
             self.update_ask = true;
         }
     }
 
-    /// A dot for the synchronisation: green in step, yellow working, red unreachable,
-    /// grey when it isn't set up. A click opens its page.
+    /// The state of the synchronisation as a shape: tick in step, two arrows while it
+    /// works, triangle when the place isn't reached, dash when it isn't set up. A click
+    /// opens its page.
     fn sync_light(&mut self, ui: &mut egui::Ui) {
         let (enabled, offline, running, status) = if self.demo { (true, false, false, None) } else { crate::sync::light() };
-        let (col, text) = if !enabled {
-            (theme::BORDER(), t!("Synchronisierung ist nicht eingerichtet", "Sync is not set up").to_string())
+        let (state, text) = if !enabled {
+            (Some(kit::State::Unknown), t!("Synchronisierung ist nicht eingerichtet", "Sync is not set up").to_string())
         } else if offline {
-            (theme::DANGER(), t!("Speicherort nicht erreichbar – es wird mit der Kopie auf diesem Gerät gearbeitet", "Storage location not reachable – working with the copy on this device").to_string())
+            (Some(kit::State::Attention), t!("Speicherort nicht erreichbar – es wird mit der Kopie auf diesem Gerät gearbeitet", "Storage location not reachable – working with the copy on this device").to_string())
         } else if running {
-            (theme::WARN(), t!("Synchronisiert …", "Syncing …").to_string())
+            (None, t!("Synchronisiert …", "Syncing …").to_string())
         } else {
-            (theme::ONLINE(), t!("Synchronisiert", "Synced").to_string())
+            (Some(kit::State::Good), t!("Synchronisiert", "Synced").to_string())
         };
         let text = match status {
             Some(s) if !s.is_empty() => format!("{text}\n{s}"),
             _ => text,
         };
-        let b = kit::icon_button(ui, &text, |p, c, _| {
-            p.circle_filled(c, 4.5, col);
-            p.circle_stroke(c, 7.5, Stroke::new(1.0, col.gamma_multiply(0.45)));
+        let b = kit::icon_button(ui, &text, |p, c, col| match state {
+            Some(s) => kit::state_shape(p, c, 18.0, s),
+            None => crate::widgets::nav_icon(p, Section::Forwarding, c, col),
         });
         if b.clicked() {
             self.go(Section::Data);
@@ -667,20 +680,25 @@ impl App {
                     }).clicked();
                     ui.add_space(8.0);
                     let secure = url.starts_with("https://");
-                    let (dot, tip) = if error.is_some() {
-                        (theme::DANGER(), t!("Die Seite konnte nicht geöffnet werden", "The page could not be opened"))
+                    let (state, tip) = if error.is_some() {
+                        (Some(kit::State::Broken), t!("Die Seite konnte nicht geöffnet werden", "The page could not be opened"))
                     } else if cert_changed.is_some() {
-                        (theme::DANGER(), t!("Das Zertifikat der Seite hat sich geändert – nichts wurde geladen", "The site's certificate has changed – nothing was loaded"))
+                        (Some(kit::State::Broken), t!("Das Zertifikat der Seite hat sich geändert – nichts wurde geladen", "The site's certificate has changed – nothing was loaded"))
                     } else if loading {
-                        (theme::WARN(), t!("Lädt …", "Loading …"))
+                        (None, t!("Lädt …", "Loading …"))
                     } else if secure && own_cert {
-                        (theme::WARN(), own_tip.as_str())
+                        (Some(kit::State::Attention), own_tip.as_str())
                     } else if secure {
-                        (theme::ONLINE(), t!("Verschlüsselt (https)", "Encrypted (https)"))
+                        (Some(kit::State::Good), t!("Verschlüsselt (https)", "Encrypted (https)"))
                     } else {
-                        (theme::TEXT_DIM(), t!("Unverschlüsselt (http) – nur im eigenen Netz verwenden", "Unencrypted (http) – use only on your own network"))
+                        (Some(kit::State::Unknown), t!("Unverschlüsselt (http) – nur im eigenen Netz verwenden", "Unencrypted (http) – use only on your own network"))
                     };
-                    ui.label(RichText::new("●").color(dot)).on_hover_text(tip);
+                    let (sr, sresp) = ui.allocate_exact_size(Vec2::splat(20.0), Sense::hover());
+                    match state {
+                        Some(s) => kit::state_shape(ui.painter(), sr.center(), 17.0, s),
+                        None => egui::Spinner::new().size(16.0).paint_at(ui, sr.shrink(2.0)),
+                    }
+                    sresp.on_hover_text(tip);
                     ui.add_space(4.0);
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         ui.spacing_mut().item_spacing.x = 6.0;
@@ -691,7 +709,7 @@ impl App {
                         let w = ui.available_width();
                         ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                             let shown = crate::widgets::fit(ui, &url, FontId::monospace(12.5), w - 8.0);
-                            ui.label(RichText::new(shown).monospace().size(12.5).color(theme::TEXT_DIM()));
+                            ui.label(RichText::new(shown).monospace().size(14.0).color(theme::TEXT_DIM()));
                         });
                     });
                 });
@@ -704,14 +722,14 @@ impl App {
                     // The page itself is hidden while this is asked (see below).
                     ui.vertical_centered(|ui| {
                         ui.add_space((r.height() * 0.22).max(24.0));
-                        ui.label(RichText::new(t!("Das Zertifikat dieser Seite hat sich geändert", "This site's certificate has changed")).size(18.0).strong().color(theme::DANGER()));
+                        ui.label(RichText::new(t!("Das Zertifikat dieser Seite hat sich geändert", "This site's certificate has changed")).font(crate::theme::heavy(18.0)).color(theme::DANGER()));
                         ui.add_space(8.0);
                         ui.label(RichText::new(tf!(
                             "{origin} zeigt ein anderes Zertifikat als das, das dieses Gerät sich gemerkt hat.\nDas kommt nach einer Neuinstallation oder Erneuerung des Zertifikats vor – oder wenn sich etwas\nzwischen dieses Gerät und die Seite geschoben hat. Die Seite wurde nicht geladen, die Anmeldung nicht ausgefüllt.", "{origin} presents a different certificate than the one this device remembered.\nThis happens after a reinstall or renewal of the certificate – or when something has\ncome between this device and the site. The page was not loaded, the sign-in was not filled in."
                         )).color(theme::TEXT_DIM()));
                         ui.add_space(12.0);
-                        ui.label(RichText::new(tf!("Gemerkt:        {}", "Remembered:     {}", crate::web::fingerprint_groups(known))).monospace().size(12.0));
-                        ui.label(RichText::new(tf!("Jetzt gezeigt:  {}", "Shown now:      {}", crate::web::fingerprint_groups(shown))).monospace().size(12.0));
+                        ui.label(RichText::new(tf!("Gemerkt:        {}", "Remembered:     {}", crate::web::fingerprint_groups(known))).monospace().size(13.5));
+                        ui.label(RichText::new(tf!("Jetzt gezeigt:  {}", "Shown now:      {}", crate::web::fingerprint_groups(shown))).monospace().size(13.5));
                         ui.add_space(16.0);
                         ui.horizontal(|ui| {
                             ui.add_space((ui.available_width() - 330.0).max(0.0) / 2.0);
@@ -1108,15 +1126,15 @@ impl App {
             .title_bar(false)
             .resizable(false)
             .order(egui::Order::Foreground)
-            .fixed_size([620.0, 96.0 + (rows.len().clamp(1, 10) as f32) * 37.0])
+            .fixed_size([660.0_f32.min(screen.width() - 40.0), 110.0 + (rows.len().clamp(1, 10) as f32) * 45.0])
             .anchor(Align2::CENTER_TOP, [0.0, 90.0])
-            .frame(egui::Frame::new().fill(theme::SURFACE()).stroke(Stroke::new(1.0, theme::BORDER())).corner_radius(10).inner_margin(Margin::same(12)))
+            .frame(egui::Frame::new().fill(theme::SURFACE()).stroke(Stroke::new(1.0, theme::BORDER())).corner_radius(12).inner_margin(Margin::same(14)))
             .show(ctx, |ui| {
                 let before = text.clone();
                 let r = ui.add(
                     egui::TextEdit::singleline(&mut text)
                         .hint_text(t!("Host suchen – oder benutzer@adresse für eine Schnellverbindung", "Search hosts – or user@address for a quick connect"))
-                        .font(FontId::proportional(16.0))
+                        .font(FontId::proportional(17.0))
                         .desired_width(f32::INFINITY)
                         .margin(Margin::symmetric(10, 8)),
                 );
@@ -1127,7 +1145,7 @@ impl App {
                 ui.add_space(6.0);
                 if can_quick {
                     ui.horizontal(|ui| {
-                        kit::chip(ui, "SSH", theme::PROTO(Protocol::Ssh));
+                        kit::chip(ui, "SSH", theme::SYMBOL());
                         ui.label(tf!("Schnellverbindung zu {}", "Quick connect to {}", quick.title()));
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             ui.label(RichText::new("Enter").monospace().small().color(theme::TEXT_DIM()));
@@ -1136,30 +1154,25 @@ impl App {
                 } else if rows.is_empty() {
                     ui.label(RichText::new(t!("Kein Host passt dazu.", "No host matches.")).color(theme::TEXT_DIM()));
                 }
-                egui::ScrollArea::vertical().max_height((rows.len().clamp(1, 10) as f32) * 37.0).auto_shrink([false, false]).show(ui, |ui| {
+                egui::ScrollArea::vertical().max_height((rows.len().clamp(1, 10) as f32) * 45.0).auto_shrink([false, false]).show(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = 3.0;
                     for (n, (_, p, _, name, detail)) in rows.iter().enumerate() {
-                        let (rr, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 34.0), Sense::click());
+                        let (rr, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 42.0), Sense::click());
                         let on = n == row;
                         if on {
-                            ui.painter().rect_filled(rr, 6.0, theme::ACCENT_DARK());
+                            ui.painter().rect_filled(rr, 10.0, theme::ACCENT_DARK());
                             if run.is_none() {
                                 resp.scroll_to_me(None);
                             }
                         } else if resp.hovered() {
-                            ui.painter().rect_filled(rr, 6.0, theme::SURFACE_HI());
+                            ui.painter().rect_filled(rr, 10.0, theme::SURFACE_HI());
                         }
-                        let ir = Rect::from_center_size(Pos2::new(rr.left() + 20.0, rr.center().y), Vec2::splat(24.0));
-                        ui.painter().rect_filled(ir, 6.0, theme::tint(theme::PROTO(*p), 0.16));
-                        crate::widgets::protocol_icon(ui.painter(), *p, ir.center(), theme::PROTO(*p));
-                        ui.painter().text(Pos2::new(rr.left() + 42.0, rr.center().y), Align2::LEFT_CENTER, name, FontId::proportional(14.0), theme::TEXT());
-                        ui.painter().text(
-                            Pos2::new(rr.right() - 10.0, rr.center().y),
-                            Align2::RIGHT_CENTER,
-                            format!("{} · {detail}", p.short()),
-                            FontId::proportional(12.0),
-                            theme::TEXT_DIM(),
-                        );
+                        crate::widgets::protocol_icon(ui.painter(), *p, Pos2::new(rr.left() + 22.0, rr.center().y), if on { theme::ACCENT() } else { theme::SYMBOL() });
+                        let half = rr.width() / 2.0 - 48.0;
+                        let name = crate::widgets::fit(ui, name, FontId::proportional(16.0), half);
+                        ui.painter().text(Pos2::new(rr.left() + 44.0, rr.center().y), Align2::LEFT_CENTER, name, FontId::proportional(16.0), theme::TEXT());
+                        let what = crate::widgets::fit(ui, &format!("{} · {detail}", p.short()), FontId::proportional(14.0), half);
+                        ui.painter().text(Pos2::new(rr.right() - 12.0, rr.center().y), Align2::RIGHT_CENTER, what, FontId::proportional(14.0), theme::TEXT_DIM());
                         if resp.clicked() {
                             run = Some(n);
                         } else if resp.secondary_clicked() {
@@ -1170,7 +1183,7 @@ impl App {
                 });
                 ui.add_space(4.0);
                 ui.label(
-                    RichText::new(t!("↑ ↓ wählen   ·   Enter im Tab öffnen   ·   Umschalt+Enter Vollbild / eigenes Fenster   ·   Esc schließen", "↑ ↓ choose   ·   Enter open in tab   ·   Shift+Enter full screen / separate window   ·   Esc close"))
+                    RichText::new(t!("↑ ↓ wählen · Enter öffnet im Tab · Umschalt+Enter im Vollbild oder Fenster", "↑ ↓ choose · Enter opens in a tab · Shift+Enter full screen or window"))
                         .small()
                         .color(theme::TEXT_DIM()),
                 );

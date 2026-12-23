@@ -99,15 +99,12 @@ struct CheckAllSheet: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            HausListe {
+                HausKopf { summary }
                 Section {
-                    HStack(spacing: 10) {
-                        if model.running { ProgressView().controlSize(.small) }
-                        Text(model.counts(hosts).text).font(.subheadline)
-                    }
-                    Toggle("Nur Auffälliges", isOn: $problemsOnly)
+                    Toggle(tr("Nur Auffälliges", "Problems only"), isOn: $problemsOnly)
                 } footer: {
-                    Text("Geprüft wird von diesem Gerät aus, mit dem Netz, in dem es gerade ist. Angemeldet wird dabei nirgends, und es wird nichts verändert.")
+                    HausFuss(tr("Geprüft wird von diesem Gerät aus, mit dem Netz, in dem es gerade ist. Angemeldet wird dabei nirgends, und es wird nichts verändert.", "The check runs from this device, on the network it is currently on. It does not sign in anywhere, and nothing is changed."))
                 }
                 Section {
                     ForEach(rows) { h in
@@ -123,23 +120,64 @@ struct CheckAllSheet: View {
                         }
                     }
                     if rows.isEmpty {
-                        Text("Nichts Auffälliges: alle geprüften Hosts sind in Ordnung.").foregroundStyle(.secondary)
+                        Text(tr("Nichts Auffälliges: alle geprüften Hosts sind in Ordnung.", "Nothing unusual: all checked hosts are fine.")).foregroundStyle(Haus.leise)
                     }
                 }
             }
-            .navigationTitle("Alle prüfen")
+            .navigationTitle(tr("Alle prüfen", "Check all"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Schließen") { dismiss() }
+                    Button(tr("Schließen", "Close")) { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Noch einmal") { round += 1 }.disabled(model.running)
+                    Button(tr("Noch einmal", "Again")) { round += 1 }.disabled(model.running)
                 }
             }
             .task(id: round) {
                 await model.run(hosts, sshConfig: app.sshConfig, knownHosts: app.knownHosts)
             }
+        }
+    }
+}
+
+extension CheckAllSheet {
+    /// The ring with one segment per host, and what it means in a sentence.
+    fileprivate var summary: some View {
+        let c = model.counts(hosts)
+        let done = hosts.count - c.running
+        let bad = c.fail + c.warn
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 18) { ring(c); words(c, done, bad).frame(minWidth: 180, alignment: .leading) }
+            VStack(alignment: .leading, spacing: 14) { ring(c); words(c, done, bad) }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .hausKarte(model.running || bad == 0 ? nil : c.fail > 0 ? .rot : .gelb)
+    }
+
+    private func ring(_ c: CheckCounts) -> some View {
+        HausSegmentRing(zustaende: hosts.map { model.verdict($0)?.mark.zustand ?? .grau }, zahl: "\(c.ok)", wort: tr("von \(hosts.count) gut", "of \(hosts.count) good"))
+    }
+
+    private func words(_ c: CheckCounts, _ done: Int, _ bad: Int) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(model.running ? tr("Prüft … \(done) von \(hosts.count)", "Checking … \(done) of \(hosts.count)")
+                 : c.fail > 0 ? (c.fail == 1 ? tr("Ein Host antwortet nicht richtig", "One host does not answer properly") : tr("\(c.fail) Hosts antworten nicht richtig", "\(c.fail) hosts do not answer properly"))
+                 : c.warn > 0 ? tr("Erreichbar, mit Hinweisen", "Reachable, with notes")
+                 : c.ok > 0 ? tr("Alles erreichbar", "Everything is reachable") : tr("Nichts zu prüfen", "Nothing to check"))
+                .font(.title3.weight(.semibold))
+            Text(c.text).font(.subheadline).foregroundStyle(Haus.leise)
+        }
+    }
+}
+
+extension CheckLine.Mark {
+    var zustand: HausZustand {
+        switch self {
+        case .ok: return .gruen
+        case .warn: return .gelb
+        case .fail: return .rot
+        case .info: return .grau
         }
     }
 }
@@ -155,17 +193,17 @@ private struct CheckAllRow: View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             Group {
                 if let v = verdict {
-                    Image(systemName: CheckLineRow.symbol(v.mark)).foregroundStyle(CheckLineRow.color(v.mark))
+                    HausForm(v.mark.zustand)
                 } else {
                     Image(systemName: "circle.dotted").foregroundStyle(Theme.dim)
                 }
             }
             .frame(width: 20)
             VStack(alignment: .leading, spacing: 2) {
-                Text(host.displayName).font(.subheadline.weight(.semibold))
-                Text(verdict?.text ?? (started ? "prüft …" : "wartet …"))
+                Text(host.displayName).fontWeight(.medium).foregroundStyle(Haus.text)
+                Text(verdict?.text ?? (started ? tr("prüft …", "checking …") : tr("wartet …", "waiting …")))
                     .font(.footnote)
-                    .foregroundStyle(verdict?.mark == .fail ? Theme.danger : Color.secondary)
+                    .foregroundStyle(verdict?.mark == .fail ? Haus.rotText : Haus.leise)
                     .lineLimit(2)
             }
         }
@@ -178,29 +216,11 @@ struct CheckLineRow: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Image(systemName: Self.symbol(line.mark)).foregroundStyle(Self.color(line.mark)).frame(width: 20)
+            HausForm(line.mark.zustand).frame(width: 20)
             VStack(alignment: .leading, spacing: 2) {
-                Text(line.what).font(.subheadline.weight(.semibold))
-                Text(line.detail).font(.footnote).foregroundStyle(.secondary)
+                Text(line.what).font(.subheadline.weight(.medium)).foregroundStyle(Haus.text)
+                Text(line.detail).font(.footnote).foregroundStyle(Haus.leise)
             }
-        }
-    }
-
-    static func symbol(_ m: CheckLine.Mark) -> String {
-        switch m {
-        case .ok: return "checkmark.circle.fill"
-        case .warn: return "exclamationmark.triangle.fill"
-        case .fail: return "xmark.circle.fill"
-        case .info: return "info.circle"
-        }
-    }
-
-    static func color(_ m: CheckLine.Mark) -> Color {
-        switch m {
-        case .ok: return Theme.accent
-        case .warn: return Theme.warn
-        case .fail: return Theme.danger
-        case .info: return Theme.dim
         }
     }
 }

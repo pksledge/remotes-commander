@@ -22,10 +22,10 @@ struct RdpTarget: Identifiable {
     static func make(for h: Host, sshConfig: String) -> (target: RdpTarget?, missing: String?) {
         let typed = h.address.trimmingCharacters(in: .whitespaces)
         let addr = SSHConfig.resolve(typed, in: sshConfig).hostName ?? typed
-        guard !addr.isEmpty else { return (nil, "Für Remotedesktop fehlt die Adresse am Host.") }
+        guard !addr.isEmpty else { return (nil, tr("Für Remotedesktop fehlt die Adresse am Host.", "The host has no address for Remote Desktop.")) }
         let signIn = h.shareSignIn
         let (domain, user) = split(signIn.user)
-        return (RdpTarget(title: "\(h.displayName) · Remotedesktop", host: addr, port: h.rdpPort == 0 ? 3389 : h.rdpPort,
+        return (RdpTarget(title: tr("\(h.displayName) · Remotedesktop", "\(h.displayName) · Remote Desktop"), host: addr, port: h.rdpPort == 0 ? 3389 : h.rdpPort,
                           user: user, password: signIn.password, domain: domain), nil)
     }
 
@@ -103,7 +103,7 @@ final class RdpModel: ObservableObject {
     /// Pictures put on screen in the last second.
     @Published var shownRate = 0
     @Published var status: RdpLink.Status = .connecting
-    @Published var text = "Verbindet …"
+    @Published var text = tr("Verbindet …", "Connecting …")
     /// The sign-in form is shown (nothing is connecting).
     @Published var asking = false
     @Published var askNote = ""
@@ -178,7 +178,7 @@ final class RdpModel: ObservableObject {
     func sendClipboard() {
         guard let link, let text = UIPasteboard.general.string, !text.isEmpty else { return }
         link.sendClipboard(text)
-        showClipNote("Zwischenablage hinübergeschickt – drüben mit Strg+V einfügen")
+        showClipNote(tr("Zwischenablage hinübergeschickt – drüben mit Strg+V einfügen", "Clipboard sent – paste it on the other side with Ctrl+V"))
     }
 
     private func showClipNote(_ text: String) {
@@ -203,7 +203,7 @@ final class RdpModel: ObservableObject {
         cursor = .arrow
         cursorNumber = 0
         status = .connecting
-        text = "Verbindet …"
+        text = tr("Verbindet …", "Connecting …")
         knownCertificate = RdpCerts.known(host: target.host, port: target.port) ?? ""
         let (domain, name) = target.domain.isEmpty ? RdpTarget.split(user) : (target.domain, user.trimmingCharacters(in: .whitespaces))
         let size = RdpTarget.sharpDesktop(for: room, screenScale: screenScale)
@@ -213,7 +213,7 @@ final class RdpModel: ObservableObject {
                        scale: size.scale, audio: sound)
         guard let link else {
             status = .failed
-            text = "Die Verbindung ließ sich nicht starten."
+            text = tr("Die Verbindung ließ sich nicht starten.", "The connection could not be started.")
             return
         }
         // The pictures: a thread of the feed waits for each one and puts it on screen.
@@ -301,7 +301,7 @@ final class RdpModel: ObservableObject {
         // Copied over there: here at once, for pasting into any app.
         if let clip = link.takeClipboard() {
             UIPasteboard.general.string = clip
-            showClipNote("Text von drüben ist in der Zwischenablage")
+            showClipNote(tr("Text von drüben ist in der Zwischenablage", "Text from the remote side is on the clipboard"))
         }
         if !clipNote.isEmpty, Date() > clipNoteUntil { clipNote = "" }
         ticks += 1
@@ -382,7 +382,8 @@ struct RdpScreen: View {
                                 .font(.footnote)
                                 .padding(.horizontal, 12)
                                 .padding(.vertical, 6)
-                                .background(.ultraThinMaterial, in: Capsule())
+                                .background(Haus.karte, in: RoundedRectangle(cornerRadius: 10))
+                                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Haus.linie))
                                 .padding(.top, 8)
                             Spacer()
                         }
@@ -424,7 +425,7 @@ struct RdpScreen: View {
             .toolbar {
                 if !embedded {
                     ToolbarItem(placement: .topBarLeading) {
-                        Button("Schließen") {
+                        Button(tr("Schließen", "Close")) {
                             model.stop()
                             dismiss()
                         }
@@ -432,44 +433,33 @@ struct RdpScreen: View {
                 }
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     if model.status == .connected, !model.asking {
-                        Button {
-                            pointerMode.toggle()
-                        } label: {
-                            Image(systemName: pointerMode ? "cursorarrow" : "hand.tap")
-                        }
-                        Button {
-                            scrollMode.toggle()
-                        } label: {
-                            Image(systemName: scrollMode ? "scroll.fill" : "scroll")
-                        }
+                        PointerModeButton(on: $pointerMode)
+                        ScrollModeButton(on: $scrollMode)
                         Menu {
                             Button("Esc") { model.link?.press(.escape) }
                             Button("Tab") { model.link?.press(.tab) }
-                            Button("Windows-Taste") { model.link?.press(.windows) }
-                            Button("Strg+Alt+Entf") { model.link?.ctrlAltDel() }
+                            Button(tr("Windows-Taste", "Windows key")) { model.link?.press(.windows) }
+                            Button(tr("Strg+Alt+Entf", "Ctrl+Alt+Del")) { model.link?.ctrlAltDel() }
                             Button("Alt+F4") { model.link?.press(.f4, modifiers: .alt) }
-                            Button("Zwischenablage senden") { model.sendClipboard() }
-                            Button("Zwischenablage eintippen") {
+                            Button(tr("Zwischenablage senden", "Send clipboard")) { model.sendClipboard() }
+                            Button(tr("Zwischenablage eintippen", "Type clipboard")) {
                                 if let t = UIPasteboard.general.string { model.link?.type(t) }
                             }
                             Divider()
-                            Button("Ganzes Bild zeigen", systemImage: "arrow.down.right.and.arrow.up.left") { model.zoom.reset() }
-                            Button("Neu verbinden", systemImage: "arrow.clockwise") { model.start() }
-                            Section(pointerMode
-                                ? "Steuerung: Mauszeiger. Finger bewegen = Zeiger, tippen = Klick, halten = Rechtsklick, halten und ziehen = Ziehen."
-                                : "Steuerung: Berührung. Tippen klickt dort, wo der Finger ist.") {}
-                            Section("Zwei Finger: auseinanderziehen vergrößert, zusammenschieben verkleinert, gemeinsam schieben verschiebt das Bild.") {}
+                            Button(tr("Ganzes Bild zeigen", "Show whole picture"), systemImage: "arrow.down.right.and.arrow.up.left") { model.zoom.reset() }
+                            Button(tr("Neu verbinden", "Reconnect"), systemImage: "arrow.clockwise") { model.start() }
+                            PointerHelp(pointerMode: pointerMode)
                             Section(info) {}
                         } label: {
                             // Remote Desktop always goes to Windows.
-                            Image(systemName: KeysSymbol.windows)
+                            Label(tr("Tasten und mehr", "Keys and more"), systemImage: KeysSymbol.windows)
                         }
                         Button {
                             typed = TypedText.rest
                             typing = TypedText.rest
                             keyboard.toggle()
                         } label: {
-                            Image(systemName: "keyboard")
+                            Label(tr("Tastatur", "Keyboard"), systemImage: "keyboard")
                         }
                     }
                 }
@@ -481,9 +471,9 @@ struct RdpScreen: View {
     /// What the menu says about the session.
     private var info: String {
         var lines = ["\(target.host):\(String(target.port))"]
-        if model.picture != .zero { lines.append("\(Int(model.picture.width)) × \(Int(model.picture.height)) · gezeigt \(model.shownRate)/s") }
+        if model.picture != .zero { lines.append(tr("\(Int(model.picture.width)) × \(Int(model.picture.height)) · gezeigt \(model.shownRate)/s", "\(Int(model.picture.width)) × \(Int(model.picture.height)) · shown \(model.shownRate)/s")) }
         if !model.knownCertificate.isEmpty {
-            lines.append((model.remembered ? "Zertifikat gemerkt: " : "Zertifikat: ") + String(WebCerts.groups(model.knownCertificate).prefix(19)) + " …")
+            lines.append((model.remembered ? tr("Zertifikat gemerkt: ", "Certificate remembered: ") : tr("Zertifikat: ", "Certificate: ")) + String(WebCerts.groups(model.knownCertificate).prefix(19)) + " …")
         }
         return lines.joined(separator: "\n")
     }
@@ -500,90 +490,49 @@ struct RdpScreen: View {
                         model.send($0)
                     }
                 } else {
-                    waiting("Angemeldet, warte auf das Bild …")
+                    HausWarten(text: tr("Angemeldet, warte auf das Bild …", "Signed in, waiting for the picture …"))
                 }
             case .connecting:
-                waiting(model.text)
+                HausWarten(text: model.text)
             case .certificateChanged:
                 certificateChanged
             case .signInRefused:
-                waiting(model.text)
+                HausWarten(text: model.text)
             case .failed, .closed:
-                VStack(spacing: 14) {
-                    note(symbol: "exclamationmark.triangle", title: model.status == .failed ? "Die Verbindung kam nicht zustande" : "Die Verbindung ist beendet", text: model.text)
-                        .frame(maxHeight: 220)
-                    Button("Neu verbinden") { model.start() }
-                        .buttonStyle(.borderedProminent)
+                HausHinweis(zustand: model.status == .failed ? .rot : .grau, titel: model.status == .failed ? tr("Die Verbindung kam nicht zustande", "The connection could not be established") : tr("Die Verbindung ist beendet", "The connection has ended"), text: model.text) {
+                    Button(tr("Neu verbinden", "Reconnect")) { model.start() }.buttonStyle(.haupt)
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
     }
 
     private var signIn: some View {
-        VStack(spacing: 12) {
-            Image(systemName: "lock.shield").font(.largeTitle).foregroundStyle(Theme.accent)
-            Text("Anmeldung an \(target.host)").font(.headline)
-            Text(model.askNote.isEmpty
-                ? "Remotedesktop meldet sich schon beim Verbinden an. Das Kennwort wird nur für diese Verbindung verwendet und hier nicht gespeichert."
-                : model.askNote)
-                .font(.subheadline).multilineTextAlignment(.center)
-                .foregroundStyle(model.askNote.isEmpty ? Color.secondary : Theme.danger)
-            TextField("Benutzer (auch DOMÄNE\\benutzer)", text: $model.user)
+        HausHinweis(zustand: model.askNote.isEmpty ? nil : .rot, symbol: model.askNote.isEmpty ? "lock.shield" : nil,
+                    titel: tr("Anmeldung an \(target.host)", "Sign in to \(target.host)"),
+                    text: model.askNote.isEmpty
+                        ? tr("Remotedesktop meldet sich schon beim Verbinden an. Das Kennwort wird nur für diese Verbindung verwendet und hier nicht gespeichert.", "Remote Desktop signs in while connecting. The password is used only for this connection and is not saved here.")
+                        : model.askNote) {
+            TextField(tr("Benutzer (auch DOMÄNE\\benutzer)", "User (also DOMAIN\\user)"), text: $model.user)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
-                .textFieldStyle(.roundedBorder)
-            SecureField("Kennwort", text: $model.password)
-                .textFieldStyle(.roundedBorder)
+                .hausFeld()
+            SecureField(tr("Kennwort", "Password"), text: $model.password)
+                .hausFeld()
                 .onSubmit { model.begin() }
-            Button("Verbinden") { model.begin() }
-                .buttonStyle(.borderedProminent)
+            Button(tr("Verbinden", "Connect")) { model.begin() }
+                .buttonStyle(.hauptBreit)
                 .disabled(model.user.trimmingCharacters(in: .whitespaces).isEmpty || model.password.isEmpty)
         }
-        .frame(maxWidth: 360)
-        .padding(24)
     }
 
     private var certificateChanged: some View {
-        ScrollView {
-            VStack(spacing: 12) {
-                Image(systemName: "exclamationmark.shield").font(.system(size: 40)).foregroundStyle(Theme.danger)
-                Text("Das Zertifikat dieses Rechners hat sich geändert").font(.headline).multilineTextAlignment(.center)
-                Text("\(target.host):\(String(target.port)) zeigt ein anderes Zertifikat als das, das dieses Gerät sich gemerkt hat. Das kommt nach einer Neuinstallation oder Erneuerung des Zertifikats vor – oder wenn sich etwas zwischen dieses Gerät und den Rechner geschoben hat. Es wurde nichts angemeldet.")
-                    .font(.subheadline).multilineTextAlignment(.center).foregroundStyle(.secondary)
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Gemerkt").font(.caption).foregroundStyle(.secondary)
-                    Text(WebCerts.groups(model.knownCertificate)).font(.system(.caption, design: .monospaced))
-                    Text("Jetzt gezeigt").font(.caption).foregroundStyle(.secondary)
-                    Text(WebCerts.groups(model.shownCertificate)).font(.system(.caption, design: .monospaced))
-                }
-                .padding(12)
-                .background(Theme.surface, in: RoundedRectangle(cornerRadius: 10))
-                Button("Neues Zertifikat annehmen und verbinden") { model.acceptChangedCertificate() }
-                    .buttonStyle(.bordered)
-                    .disabled(model.shownCertificate.isEmpty)
-            }
-            .frame(maxWidth: 460)
-            .padding(24)
-            .frame(maxWidth: .infinity)
+        HausHinweis(zustand: .rot, symbol: "exclamationmark.shield.fill", titel: tr("Das Zertifikat dieses Rechners hat sich geändert", "This computer's certificate has changed"),
+                    text: tr("\(target.host):\(String(target.port)) zeigt ein anderes Zertifikat als das, das dieses Gerät sich gemerkt hat. Das kommt nach einer Neuinstallation oder Erneuerung des Zertifikats vor – oder wenn sich etwas zwischen dieses Gerät und den Rechner geschoben hat. Es wurde nichts angemeldet.", "\(target.host):\(String(target.port)) shows a different certificate from the one this device remembered. This happens after a reinstallation or a certificate renewal – or when something has placed itself between this device and the computer. Nothing was signed in.")) {
+            HausAbdruecke(gemerkt: WebCerts.groups(model.knownCertificate), gezeigt: WebCerts.groups(model.shownCertificate))
+            Button(tr("Neues Zertifikat annehmen und verbinden", "Accept new certificate and connect")) { model.acceptChangedCertificate() }
+                .buttonStyle(.neben)
+                .disabled(model.shownCertificate.isEmpty)
         }
-    }
-
-    private func waiting(_ text: String) -> some View {
-        VStack(spacing: 12) {
-            ProgressView()
-            Text(text).multilineTextAlignment(.center).foregroundStyle(.secondary)
-        }
-        .padding()
-    }
-
-    private func note(symbol: String, title: String, text: String) -> some View {
-        VStack(spacing: 10) {
-            Image(systemName: symbol).font(.largeTitle).foregroundStyle(.orange)
-            Text(title).font(.headline)
-            Text(text).font(.subheadline).multilineTextAlignment(.center).foregroundStyle(.secondary)
-        }
-        .padding(24)
     }
 }
 

@@ -124,7 +124,7 @@ struct Host: Codable, Identifiable, Hashable {
     }
 
     /// The name `remoteLinks` gives the stored TeamViewer session link.
-    static let sessionLinkName = "TeamViewer-Sitzungslink"
+    static var sessionLinkName: String { tr("TeamViewer-Sitzungslink", "TeamViewer session link") }
 
     /// A TeamViewer session link as it may be opened: https on teamviewer.com or one of
     /// its subdomains, without user name, port, blanks or backslashes. Nothing else is
@@ -201,7 +201,7 @@ struct Host: Codable, Identifiable, Hashable {
             var s = "rdp://full%20address=s%3A\(strict(addr))%3A\(p)"
             let user = windowsUser.isEmpty ? username : windowsUser
             if !user.isEmpty { s += "&username=s%3A\(strict(user))" }
-            if let u = URL(string: s) { out.append(RemoteLink(name: "Remotedesktop", symbol: "display", url: u)) }
+            if let u = URL(string: s) { out.append(RemoteLink(name: tr("Remotedesktop", "Remote Desktop"), symbol: "display", url: u)) }
         }
         if rustdesk {
             let id = rustdeskId.filter { !$0.isWhitespace }
@@ -217,7 +217,7 @@ struct Host: Codable, Identifiable, Hashable {
         if vnc {
             let p = vncPort == 0 ? 5900 : vncPort
             let user = vncUser.isEmpty ? "" : "\(enc(vncUser))@"
-            if let u = URL(string: "vnc://\(user)\(enc(addr)):\(p)") { out.append(RemoteLink(name: "Bildschirmfreigabe (VNC)", symbol: "eye", url: u)) }
+            if let u = URL(string: "vnc://\(user)\(enc(addr)):\(p)") { out.append(RemoteLink(name: tr("Bildschirmfreigabe (VNC)", "Screen sharing (VNC)"), symbol: "eye", url: u)) }
         }
         return out
     }
@@ -341,8 +341,8 @@ struct Forward: Codable, Identifiable, Hashable {
     var describe: String {
         switch kind {
         case .local: return "localhost:\(bindPort) → \(destHost):\(destPort)"
-        case .remote: return "entfernt :\(bindPort) → \(destHost):\(destPort)"
-        case .dynamic: return "SOCKS-Proxy auf localhost:\(bindPort)"
+        case .remote: return tr("entfernt :\(bindPort) → \(destHost):\(destPort)", "remote :\(bindPort) → \(destHost):\(destPort)")
+        case .dynamic: return tr("SOCKS-Proxy auf localhost:\(bindPort)", "SOCKS proxy on localhost:\(bindPort)")
         }
     }
 }
@@ -642,10 +642,11 @@ func now() -> UInt64 {
 func ago(_ t: UInt64) -> String {
     let d = now() > t ? now() - t : 0
     switch d {
-    case 0..<60: return "gerade eben"
-    case 60..<3600: return "vor \(d / 60) Min."
-    case 3600..<86400: return "vor \(d / 3600) Std."
-    default: return "vor \(d / 86400) Tagen"
+    case 0..<60: return tr("gerade eben", "just now")
+    case 60..<3600: return tr("vor \(d / 60) Min.", "\(d / 60) min ago")
+    case 3600..<86400: return tr("vor \(d / 3600) Std.", "\(d / 3600) h ago")
+    case 86400..<172800: return tr("vor 1 Tag", "1 day ago")
+    default: return tr("vor \(d / 86400) Tagen", "\(d / 86400) days ago")
     }
 }
 

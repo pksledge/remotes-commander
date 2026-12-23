@@ -431,7 +431,7 @@ impl App {
     pub(crate) fn snippet_import_with(&mut self, text: String) {
         self.snippet_import = Some(Panel {
             text,
-            group: "Importiert".into(),
+            group: t!("Importiert", "Imported").into(),
             keep_groups: true,
             collected: Vec::new(),
             watch: false,
@@ -463,22 +463,20 @@ impl App {
         let mut take = false;
         let mut pick_file = false;
         let mut pasted_nothing = false;
-        egui::Modal::new(egui::Id::unique("snippet_import")).show(ctx, |ui| {
+        crate::kit::modal(ctx, "snippet_import", |ui| {
             ui.set_width(640.0);
             ui.heading(t!("Snippets importieren", "Import snippets"));
-            ui.label(
-                RichText::new(
-                    tf!(
-                        "Lässt sich im bisherigen Programm nichts exportieren, geht es Snippet für Snippet: \
-                         „Beim Kopieren sammeln“ einschalten, dort ein Snippet öffnen, den Befehl markieren und \
-                         {COPY_KEYS} drücken – jedes Kopierte wird hier ein eigenes Snippet, auch mehrzeilige. \
-                         Export-Dateien (JSON, CSV) und Listen lassen sich ins Feld einfügen.", "If nothing can be exported from your previous program, go snippet by snippet: turn on “Collect on copy”, open a snippet there, select the command and press {COPY_KEYS} – each copied item becomes its own snippet here, including multi-line ones. Export files (JSON, CSV) and lists can be pasted into the field."
-                    ),
-                )
-                .color(theme::TEXT_DIM()),
+            crate::kit::explain(
+                ui,
+                &tf!(
+                    "Export-Dateien (JSON, CSV) und Listen lassen sich wählen oder ins Feld einfügen. \
+                     Lässt sich im bisherigen Programm nichts exportieren, geht es Snippet für Snippet: \
+                     „Beim Kopieren sammeln“ einschalten, dort ein Snippet öffnen, den Befehl markieren und \
+                     {COPY_KEYS} drücken – jedes Kopierte wird hier ein eigenes Snippet, auch mehrzeilige.", "Export files (JSON, CSV) and lists can be chosen or pasted into the field. If nothing can be exported from your previous program, go snippet by snippet: turn on “Collect on copy”, open a snippet there, select the command and press {COPY_KEYS} – each copied item becomes its own snippet here, including multi-line ones."
+                ),
             );
             ui.add_space(8.0);
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 if ui.button(t!("Datei wählen …", "Choose file …")).clicked() {
                     pick_file = true;
                 }
@@ -496,7 +494,7 @@ impl App {
                     }
                 }
                 let was = panel.watch;
-                ui.checkbox(&mut panel.watch, t!("Beim Kopieren sammeln", "Collect on copy"))
+                crate::kit::check(ui, &mut panel.watch, t!("Beim Kopieren sammeln", "Collect on copy"))
                     .on_hover_text(t!("Alles, was Sie ab jetzt kopieren, wird als Snippet hinzugefügt", "Everything you copy from now on is added as a snippet"));
                 if panel.watch && !was {
                     // What is already in the clipboard is not taken.
@@ -520,12 +518,12 @@ impl App {
             ui.horizontal(|ui| {
                 ui.label(t!("Kategorie", "Category"));
                 ui.add(egui::TextEdit::singleline(&mut panel.group).desired_width(180.0));
-                ui.checkbox(&mut panel.keep_groups, t!("Kategorien aus der Datei behalten", "Keep categories from the file"));
+                crate::kit::check(ui, &mut panel.keep_groups, t!("Kategorien aus der Datei behalten", "Keep categories from the file"));
             });
             // A sealed export: the password first, then it reads like any other.
             if panel.sealed.is_some() {
                 ui.add_space(6.0);
-                ui.label(RichText::new(t!("Die Datei ist verschlüsselt.", "The file is encrypted.")).strong());
+                ui.label(RichText::new(t!("Die Datei ist verschlüsselt.", "The file is encrypted.")).font(crate::theme::heavy(16.0)));
                 ui.horizontal(|ui| {
                     let f = ui.add(egui::TextEdit::singleline(&mut panel.password).password(true).hint_text(t!("Passwort", "Password")).desired_width(220.0));
                     let enter = f.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
@@ -560,16 +558,16 @@ impl App {
                     if changed > 0 {
                         parts.push(tf!("{changed} geändert", "{changed} changed"));
                     }
-                    format!("{} Snippets erkannt: {}.", found.len(), parts.join(" · "))
+                    tf!("{} Snippets erkannt: {}.", "{} snippets recognized: {}.", found.len(), parts.join(" · "))
                 })
-                .strong(),
+                .font(theme::heavy(16.0)),
             );
             if changed > 0 {
                 ui.label(RichText::new(t!("Geänderte – gleicher Name in derselben Kategorie, anderer Befehl:", "Changed – same name in the same category, different command:")).small().color(theme::TEXT_DIM()));
                 ui.horizontal(|ui| {
-                    ui.radio_value(&mut panel.on_change, OnChange::Skip, t!("überspringen", "skip"));
-                    ui.radio_value(&mut panel.on_change, OnChange::Replace, "ersetzen");
-                    ui.radio_value(&mut panel.on_change, OnChange::Copy, t!("als Kopie dazu", "add as copy"));
+                    crate::kit::radio(ui, &mut panel.on_change, OnChange::Skip, t!("überspringen", "skip"));
+                    crate::kit::radio(ui, &mut panel.on_change, OnChange::Replace, t!("ersetzen", "replace"));
+                    crate::kit::radio(ui, &mut panel.on_change, OnChange::Copy, t!("als Kopie dazu", "add as copy"));
                 });
             }
             if !found.is_empty() {
@@ -577,12 +575,12 @@ impl App {
                     for (p, standing) in &sorted {
                         ui.horizontal(|ui| {
                             let (mark, col) = match standing {
-                                Standing::New => ("neu", theme::ACCENT()),
+                                Standing::New => (t!("neu", "new"), theme::ACCENT()),
                                 Standing::Same => (t!("schon da", "already there"), theme::TEXT_DIM()),
                                 Standing::Changed => (t!("geändert", "changed"), theme::WARN()),
                             };
                             ui.label(RichText::new(mark).small().color(col));
-                            ui.label(RichText::new(&p.name).strong());
+                            ui.label(RichText::new(&p.name).font(crate::theme::heavy(16.0)));
                             if !p.group.is_empty() && panel.keep_groups {
                                 ui.label(RichText::new(&p.group).small().color(theme::ACCENT()));
                             }
@@ -610,7 +608,7 @@ impl App {
             if let Some(path) = rfd::FileDialog::new()
                 .set_title(t!("Snippets-Datei öffnen", "Open snippets file"))
                 .add_filter("Snippets", &["json", crate::snippet_export::SEALED, "csv", "tsv", "txt", "sh", "md"])
-                .add_filter("Alle Dateien", &["*"])
+                .add_filter(t!("Alle Dateien", "All files"), &["*"])
                 .pick_file()
             {
                 match std::fs::read(&path) {

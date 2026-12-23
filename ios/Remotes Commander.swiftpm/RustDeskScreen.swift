@@ -26,7 +26,7 @@ struct RustDeskTarget: Identifiable {
         let id = h.rustdeskId.filter { !$0.isWhitespace }
         let typed = h.address.trimmingCharacters(in: .whitespaces)
         let peer = id.isEmpty ? (SSHConfig.resolve(typed, in: sshConfig).hostName ?? typed) : id
-        guard !peer.isEmpty else { return (nil, "Für RustDesk fehlt die RustDesk-ID oder die Adresse am Host.") }
+        guard !peer.isEmpty else { return (nil, tr("Für RustDesk fehlt die RustDesk-ID oder die Adresse am Host.", "The host is missing the RustDesk ID or the address for RustDesk.")) }
         return (RustDeskTarget(title: "\(h.displayName) · RustDesk", peer: peer, password: h.rustdeskPassword, server: server, host: h), nil)
     }
 }
@@ -67,7 +67,7 @@ final class RustDeskModel: ObservableObject {
     @Published var cursor: RemoteCursor = .arrow
     private var cursorNumber: UInt64 = 0
     @Published var status: RustDeskLink.Status = .connecting
-    @Published var text = "Verbindet …"
+    @Published var text = tr("Verbindet …", "Connecting …")
     @Published var stats = ""
     /// Pictures put on screen in the last second.
     @Published var shownRate = 0
@@ -99,7 +99,7 @@ final class RustDeskModel: ObservableObject {
         cursor = .arrow
         cursorNumber = 0
         status = .connecting
-        text = "Verbindet …"
+        text = tr("Verbindet …", "Connecting …")
         if let p = target.pattern {
             link = RustDeskLink.pattern(width: p.width, height: p.height, fps: p.fps)
         } else {
@@ -116,7 +116,7 @@ final class RustDeskModel: ObservableObject {
         }
         guard let link else {
             status = .failed
-            text = "Die Verbindung ließ sich nicht starten."
+            text = tr("Die Verbindung ließ sich nicht starten.", "The connection could not be started.")
             return
         }
         // The pictures: a thread of the feed waits for each one and puts it on screen.
@@ -275,7 +275,7 @@ struct RustDeskScreen: View {
             .toolbar {
                 if !embedded {
                     ToolbarItem(placement: .topBarLeading) {
-                        Button("Schließen") {
+                        Button(tr("Schließen", "Close")) {
                             model.stop()
                             dismiss()
                         }
@@ -283,21 +283,13 @@ struct RustDeskScreen: View {
                 }
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     if model.status == .connected {
-                        Button {
-                            pointerMode.toggle()
-                        } label: {
-                            Image(systemName: pointerMode ? "cursorarrow" : "hand.tap")
-                        }
-                        Button {
-                            scrollMode.toggle()
-                        } label: {
-                            Image(systemName: scrollMode ? "scroll.fill" : "scroll")
-                        }
+                        PointerModeButton(on: $pointerMode)
+                        ScrollModeButton(on: $scrollMode)
                         Menu {
                             Button("Esc") { model.link?.press(.escape) }
                             Button("Tab") { model.link?.press(.tab) }
-                            Button("Strg+Alt+Entf") { model.link?.ctrlAltDel() }
-                            Button("Zwischenablage senden") {
+                            Button(tr("Strg+Alt+Entf", "Ctrl+Alt+Del")) { model.link?.ctrlAltDel() }
+                            Button(tr("Zwischenablage senden", "Send clipboard")) {
                                 if let t = UIPasteboard.general.string { model.link?.sendClipboard(t) }
                             }
                             if model.displayCount > 1 {
@@ -306,36 +298,33 @@ struct RustDeskScreen: View {
                                     Button {
                                         model.link?.switchDisplay(i)
                                     } label: {
-                                        Label("Bildschirm \(i + 1)", systemImage: i == model.currentDisplay ? "checkmark" : "display")
+                                        Label(tr("Bildschirm \(i + 1)", "Screen \(i + 1)"), systemImage: i == model.currentDisplay ? "checkmark" : "display")
                                     }
                                 }
                             }
                             Divider()
-                            Button("Ganzes Bild zeigen", systemImage: "arrow.down.right.and.arrow.up.left") { model.zoom.reset() }
-                            Button("Neu verbinden", systemImage: "arrow.clockwise") { model.start() }
-                            Section(pointerMode
-                                ? "Steuerung: Mauszeiger. Finger bewegen = Zeiger, tippen = Klick, halten = Rechtsklick, halten und ziehen = Ziehen."
-                                : "Steuerung: Berührung. Tippen klickt dort, wo der Finger ist.") {}
-                            Section("Zwei Finger: auseinanderziehen vergrößert, zusammenschieben verkleinert, gemeinsam schieben verschiebt das Bild.") {}
+                            Button(tr("Ganzes Bild zeigen", "Show whole picture"), systemImage: "arrow.down.right.and.arrow.up.left") { model.zoom.reset() }
+                            Button(tr("Neu verbinden", "Reconnect"), systemImage: "arrow.clockwise") { model.start() }
+                            PointerHelp(pointerMode: pointerMode)
                             if !info.isEmpty {
                                 Section(info) {}
                             }
                         } label: {
-                            Image(systemName: KeysSymbol.of(model.peer))
+                            Label(tr("Tasten und mehr", "Keys and more"), systemImage: KeysSymbol.of(model.peer))
                         }
                         Button {
                             typed = TypedText.rest
                             typing = TypedText.rest
                             keyboard.toggle()
                         } label: {
-                            Image(systemName: "keyboard")
+                            Label(tr("Tastatur", "Keyboard"), systemImage: "keyboard")
                         }
                         if let h = target.host {
                             // The peer's files: fetch them here, send files there.
                             Button {
                                 files = FilesTarget(host: h, kind: .rustdesk, rustdesk: target)
                             } label: {
-                                Image(systemName: "folder")
+                                Label(tr("Dateien", "Files"), systemImage: "folder")
                             }
                         }
                     }
@@ -360,53 +349,49 @@ struct RustDeskScreen: View {
                 .overlay(alignment: .bottom) {
                     // With the test pattern: what arrives and what gets on screen.
                     if target.pattern != nil {
-                        Text(info).font(.system(.footnote, design: .monospaced)).padding(8)
-                            .background(.black.opacity(0.7), in: RoundedRectangle(cornerRadius: 8)).padding(.bottom, 12)
+                        Text(info).font(.footnote.monospaced()).padding(8)
+                            .background(Haus.karte, in: RoundedRectangle(cornerRadius: 10)).padding(.bottom, 12)
                     }
                 }
             } else if RustDeskLink.hasVideo {
-                waiting("Verbunden, warte auf das Bild …")
+                HausWarten(text: tr("Verbunden, warte auf das Bild …", "Connected, waiting for the image …"))
             } else {
-                note(symbol: "eye.slash", title: "Verbunden – ohne Bild", text: "Diese Fassung der App wurde ohne Bilddecoder gebaut.")
+                HausHinweis(zustand: .gelb, symbol: "eye.slash", titel: tr("Verbunden – ohne Bild", "Connected – without a picture"), text: tr("Diese Fassung der App wurde ohne Bilddecoder gebaut.", "This version of the app was built without a video decoder."))
             }
         case .connecting:
-            waiting(model.text)
+            HausWarten(text: model.text)
         case .needPassword:
-            ask(title: "Passwort der Gegenstelle", text: "Das Passwort, das RustDesk auf \(target.peer) zeigt oder fest hinterlegt hat. Es wird nicht gespeichert.") {
-                SecureField("Passwort", text: $password)
-                    .textFieldStyle(.roundedBorder)
+            ask(title: tr("Passwort der Gegenstelle", "Password of the remote peer"), text: tr("Das Passwort, das RustDesk auf \(target.peer) zeigt oder fest hinterlegt hat. Es wird nicht gespeichert.", "The password RustDesk shows on \(target.peer) or has permanently set. It is not saved.")) {
+                SecureField(tr("Passwort", "Password"), text: $password)
+                    .hausFeld()
                     .onSubmit { sendPassword() }
-                Button("Anmelden") { sendPassword() }
-                    .buttonStyle(.borderedProminent)
+                Button(tr("Anmelden", "Sign in")) { sendPassword() }
+                    .buttonStyle(.haupt)
                     .disabled(password.isEmpty)
             }
         case .need2fa, .need2faAgain:
             // The ID is in the title: it is what the entry in the authenticator app is found by.
-            ask(title: "Zwei-Faktor-Code für RustDesk-ID \(target.peer)",
+            ask(title: tr("Zwei-Faktor-Code für RustDesk-ID \(target.peer)", "Two-factor code for RustDesk ID \(target.peer)"),
                 text: model.status == .need2faAgain
-                    ? "Der Code war nicht richtig. Bitte den aktuellen Code aus der Authenticator-App eingeben – den Eintrag zur RustDesk-ID \(target.peer) (\(hostName))."
-                    : "Die Gegenstelle verlangt den Code aus der Authenticator-App: den Eintrag zur RustDesk-ID \(target.peer) (\(hostName)).") {
+                    ? tr("Der Code war nicht richtig. Bitte den aktuellen Code aus der Authenticator-App eingeben – den Eintrag zur RustDesk-ID \(target.peer) (\(hostName)).", "The code was not correct. Please enter the current code from the authenticator app – the entry for RustDesk ID \(target.peer) (\(hostName)).")
+                    : tr("Die Gegenstelle verlangt den Code aus der Authenticator-App: den Eintrag zur RustDesk-ID \(target.peer) (\(hostName)).", "The remote peer asks for the code from the authenticator app: the entry for RustDesk ID \(target.peer) (\(hostName)).")) {
                 TextField("Code", text: $code)
                     .keyboardType(.numberPad)
-                    .textFieldStyle(.roundedBorder)
-                Toggle("Diesem Gerät künftig vertrauen", isOn: $trust)
-                Text("Die Gegenstelle fragt dann so lange nicht mehr nach dem Code, wie dort eingestellt ist. Gilt bei Anmeldung mit dem festen Passwort.")
-                    .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                Button("Bestätigen") {
+                    .hausFeld()
+                Toggle(tr("Diesem Gerät künftig vertrauen", "Trust this device from now on"), isOn: $trust)
+                Text(tr("Die Gegenstelle fragt dann so lange nicht mehr nach dem Code, wie dort eingestellt ist. Gilt bei Anmeldung mit dem festen Passwort.", "The remote peer then stops asking for the code for as long as is set there. Applies when signing in with the permanent password."))
+                    .font(.footnote).foregroundStyle(Haus.leise).multilineTextAlignment(.center)
+                Button(tr("Bestätigen", "Confirm")) {
                     model.link?.submit(code: code, trust: trust)
                     code = ""
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.haupt)
                 .disabled(code.trimmingCharacters(in: .whitespaces).isEmpty)
             }
         case .failed, .closed:
-            VStack(spacing: 14) {
-                note(symbol: "exclamationmark.triangle", title: model.status == .failed ? "Die Verbindung kam nicht zustande" : "Die Verbindung ist beendet", text: model.text)
-                    .frame(maxHeight: 200)
-                Button("Neu verbinden") { model.start() }
-                    .buttonStyle(.borderedProminent)
+            HausHinweis(zustand: model.status == .failed ? .rot : .grau, titel: model.status == .failed ? tr("Die Verbindung kam nicht zustande", "The connection could not be established") : tr("Die Verbindung ist beendet", "The connection has ended"), text: model.text) {
+                Button(tr("Neu verbinden", "Reconnect")) { model.start() }.buttonStyle(.haupt)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 
@@ -421,7 +406,7 @@ struct RustDeskScreen: View {
         if !model.peer.isEmpty { lines.append(model.peer) }
         var rate = model.stats
         if model.picture != .zero {
-            rate += (rate.isEmpty ? "" : " · ") + "gezeigt \(model.shownRate)/s · \(Int(model.picture.width)) × \(Int(model.picture.height))"
+            rate += (rate.isEmpty ? "" : " · ") + tr("gezeigt \(model.shownRate)/s · \(Int(model.picture.width)) × \(Int(model.picture.height))", "shown \(model.shownRate)/s · \(Int(model.picture.width)) × \(Int(model.picture.height))")
         }
         if !rate.isEmpty { lines.append(rate) }
         return lines.joined(separator: "\n")
@@ -433,31 +418,7 @@ struct RustDeskScreen: View {
         password = ""
     }
 
-    private func waiting(_ text: String) -> some View {
-        VStack(spacing: 12) {
-            ProgressView()
-            Text(text).multilineTextAlignment(.center).foregroundStyle(.secondary)
-        }
-        .padding()
-    }
-
-    private func note(symbol: String, title: String, text: String) -> some View {
-        VStack(spacing: 10) {
-            Image(systemName: symbol).font(.largeTitle).foregroundStyle(.orange)
-            Text(title).font(.headline)
-            Text(text).font(.subheadline).multilineTextAlignment(.center).foregroundStyle(.secondary)
-        }
-        .padding(24)
-    }
-
     private func ask<Fields: View>(title: String, text: String, @ViewBuilder fields: () -> Fields) -> some View {
-        VStack(spacing: 12) {
-            Image(systemName: "lock.shield").font(.largeTitle).foregroundStyle(Theme.accent)
-            Text(title).font(.headline)
-            Text(text).font(.subheadline).multilineTextAlignment(.center).foregroundStyle(.secondary)
-            fields()
-        }
-        .frame(maxWidth: 360)
-        .padding(24)
+        HausHinweis(symbol: "lock.shield", titel: title, text: text, weiter: fields)
     }
 }

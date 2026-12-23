@@ -1878,6 +1878,7 @@ pub fn ago(t: u64) -> String {
         0..=59 => t!("gerade eben", "just now").into(),
         60..=3599 => tf!("vor {} Min.", "{} min ago", d / 60),
         3600..=86399 => tf!("vor {} Std.", "{} h ago", d / 3600),
+        86400..=172799 => t!("vor 1 Tag", "1 day ago").into(),
         _ => tf!("vor {} Tagen", "{} days ago", d / 86400),
     }
 }

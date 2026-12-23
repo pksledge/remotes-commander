@@ -27,8 +27,13 @@ struct CheckVerdict: Equatable, Sendable {
     let mark: CheckLine.Mark
     let text: String
 
-    /// The way labels a line's "what" can start with.
-    static let wayLabels = ["Erste Adresse", "Zweite Adresse", "Adresse"]
+    /// The way labels a line's "what" can start with, in both languages.
+    static let wayLabels = ["Erste Adresse", "Zweite Adresse", "Adresse", "First address", "Second address", "Address"]
+
+    /// The line that says which way the app takes, in either language.
+    static func isRoute(_ l: CheckLine) -> Bool {
+        l.what == "Weg der App" || l.what == "Route taken by the app"
+    }
 
     static func way(of what: String) -> String? {
         wayLabels.first { what == $0 || what.hasPrefix($0 + " ·") }
@@ -36,7 +41,7 @@ struct CheckVerdict: Equatable, Sendable {
 
     static func of(_ lines: [CheckLine]) -> CheckVerdict {
         // The way a connection takes ("Weg der App": "Erste Adresse: pve").
-        let taken = lines.first { $0.what == "Weg der App" && $0.mark == .info }
+        let taken = lines.first { isRoute($0) && $0.mark == .info }
             .flatMap { way(of: String($0.detail.split(separator: ":").first ?? "")) }
         func line(_ l: CheckLine) -> String { "\(l.what): \(l.detail)" }
         let fails = lines.filter { $0.mark == .fail }
@@ -46,13 +51,13 @@ struct CheckVerdict: Equatable, Sendable {
             return w != taken
         }
         let serious = fails.filter { !elsewhere($0) }
-        let named = serious.filter { $0.what != "Weg der App" }
+        let named = serious.filter { !isRoute($0) }
         if let first = named.first ?? serious.first {
             let more = named.count - 1
-            return CheckVerdict(mark: .fail, text: more > 0 ? "\(line(first)) (und \(more) weitere)" : line(first))
+            return CheckVerdict(mark: .fail, text: more > 0 ? tr("\(line(first)) (und \(more) weitere)", "\(line(first)) (and \(more) more)") : line(first))
         }
         if let first = fails.first {
-            return CheckVerdict(mark: .warn, text: "\(line(first)) – nur ein Ausweichweg, die App nimmt den anderen")
+            return CheckVerdict(mark: .warn, text: tr("\(line(first)) – nur ein Ausweichweg, die App nimmt den anderen", "\(line(first)) – only a fallback route, the app uses the other one"))
         }
         if let first = lines.first(where: { $0.mark == .warn }) {
             return CheckVerdict(mark: .warn, text: line(first))
@@ -65,7 +70,7 @@ struct CheckVerdict: Equatable, Sendable {
             }
             if !names.contains(name) { names.append(name) }
         }
-        if names.isEmpty { return CheckVerdict(mark: .info, text: "Nichts mit eigenem Port zu prüfen") }
+        if names.isEmpty { return CheckVerdict(mark: .info, text: tr("Nichts mit eigenem Port zu prüfen", "Nothing with its own port to check")) }
         return CheckVerdict(mark: .ok, text: names.joined(separator: ", "))
     }
 }
@@ -90,11 +95,11 @@ struct CheckCounts: Equatable, Sendable {
     /// "7 in Ordnung · 2 mit Hinweis · 1 nicht in Ordnung".
     var text: String {
         var parts: [String] = []
-        if ok > 0 { parts.append("\(ok) in Ordnung") }
-        if warn > 0 { parts.append("\(warn) mit Hinweis") }
-        if fail > 0 { parts.append("\(fail) nicht in Ordnung") }
-        if nothing > 0 { parts.append("\(nothing) ohne prüfbaren Port") }
-        if running > 0 { parts.append("\(running) in Arbeit") }
+        if ok > 0 { parts.append(tr("\(ok) in Ordnung", "\(ok) OK")) }
+        if warn > 0 { parts.append(tr("\(warn) mit Hinweis", "\(warn) with a note")) }
+        if fail > 0 { parts.append(tr("\(fail) nicht in Ordnung", "\(fail) not OK")) }
+        if nothing > 0 { parts.append(tr("\(nothing) ohne prüfbaren Port", "\(nothing) without a port to check")) }
+        if running > 0 { parts.append(tr("\(running) in Arbeit", "\(running) in progress")) }
         return parts.joined(separator: " · ")
     }
 }

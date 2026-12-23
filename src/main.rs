@@ -250,6 +250,14 @@ impl HelloForm {
 
 /// Draws the screen that waits for Windows Hello; true once the key is released. Until
 /// then nothing of the app exists: no host, no password, no sync.
+/// The mark of the program above a screen that asks for something before the app opens.
+fn screen_mark(ui: &mut egui::Ui) {
+    let (r, _) = ui.allocate_exact_size(egui::Vec2::splat(64.0), egui::Sense::hover());
+    ui.painter().rect_filled(r, 16.0, theme::ACCENT());
+    ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, ">_", egui::FontId::monospace(27.0), theme::ON_ACCENT());
+    ui.add_space(16.0);
+}
+
 fn hello_screen(ui: &mut egui::Ui, f: &mut HelloForm) -> bool {
     if let Some(rx) = &f.working {
         match rx.try_recv() {
@@ -267,8 +275,9 @@ fn hello_screen(ui: &mut egui::Ui, f: &mut HelloForm) -> bool {
     let mut go = f.exists && !f.asked;
     egui::CentralPanel::default().show(ui, |ui| {
         ui.vertical_centered(|ui| {
-            ui.add_space((ui.available_height() * 0.22).max(30.0));
+            ui.add_space((ui.available_height() * 0.16).max(24.0));
             ui.set_max_width(480.0);
+            screen_mark(ui);
             ui.heading(t!("Remotes! Commander ist gesperrt", "Remotes! Commander is locked"));
             ui.add_space(8.0);
             ui.label(if f.exists {
@@ -287,7 +296,7 @@ fn hello_screen(ui: &mut egui::Ui, f: &mut HelloForm) -> bool {
                     ui.spinner();
                     ui.label(t!("Warte auf Windows Hello …", "Waiting for Windows Hello …"));
                 });
-            } else if ui.add(egui::Button::new(if f.exists { t!("Mit Windows Hello entsperren", "Unlock with Windows Hello") } else { t!("Mit Windows Hello einrichten", "Set up with Windows Hello") }).min_size(egui::vec2(260.0, 36.0))).clicked()
+            } else if ui.add(widgets::accent_btn(if f.exists { t!("Mit Windows Hello entsperren", "Unlock with Windows Hello") } else { t!("Mit Windows Hello einrichten", "Set up with Windows Hello") }).min_size(egui::vec2(260.0, 42.0))).clicked()
                 || ui.input(|i| i.key_pressed(egui::Key::Enter))
             {
                 go = true;
@@ -351,8 +360,9 @@ fn master_screen(ui: &mut egui::Ui, f: &mut MasterForm) -> bool {
     let mut go = false;
     egui::CentralPanel::default().show(ui, |ui| {
         ui.vertical_centered(|ui| {
-            ui.add_space((ui.available_height() * 0.22).max(30.0));
+            ui.add_space((ui.available_height() * 0.16).max(24.0));
             ui.set_max_width(440.0);
+            screen_mark(ui);
             ui.heading(if f.exists { t!("Master-Kennwort eingeben", "Enter master password") } else { t!("Master-Kennwort festlegen", "Set master password") });
             ui.add_space(8.0);
             ui.label(if protect::hello_mode() && f.exists {
@@ -393,7 +403,7 @@ fn master_screen(ui: &mut egui::Ui, f: &mut MasterForm) -> bool {
                     ui.spinner();
                     ui.label(t!("prüft …", "checking …"));
                 });
-            } else if (ui.add_enabled(ok, egui::Button::new(if f.exists { t!("Entsperren", "Unlock") } else { t!("Festlegen", "Set") })).clicked() || enter) && ok {
+            } else if (ui.add_enabled(ok, widgets::accent_btn(if f.exists { t!("Entsperren", "Unlock") } else { t!("Festlegen", "Set") }).min_size(egui::vec2(260.0, 42.0))).clicked() || enter) && ok {
                 go = true;
             }
             if let Some(e) = &f.error {
@@ -527,7 +537,8 @@ impl Starter {
 fn starting_screen(ui: &mut egui::Ui, waited: std::time::Duration) {
     egui::CentralPanel::default().show(ui, |ui| {
         ui.vertical_centered(|ui| {
-            ui.add_space((ui.available_height() * 0.35).max(40.0));
+            ui.add_space((ui.available_height() * 0.28).max(40.0));
+            screen_mark(ui);
             ui.heading(t!("Remotes! Commander startet …", "Remotes! Commander is starting …"));
             ui.add_space(10.0);
             if waited.as_secs() >= 2 {
@@ -886,6 +897,10 @@ fn run_window(demo: bool, shot_path: Option<PathBuf>, renderer: Option<eframe::R
                 // `--dark` starts with the earlier dark colours (for previews).
                 if args.iter().any(|a| a == "--dark") {
                     app.vault.ui_scheme = "dunkel".into();
+                    app.apply_settings(ctx);
+                }
+                if args.iter().any(|a| a == "--light") {
+                    app.vault.ui_scheme = "hell".into();
                     app.apply_settings(ctx);
                 }
                 if let Some(v) = args.iter().position(|a| a == "--view").and_then(|i| args.get(i + 1)) {

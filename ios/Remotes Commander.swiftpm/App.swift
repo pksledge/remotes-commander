@@ -5,6 +5,7 @@ struct RemotesCommanderApp: App {
     @StateObject private var app: AppState
     @StateObject private var sync: SyncEngine
     @StateObject private var lock = AppLock()
+    @State private var cover = LockCover()
     @Environment(\.scenePhase) private var phase
 
     init() {
@@ -27,6 +28,7 @@ struct RemotesCommanderApp: App {
                 .environmentObject(lock)
                 .onChange(of: phase) { _, newPhase in
                     app.phaseChanged(newPhase)
+                    defer { cover.update(lock, hidden: newPhase != .active) }
                     switch newPhase {
                     // Lock when the app goes away (the Face ID prompt itself only makes it inactive).
                     case .background: lock.lock()
@@ -39,6 +41,7 @@ struct RemotesCommanderApp: App {
                 // connections and what runs in them stay as they are.
                 .onChange(of: lock.locked, initial: true) { _, locked in
                     app.inputLocked = locked
+                    cover.update(lock, hidden: phase != .active)
                 }
                 .task { if lock.locked { await lock.unlock() } }
                 .preferredColorScheme(.dark)
@@ -48,16 +51,16 @@ struct RemotesCommanderApp: App {
 }
 
 enum Theme {
-    // "Terminal Mint", the same colours as on the PC.
-    static let accent = Color(red: 0x4f / 255, green: 0xf8 / 255, blue: 0x90 / 255)
-    static let accentSurface = Color(red: 0x0f / 255, green: 0x25 / 255, blue: 0x16 / 255)
-    static let background = Color(red: 0x06 / 255, green: 0x0a / 255, blue: 0x0e / 255)
-    static let surface = Color(red: 0x0c / 255, green: 0x11 / 255, blue: 0x17 / 255)
-    static let line = Color(red: 0x21 / 255, green: 0x27 / 255, blue: 0x2e / 255)
-    static let dim = Color(red: 0x88 / 255, green: 0x94 / 255, blue: 0x9d / 255)
+    // The names the older screens use; the values are those of HausBausteine.swift.
+    static let accent = Haus.mint
+    static let background = Haus.grund
+    static let surface = Haus.karte
+    static let line = Haus.linie
+    static let dim = Haus.sehrLeise
     static let terminal = Color(red: 0x04 / 255, green: 0x07 / 255, blue: 0x0a / 255)
-    static let danger = Color(red: 0xf8 / 255, green: 0x4b / 255, blue: 0x4b / 255)
-    static let warn = Color(red: 0xd6 / 255, green: 0xa6 / 255, blue: 0x2e / 255)
+    static let danger = Haus.rot
+    static let warn = Haus.gelb
+    /// The colours a host can be given. The numbers are shared with the other apps.
     static let hostColors: [Color] = [
         Color(red: 0x4f / 255, green: 0xf8 / 255, blue: 0x90 / 255),
         Color(red: 0x00 / 255, green: 0xb4 / 255, blue: 0xbb / 255),
@@ -77,13 +80,20 @@ enum Theme {
 /// iPhone: tab bar at the bottom. iPad: a sidebar on the left, like on the PC.
 struct RootView: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
+    /// Kept here so that a change of language, which builds everything anew, stays put.
+    @State private var section: AppSection? = AppSection.start
+    @AppStorage(Language.key) private var language = ""
 
     var body: some View {
-        if sizeClass == .regular {
-            SidebarRoot()
-        } else {
-            TabRoot()
+        Group {
+            if sizeClass == .regular {
+                SidebarRoot(selection: $section)
+            } else {
+                TabRoot(tab: Binding(get: { section ?? .hosts }, set: { section = $0 }))
+            }
         }
+        .environment(\.locale, Language.locale)
+        .id(language)
     }
 }
 
@@ -96,10 +106,10 @@ enum AppSection: String, CaseIterable, Identifiable {
         switch self {
         case .hosts: return "Hosts"
         case .snippets: return "Snippets"
-        case .keys: return "Schlüssel"
+        case .keys: return tr("Schlüssel", "Keys")
         case .data: return "Sync"
-        case .history: return "Verlauf"
-        case .settings: return "Einstellungen"
+        case .history: return tr("Verlauf", "History")
+        case .settings: return tr("Einstellungen", "Settings")
         }
     }
 
@@ -128,12 +138,19 @@ enum AppSection: String, CaseIterable, Identifiable {
 }
 
 struct TabRoot: View {
-    @State private var tab: AppSection = AppSection.start
+    @Binding var tab: AppSection
+
+    /// Five, as many as the bar shows: a sixth would hide two of them behind the system's
+    /// "Mehr". The history is the first line of the settings here.
+    private static let tabs: [AppSection] = [.hosts, .snippets, .keys, .data, .settings]
 
     var body: some View {
-        TabView(selection: $tab) {
-            ForEach(AppSection.allCases) { s in
-                s.screen.tabItem { Label(s.title, systemImage: s.icon) }.tag(s)
+        TabView(selection: Binding(get: { tab == .history ? .settings : tab }, set: { tab = $0 })) {
+            ForEach(Self.tabs) { s in
+                Group {
+                    if s == .settings { SettingsView(history: tab == .history) } else { s.screen }
+                }
+                .tabItem { Label(s.title, systemImage: s.icon) }.tag(s)
             }
         }
     }
@@ -156,29 +173,43 @@ extension AppSection {
 struct SidebarRoot: View {
     @EnvironmentObject var app: AppState
     @EnvironmentObject var sync: SyncEngine
-    @State private var selection: AppSection? = AppSection.start
+    @Binding var selection: AppSection?
 
     var body: some View {
         NavigationSplitView {
             List(selection: $selection) {
                 ForEach(AppSection.allCases) { s in
+                    let on = (selection ?? .hosts) == s
                     NavigationLink(value: s) {
-                        Label(s.title, systemImage: s.icon)
+                        Label {
+                            Text(s.title).fontWeight(on ? .semibold : .regular)
+                        } icon: {
+                            Image(systemName: s.icon).foregroundStyle(on ? Haus.mint : Haus.leise)
+                        }
+                        .foregroundStyle(on ? Haus.mint : Haus.text)
+                        .frame(minHeight: 32)
                     }
                     .badge(badge(s))
+                    .listRowBackground(
+                        RoundedRectangle(cornerRadius: 10).fill(on ? Haus.mintFlaeche : .clear)
+                            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(on ? Haus.mintLinie : .clear))
+                    )
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(Haus.karte.ignoresSafeArea())
             .navigationTitle("Remotes! Commander")
             .safeAreaInset(edge: .bottom) {
-                if sync.config.enabled {
-                    HStack(spacing: 6) {
-                        Circle().fill(sync.isError ? Theme.warn : Theme.accent).frame(width: 8, height: 8)
-                        Text(sync.running ? "Synchronisiere …" : (sync.offline ? "Offline" : "Synchronisiert"))
-                            .font(.caption).foregroundStyle(.secondary)
-                        Spacer()
+                Button { selection = .data } label: {
+                    HStack(spacing: 9) {
+                        if sync.running { ProgressView().controlSize(.small) } else { HausForm(sync.lage.zustand).font(.footnote) }
+                        Text(sync.lage.kurz).font(.footnote).foregroundStyle(Haus.leise).multilineTextAlignment(.leading)
+                        Spacer(minLength: 0)
                     }
-                    .padding(.horizontal).padding(.bottom, 8)
+                    .padding(.horizontal, 20).frame(minHeight: 44).contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .padding(.bottom, 4)
             }
         } detail: {
             (selection ?? .hosts).screen
@@ -194,5 +225,21 @@ struct SidebarRoot: View {
         case .keys: return app.keys.count
         default: return 0
         }
+    }
+}
+
+extension SyncEngine {
+    /// How the sync stands: a state, a word or two, and a sentence with the details.
+    var lage: (zustand: HausZustand, kurz: String, satz: String, zeile: String?) {
+        let last = lastSync > 0 ? tr("Zuletzt abgeglichen \(ago(lastSync))", "Last synced \(ago(lastSync))") : nil
+        if !config.enabled {
+            return (.grau, tr("Kein Abgleich eingerichtet", "Sync is not set up"), tr("Der Abgleich ist nicht eingerichtet", "Sync is not set up"),
+                    tr("Alles bleibt auf diesem Gerät.", "Everything stays on this device."))
+        }
+        if offline { return (.gelb, "Offline", tr("Der Sync-Server ist nicht erreichbar", "The sync server cannot be reached"), last) }
+        if isError { return (.gelb, tr("Abgleich braucht Sie", "Sync needs you"), tr("Der Abgleich ist nicht durchgelaufen", "The sync did not go through"), last) }
+        if running { return (.grau, tr("Gleicht ab …", "Syncing …"), tr("Gleicht gerade ab …", "Syncing right now …"), last) }
+        if lastSync == 0 { return (.grau, tr("Noch nicht abgeglichen", "Not synced yet"), tr("Noch nicht abgeglichen", "Not synced yet"), nil) }
+        return (.gruen, tr("Abgeglichen \(ago(lastSync))", "Synced \(ago(lastSync))"), tr("Alles abgeglichen", "Everything is in sync"), last)
     }
 }

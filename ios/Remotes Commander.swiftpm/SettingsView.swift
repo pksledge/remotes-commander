@@ -20,7 +20,11 @@ struct BackupDocument: FileDocument {
 }
 
 struct SettingsView: View {
+    /// On the iPhone the history has no tab of its own; true opens it right away.
+    var history = false
     @EnvironmentObject var app: AppState
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @State private var path: [AppSection] = []
     @EnvironmentObject var lock: AppLock
     @State private var showCreate = false
     @State private var showPicker = false
@@ -28,6 +32,7 @@ struct SettingsView: View {
     @State private var exportDoc: BackupDocument?
     @State private var showExporter = false
     @State private var message: String?
+    @State private var language = Language.chosen
     /// Remote Desktop (RdpScreen.swift reads the same keys).
     @AppStorage("rc.rdpTon") private var rdpSound = true
     @AppStorage("rc.rdpScharf") private var rdpSharp = true
@@ -35,96 +40,111 @@ struct SettingsView: View {
     @State private var wakeRelay: UInt64 = WakeRelay.relayId ?? 0
 
     var body: some View {
-        NavigationStack {
-            Form {
+        NavigationStack(path: $path) {
+            HausFormular {
+                if sizeClass == .compact {
+                    Section {
+                        NavigationLink(value: AppSection.history) { Label(tr("Verlauf", "History"), systemImage: "clock").foregroundStyle(Haus.text) }
+                    }
+                }
+                Section {
+                    // Both words, so that it can be found in either language.
+                    Picker("Sprache · Language", selection: $language) {
+                        ForEach(Language.allCases) { Text($0.label).tag($0) }
+                    }
+                    .onChange(of: language) { _, new in Language.choose(new) }
+                } footer: {
+                    HausFuss(tr("Gilt nur für dieses Gerät. Fenster des Systems, etwa zum Wählen einer Datei, folgen beim nächsten Start der App.", "Applies to this device only. System windows, such as the file picker, follow the next time the app starts."))
+                }
+
                 Section("Terminal") {
                     Stepper(value: Binding(
                         get: { app.vault.terminalFontSize > 7 ? app.vault.terminalFontSize : 14 },
                         set: { app.vault.terminalFontSize = $0; app.save() }
                     ), in: 9...28, step: 1) {
-                        Text("Schriftgröße: \(Int(app.vault.terminalFontSize > 7 ? app.vault.terminalFontSize : 14)) pt")
+                        Text(tr("Schriftgröße: \(Int(app.vault.terminalFontSize > 7 ? app.vault.terminalFontSize : 14)) pt", "Font size: \(Int(app.vault.terminalFontSize > 7 ? app.vault.terminalFontSize : 14)) pt"))
                     }
-                    Toggle("Verlauf führen", isOn: Binding(
+                    Toggle(tr("Verlauf führen", "Keep history"), isOn: Binding(
                         get: { !app.vault.historyOff },
                         set: { app.vault.historyOff = !$0; app.save() }
                     ))
                 }
 
                 Section {
-                    Picker("Weckhost", selection: Binding(
+                    Picker(tr("Weckhost", "Wake host"), selection: Binding(
                         get: { wakeRelay },
                         set: { wakeRelay = $0; WakeRelay.relayId = $0 == 0 ? nil : $0 }
                     )) {
-                        Text("Beim ersten Mal fragen").tag(UInt64(0))
+                        Text(tr("Beim ersten Mal fragen", "Ask the first time")).tag(UInt64(0))
                         ForEach(WakeRelay.candidates(app)) { h in
                             Text(h.displayName).tag(h.id)
                         }
                     }
                 } header: {
-                    Text("Aufwecken")
+                    Text(tr("Aufwecken", "Wake"))
                 } footer: {
-                        Text("Rechner im Ruhezustand weckt der Weckhost: ein Rechner im Heimnetz, der per SSH ein Weckpaket sendet. Er braucht python3 und ist nur im Heimnetz erreichbar.")
+                        HausFuss(tr("Rechner im Ruhezustand weckt der Weckhost: ein Rechner im Heimnetz, der per SSH ein Weckpaket sendet. Er braucht python3 und ist nur im Heimnetz erreichbar.", "Sleeping computers are woken by the wake host: a computer on the home network that sends a wake packet, started over SSH. It needs python3 and is only reachable on the home network."))
                 }
 
                 Section {
-                    Toggle("Ton vom entfernten Rechner", isOn: $rdpSound)
-                    Toggle("Scharfes Bild", isOn: $rdpSharp)
+                    Toggle(tr("Ton vom entfernten Rechner", "Sound from the remote computer"), isOn: $rdpSound)
+                    Toggle(tr("Scharfes Bild", "Sharp picture"), isOn: $rdpSharp)
                 } header: {
-                    Text("Remotedesktop")
+                    Text(tr("Remotedesktop", "Remote Desktop"))
                 } footer: {
-                    Text("„Scharfes Bild“ fordert den Windows-Desktop in den echten Bildpunkten dieses Bildschirms an und lässt Windows entsprechend größer zeichnen: Text bleibt so groß wie bisher, wirkt aber gestochen scharf. Bei Linux-Rechnern mit xrdp wird dabei alles kleiner – dann ausschalten. Beides gilt ab der nächsten Verbindung.")
+                    HausFuss(tr("„Scharfes Bild“ fordert den Windows-Desktop in den echten Bildpunkten dieses Bildschirms an und lässt Windows entsprechend größer zeichnen: Text bleibt so groß wie bisher, wirkt aber gestochen scharf. Bei Linux-Rechnern mit xrdp wird dabei alles kleiner – dann ausschalten. Beides gilt ab der nächsten Verbindung.", "“Sharp picture” requests the Windows desktop in this screen's real pixels and has Windows draw everything larger to match: text stays the same size but looks crisp. On Linux computers with xrdp everything gets smaller instead – turn it off there. Both settings apply from the next connection."))
                 }
 
                 Section {
                     if BackgroundKeeper.possible {
-                        Toggle("Im Hintergrund offen halten", isOn: $app.keepInBackground)
+                        Toggle(tr("Im Hintergrund offen halten", "Keep open in the background"), isOn: $app.keepInBackground)
                         if app.keepInBackground && app.keeper.denied {
-                            Text("Der Standortzugriff ist abgelehnt. Erlauben Sie ihn in den iOS-Einstellungen unter Remotes! Commander › Standort, sonst bleibt der Schalter ohne Wirkung.")
+                            Text(tr("Der Standortzugriff ist abgelehnt. Erlauben Sie ihn in den iOS-Einstellungen unter Remotes! Commander › Standort, sonst bleibt der Schalter ohne Wirkung.", "Location access is denied. Allow it in the iOS Settings under Remotes! Commander › Location, otherwise this switch has no effect."))
                                 .font(.footnote).foregroundStyle(Theme.warn)
                         }
                     }
                 } header: {
-                    Text("SSH-Verbindungen")
+                    Text(tr("SSH-Verbindungen", "SSH connections"))
                 } footer: {
-                    Text(BackgroundKeeper.possible
-                         ? "iOS hält eine App im Hintergrund nach etwa einer halben Minute an und schließt dann ihre Verbindungen. Remotes! Commander verbindet sich beim Zurückkehren von selbst neu. Mit dem Schalter bleiben die Verbindungen auch länger offen: Solange eine Sitzung läuft, lässt sich die App dafür den Standort melden (blaue Anzeige oben, etwas mehr Akkuverbrauch). Der Standort wird weder gespeichert noch übertragen. Laufende Befehle sichert unabhängig davon „In tmux ausführen“ im Menü der Sitzung."
-                         : "iOS hält eine App im Hintergrund nach etwa einer halben Minute an und schließt dann ihre Verbindungen. Remotes! Commander verbindet sich beim Zurückkehren von selbst neu. Laufende Befehle sichert „In tmux ausführen“ im Menü der Sitzung.")
+                    HausFuss(BackgroundKeeper.possible
+                         ? tr("iOS hält eine App im Hintergrund nach etwa einer halben Minute an und schließt dann ihre Verbindungen. Remotes! Commander verbindet sich beim Zurückkehren von selbst neu. Mit dem Schalter bleiben die Verbindungen auch länger offen: Solange eine Sitzung läuft, lässt sich die App dafür den Standort melden (blaue Anzeige oben, etwas mehr Akkuverbrauch). Der Standort wird weder gespeichert noch übertragen. Laufende Befehle sichert unabhängig davon „In tmux ausführen“ im Menü der Sitzung.", "iOS suspends an app in the background after about half a minute and then closes its connections. Remotes! Commander reconnects on its own when you return. With this switch the connections stay open longer: while a session is running, the app has iOS report the location (blue indicator at the top, slightly higher battery use). The location is neither stored nor transmitted. Independently of this, “Run in tmux” in the session's menu keeps running commands safe.")
+                         : tr("iOS hält eine App im Hintergrund nach etwa einer halben Minute an und schließt dann ihre Verbindungen. Remotes! Commander verbindet sich beim Zurückkehren von selbst neu. Laufende Befehle sichert „In tmux ausführen“ im Menü der Sitzung.", "iOS suspends an app in the background after about half a minute and then closes its connections. Remotes! Commander reconnects on its own when you return. “Run in tmux” in the session's menu keeps running commands safe."))
                 }
 
                 Section {
-                    Toggle("Mit \(lock.methodName) schützen", isOn: $lock.enabled)
+                    Toggle(tr("Mit \(lock.methodName) schützen", "Protect with \(lock.methodName)"), isOn: $lock.enabled)
                         .disabled(!lock.available)
                 } header: {
-                    Text("Sicherheit")
+                    Text(tr("Sicherheit", "Security"))
                 } footer: {
-                    Text(lock.available
-                         ? "Fragt beim Öffnen und jedes Mal, wenn Sie zur App zurückkehren. Im App-Umschalter ist dann nichts zu sehen."
-                         : "Auf diesem Gerät ist weder Face ID/Touch ID noch ein Gerätecode eingerichtet.")
+                    HausFuss(lock.available
+                         ? tr("Fragt beim Öffnen und jedes Mal, wenn Sie zur App zurückkehren. Im App-Umschalter ist dann nichts zu sehen.", "Asks when the app opens and every time you return to it. Nothing is visible in the app switcher then.")
+                         : tr("Auf diesem Gerät ist weder Face ID/Touch ID noch ein Gerätecode eingerichtet.", "Neither Face ID/Touch ID nor a passcode is set up on this device."))
                 }
 
                 Section {
                     Button {
                         showCreate = true
                     } label: {
-                        Label("Backup erstellen …", systemImage: "lock.doc")
+                        Label(tr("Backup erstellen …", "Create backup …"), systemImage: "lock.doc")
                     }
                     Button {
                         showPicker = true
                     } label: {
-                        Label("Backup einlesen …", systemImage: "square.and.arrow.down")
+                        Label(tr("Backup einlesen …", "Import backup …"), systemImage: "square.and.arrow.down")
                     }
                 } header: {
-                    Text("Verschlüsseltes Backup")
+                    Text(tr("Verschlüsseltes Backup", "Encrypted backup"))
                 } footer: {
-                    Text("Hosts, Snippets, Einstellungen, Verlauf, SSH-Schlüssel und SSH-Konfiguration in einer passwortgeschützten Datei – dieselbe Datei wie in Remotes! Commander für Windows, Mac und Linux, in beide Richtungen.")
+                    HausFuss(tr("Hosts, Snippets, Einstellungen, Verlauf, SSH-Schlüssel und SSH-Konfiguration in einer passwortgeschützten Datei – dieselbe Datei wie in Remotes! Commander für Windows, Mac und Linux, in beide Richtungen.", "Hosts, snippets, settings, history, SSH keys and SSH configuration in one password-protected file – the same file as in Remotes! Commander for Windows, Mac and Linux, in both directions."))
                 }
 
-                Section("Gespeichert auf diesem Gerät") {
+                Section(tr("Gespeichert auf diesem Gerät", "Stored on this device")) {
                     LabeledContent("Hosts", value: "\(app.vault.hosts.count)")
-                    LabeledContent("Eigene Snippets", value: "\(app.vault.snippets.count)")
-                    LabeledContent("Schlüssel", value: "\(app.keys.count)")
-                    LabeledContent("SSH-Konfiguration", value: app.sshConfig.isEmpty ? "keine" : "\(SSHConfig.blocks(app.sshConfig).filter { !$0.names.isEmpty }.count) Einträge")
-                    LabeledContent("Bekannte Server", value: "\(app.knownHosts.split(separator: "\n").count)")
+                    LabeledContent(tr("Eigene Snippets", "Your own snippets"), value: "\(app.vault.snippets.count)")
+                    LabeledContent(tr("Schlüssel", "Keys"), value: "\(app.keys.count)")
+                    LabeledContent(tr("SSH-Konfiguration", "SSH configuration"), value: app.sshConfig.isEmpty ? tr("keine", "none") : tr("\(SSHConfig.blocks(app.sshConfig).filter { !$0.names.isEmpty }.count) Einträge", "\(SSHConfig.blocks(app.sshConfig).filter { !$0.names.isEmpty }.count) entries"))
+                    LabeledContent(tr("Bekannte Server", "Known servers"), value: "\(app.knownHosts.split(separator: "\n").count)")
                 }
 
                 if !app.vault.forwards.isEmpty {
@@ -132,23 +152,25 @@ struct SettingsView: View {
                         ForEach(app.vault.forwards) { f in
                             VStack(alignment: .leading) {
                                 Text(f.label)
-                                Text(f.describe).font(.caption).foregroundStyle(.secondary)
+                                Text(f.describe).font(.footnote).foregroundStyle(Haus.leise)
                             }
                         }
                     } header: {
-                        Text("Portweiterleitungen (vom PC)")
+                        Text(tr("Portweiterleitungen (vom PC)", "Port forwardings (from the PC)"))
                     } footer: {
-                        Text("Werden mit dem Backup weitergegeben. Auf iOS laufen sie nicht, weil iOS Verbindungen im Hintergrund beendet.")
+                        HausFuss(tr("Werden mit dem Backup weitergegeben. Auf iOS laufen sie nicht, weil iOS Verbindungen im Hintergrund beendet.", "Passed on with the backup. They do not run on iOS because iOS ends connections in the background."))
                     }
                 }
 
-                Section("Über") {
-                    LabeledContent("Remotes! Commander", value: "\(SyncEngine.appVersion) für iPad und iPhone")
-                    LabeledContent("Verschlüsselung", value: Backup.selfTest() ? "geprüft" : "Fehler!")
-                    Text("Kennwörter liegen nur verschlüsselt auf diesem Gerät (iOS-Datenschutz) und im passwortgeschützten Backup.").font(.footnote).foregroundStyle(.secondary)
+                Section(tr("Über", "About")) {
+                    LabeledContent("Remotes! Commander", value: tr("\(SyncEngine.appVersion) für iPad und iPhone", "\(SyncEngine.appVersion) for iPad and iPhone"))
+                    LabeledContent(tr("Verschlüsselung", "Encryption"), value: Backup.selfTest() ? tr("geprüft", "verified") : tr("Fehler!", "Error!"))
+                    Text(tr("Kennwörter liegen nur verschlüsselt auf diesem Gerät (iOS-Datenschutz) und im passwortgeschützten Backup.", "Passwords are stored only in encrypted form on this device (iOS data protection) and in the password-protected backup.")).font(.footnote).foregroundStyle(Haus.leise)
                 }
             }
-            .navigationTitle("Einstellungen")
+            .navigationTitle(tr("Einstellungen", "Settings"))
+            .navigationDestination(for: AppSection.self) { _ in HistoryList() }
+            .onAppear { if history && path.isEmpty { path = [.history] } }
             .sheet(isPresented: $showCreate) {
                 CreateBackupSheet { data in
                     exportDoc = BackupDocument(data: data)
@@ -161,8 +183,8 @@ struct SettingsView: View {
                 contentType: .data,
                 defaultFilename: "Remotes-Commander-Backup-\(Date.now.formatted(.iso8601.year().month().day())).\(Backup.fileExtension)"
             ) { result in
-                if case .failure(let e) = result { message = "Speichern fehlgeschlagen: \(e.localizedDescription)" }
-                else { message = "Backup gespeichert." }
+                if case .failure(let e) = result { message = tr("Speichern fehlgeschlagen: \(e.localizedDescription)", "Saving failed: \(e.localizedDescription)") }
+                else { message = tr("Backup gespeichert.", "Backup saved.") }
             }
             .fileImporter(isPresented: $showPicker, allowedContentTypes: [.item]) { result in
                 switch result {
@@ -172,7 +194,7 @@ struct SettingsView: View {
                     if let d = try? Data(contentsOf: url) {
                         importItem = ImportItem(data: d)
                     } else {
-                        message = "Die Datei konnte nicht gelesen werden."
+                        message = tr("Die Datei konnte nicht gelesen werden.", "The file could not be read.")
                     }
                 case .failure(let e):
                     message = e.localizedDescription
@@ -210,30 +232,30 @@ struct CreateBackupSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            HausFormular {
                 Section {
-                    SecureField("Passwort", text: $pw1)
-                    SecureField("Passwort wiederholen", text: $pw2)
+                    SecureField(tr("Passwort", "Password"), text: $pw1)
+                    SecureField(tr("Passwort wiederholen", "Repeat password"), text: $pw2)
                 } footer: {
-                    Text(hint).foregroundStyle(valid ? Color.secondary : Theme.warn)
+                    Text(hint).foregroundStyle(valid ? Haus.leise : Theme.warn)
                 }
                 Section {
-                    Toggle("SSH-Schlüssel (auch die privaten)", isOn: $withKeys)
-                    Toggle("SSH-Konfiguration und bekannte Server", isOn: $withConfig)
+                    Toggle(tr("SSH-Schlüssel (auch die privaten)", "SSH keys (including the private ones)"), isOn: $withKeys)
+                    Toggle(tr("SSH-Konfiguration und bekannte Server", "SSH configuration and known servers"), isOn: $withConfig)
                 }
                 if let error {
-                    Text(error).foregroundStyle(Theme.danger)
+                    Text(error).foregroundStyle(Haus.rotText)
                 }
             }
-            .navigationTitle("Backup erstellen")
+            .navigationTitle(tr("Backup erstellen", "Create backup"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button(tr("Abbrechen", "Cancel")) { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     if busy {
                         ProgressView()
                     } else {
-                        Button("Weiter", action: create).disabled(!valid)
+                        Button(tr("Weiter", "Next"), action: create).disabled(!valid)
                     }
                 }
             }
@@ -243,9 +265,9 @@ struct CreateBackupSheet: View {
     private var valid: Bool { pw1.count >= 8 && pw1 == pw2 }
 
     private var hint: String {
-        if pw1.count < 8 { return "Mindestens 8 Zeichen." }
-        if pw1 != pw2 { return "Die Passwörter stimmen nicht überein." }
-        return "Ohne dieses Passwort lässt sich das Backup nicht mehr öffnen – gut aufbewahren."
+        if pw1.count < 8 { return tr("Mindestens 8 Zeichen.", "At least 8 characters.") }
+        if pw1 != pw2 { return tr("Die Passwörter stimmen nicht überein.", "The passwords do not match.") }
+        return tr("Ohne dieses Passwort lässt sich das Backup nicht mehr öffnen – gut aufbewahren.", "Without this password the backup can no longer be opened – keep it safe.")
     }
 
     private func create() {
@@ -277,34 +299,34 @@ struct ReadBackupSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            HausFormular {
                 Section {
-                    SecureField("Passwort des Backups", text: $pw)
+                    SecureField(tr("Passwort des Backups", "Backup password"), text: $pw)
                         .onSubmit(read)
                 }
                 Section {
-                    Picker("Vorgehen", selection: $replace) {
-                        Text("Zusammenführen – nur Neues hinzufügen").tag(false)
-                        Text("Ersetzen – Daten auf diesem Gerät ersetzen").tag(true)
+                    Picker(tr("Vorgehen", "Method"), selection: $replace) {
+                        Text(tr("Zusammenführen – nur Neues hinzufügen", "Merge – add only what is new")).tag(false)
+                        Text(tr("Ersetzen – Daten auf diesem Gerät ersetzen", "Replace – replace the data on this device")).tag(true)
                     }
                     .pickerStyle(.inline)
                     .labelsHidden()
                 } footer: {
-                    Text("Schlüssel, SSH-Konfiguration und bekannte Server werden ergänzt – Vorhandenes wird nie überschrieben.")
+                    HausFuss(tr("Schlüssel, SSH-Konfiguration und bekannte Server werden ergänzt – Vorhandenes wird nie überschrieben.", "Keys, SSH configuration and known servers are added – existing entries are never overwritten."))
                 }
                 if let error {
-                    Text(error).foregroundStyle(Theme.danger)
+                    Text(error).foregroundStyle(Haus.rotText)
                 }
             }
-            .navigationTitle("Backup einlesen")
+            .navigationTitle(tr("Backup einlesen", "Import backup"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button(tr("Abbrechen", "Cancel")) { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     if busy {
                         ProgressView()
                     } else {
-                        Button("Einlesen", action: read).disabled(pw.isEmpty)
+                        Button(tr("Einlesen", "Import"), action: read).disabled(pw.isEmpty)
                     }
                 }
             }
@@ -321,7 +343,7 @@ struct ReadBackupSheet: View {
                 let contents = try await Task.detached { try Backup.decrypt(file, password: password) }.value
                 let summary = app.apply(contents, replace: replace)
                 dismiss()
-                onDone("Backup eingelesen. " + summary)
+                onDone(tr("Backup eingelesen. ", "Backup imported. ") + summary)
             } catch {
                 self.error = error.localizedDescription
                 busy = false

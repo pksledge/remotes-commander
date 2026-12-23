@@ -286,11 +286,11 @@ impl App {
         egui::CentralPanel::default().frame(egui::Frame::new().fill(theme::SIDEBAR())).show(ui, |ui| {
             ui.vertical_centered(|ui| {
                 ui.add_space((ui.available_height() / 2.0 - 170.0).max(20.0));
-                let (r, _) = ui.allocate_exact_size(Vec2::splat(96.0), Sense::hover());
+                let (r, _) = ui.allocate_exact_size(Vec2::splat(84.0), Sense::hover());
                 ui.painter().rect_filled(r, 22.0, theme::ACCENT());
                 ui.painter().text(r.center(), Align2::CENTER_CENTER, ">_", FontId::monospace(40.0), theme::SIDEBAR());
                 ui.add_space(22.0);
-                ui.label(RichText::new(t!("Remotes! Commander ist gesperrt", "Remotes! Commander is locked")).size(24.0).strong());
+                ui.label(RichText::new(t!("Remotes! Commander ist gesperrt", "Remotes! Commander is locked")).font(crate::theme::heavy(24.0)));
                 ui.add_space(6.0);
                 ui.label(
                     RichText::new(if by_password {
@@ -425,7 +425,7 @@ impl App {
                     ui.label(RichText::new(t!("wird geprüft …", "checking …")).small().color(theme::TEXT_DIM()));
                 }
                 Availability::Ready => {
-                    ui.label(RichText::new(t!("✔ eingerichtet", "✔ set up")).small().color(theme::ACCENT()));
+                    ui.label(RichText::new(t!("eingerichtet", "set up")).small().color(theme::TEXT_DIM()));
                 }
                 Availability::Missing(why) => {
                     ui.label(RichText::new(tf!("nicht verfügbar: {why}", "not available: {why}")).small().color(theme::WARN()));
@@ -435,7 +435,7 @@ impl App {
         ui.add_enabled_ui(ready && (bound || self.lock.security.hello), |ui| {
             ui.horizontal(|ui| {
                 ui.label(t!("Automatisch sperren nach", "Lock automatically after"));
-                let label = |m: u32| if m == 0 { "nie".to_string() } else { format!("{m} Minuten") };
+                let label = |m: u32| if m == 0 { t!("nie", "never").to_string() } else { tf!("{m} Minuten", "{m} minutes") };
                 egui::ComboBox::from_id_salt("idle_lock")
                     .selected_text(label(self.lock.security.idle_minutes))
                     .show_ui(ui, |ui| {
@@ -444,10 +444,10 @@ impl App {
                         }
                     });
             });
-            ui.checkbox(&mut self.lock.security.confirm_export, t!("Vor dem Erstellen eines Backups erneut bestätigen", "Confirm again before creating a backup"));
+            crate::kit::check(ui, &mut self.lock.security.confirm_export, t!("Vor dem Erstellen eines Backups erneut bestätigen", "Confirm again before creating a backup"));
         });
-        ui.label(
-            RichText::new(
+        crate::kit::explain(
+            ui,
                 if bound {
                     t!("Gilt nur für diesen PC. Hosts, Kennwörter und die Geheimnisse des Abgleichs sind mit einem Schlüssel verschlüsselt, \
                      den Windows erst nach Gesicht, Fingerabdruck oder PIN freigibt – beim Start, nach der gewählten Zeit ohne Benutzung \
@@ -457,9 +457,6 @@ impl App {
                     t!("Gilt nur für diesen PC. Fragt beim Start, nach der gewählten Zeit ohne Benutzung und bei „Sperren“ \
                      nach Gesicht, Fingerabdruck oder PIN.", "Applies to this PC only. Asks at startup, after the chosen idle time and on “Lock” for face, fingerprint or PIN.")
                 },
-            )
-            .small()
-            .color(theme::TEXT_DIM()),
         );
         if bound {
             self.remote_password_settings(ui);
@@ -474,7 +471,7 @@ impl App {
     fn remote_password_settings(&mut self, ui: &mut egui::Ui) {
         let exists = crate::protect::remote_password_exists();
         ui.add_space(8.0);
-        ui.label(RichText::new(t!("Master-Kennwort für Remotedesktop", "Master password for Remote Desktop")).strong());
+        ui.label(RichText::new(t!("Master-Kennwort für Remotedesktop", "Master password for Remote Desktop")).font(crate::theme::heavy(16.0)));
         ui.label(
             RichText::new(if exists {
                 t!("Festgelegt. Über Remotedesktop öffnet es dieselben Daten wie Windows Hello am PC. Hier lässt es sich ändern.", "Set. Via Remote Desktop it opens the same data as Windows Hello on the PC. It can be changed here.")

@@ -325,23 +325,23 @@ impl App {
         let in_full = tab.full_window == Some(ctx.viewport_id());
         let mut back_to_tab = false;
         egui::Panel::top("rdp_bar")
-            .exact_size(34.0)
-            .frame(egui::Frame::new().fill(crate::theme::TERM_PANEL()).inner_margin(Margin::symmetric(12, 6)))
+            .exact_size(crate::kit::BAR_H)
+            .frame(egui::Frame::new().fill(crate::theme::TERM_PANEL()).inner_margin(Margin::symmetric(12, 5)))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    let (txt, col) = if asking {
-                        (t!("Anmeldung", "Login").to_string(), crate::theme::WARN())
+                    use crate::kit::State;
+                    let (state, txt) = if asking {
+                        (Some(State::Attention), t!("Bitte anmelden", "Please log in").to_string())
                     } else if connected && !logged_in {
-                        (t!("Verbunden – Anmeldung läuft …", "Connected – logging in …").to_string(), crate::theme::WARN())
+                        (None, t!("Verbunden – Anmeldung läuft …", "Connected – logging in …").to_string())
                     } else if connected {
-                        (t!("Verbunden", "Connected").to_string(), crate::theme::ACCENT())
+                        (Some(State::Good), t!("Verbunden", "Connected").to_string())
                     } else if live {
-                        (t!("Verbindet …", "Connecting …").to_string(), crate::theme::TERM_DIM())
+                        (None, t!("Verbindet …", "Connecting …").to_string())
                     } else {
-                        (error.clone().unwrap_or_else(|| t!("Getrennt", "Disconnected").into()), crate::theme::TERM_DIM())
+                        (Some(if error.is_some() { State::Broken } else { State::Unknown }), error.clone().unwrap_or_else(|| t!("Getrennt", "Disconnected").into()))
                     };
-                    ui.label(RichText::new("●").color(col));
-                    ui.label(RichText::new(txt).color(crate::theme::TERM_FG()));
+                    crate::kit::session_state(ui, state, &txt);
                     if let Some(note) = &clip_note {
                         ui.label(RichText::new(format!("· {note}")).small().color(crate::theme::TERM_DIM()));
                     }
@@ -393,7 +393,7 @@ impl App {
                     ui.vertical_centered(|ui| {
                         ui.add_space((r.height() * 0.22).max(20.0));
                         ui.set_max_width(380.0);
-                        ui.label(RichText::new(t!("Anmeldung am entfernten Rechner", "Login to the remote computer")).size(17.0).strong().color(crate::theme::TERM_FG()));
+                        ui.label(RichText::new(t!("Anmeldung am entfernten Rechner", "Login to the remote computer")).font(crate::theme::heavy(18.0)).color(crate::theme::TERM_FG()));
                         ui.add_space(4.0);
                         if let Some(m) = &a.message {
                             ui.label(RichText::new(m).color(crate::theme::WARN()));
@@ -407,7 +407,7 @@ impl App {
                         }
                         let enter = pw.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
                         ui.add_space(6.0);
-                        ui.checkbox(&mut a.remember, t!("Im Tresor speichern (verschlüsselt, wird mit synchronisiert)", "Save in vault (encrypted, synced too)"));
+                        crate::kit::check(ui, &mut a.remember, t!("Im Tresor speichern (verschlüsselt, wird mit synchronisiert)", "Save in vault (encrypted, synced too)"));
                         ui.add_space(10.0);
                         let ok = !a.user.trim().is_empty() && !a.password.is_empty();
                         if (ui.add_enabled(ok, crate::widgets::accent_btn(t!("Verbinden", "Connect"))).clicked() || enter) && ok {

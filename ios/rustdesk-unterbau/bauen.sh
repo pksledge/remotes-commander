@@ -71,6 +71,12 @@ printf '\n# Remotes! Commander: Remote Desktop in the same library.\n[target.\x2
 cargo update -q -p tokio --precise 1.52.0
 MIO="$(awk '/^name = "mio"$/{getline; gsub(/[^0-9.]/,""); print}' Cargo.lock | grep '^1[.]' | head -1)"
 cargo update -q -p "mio@$MIO" --precise 1.2.0
+# Seit Dezember 2026 verlangen auch neuere socket2 (0.6.7) und getrandom (0.4.4) libc ab
+# 0.2.190 (am 17.12.2026 brach daran der TestFlight-Bau). Beide deshalb mit festhalten.
+pin() { local v; v="$(awk -v n="$1" '$0=="name = \""n"\""{getline; gsub(/[^0-9.]/,""); print}' Cargo.lock | grep "^$2" | head -1)"
+        [ -n "$v" ] && [ "$v" != "$3" ] && cargo update -q -p "$1@$v" --precise "$3"; return 0; }
+pin socket2 '0[.]6[.]' 0.6.3
+pin getrandom '0[.]4[.]' 0.4.3
 cargo update -q -p libc --precise 0.2.183
 
 # ── RustDesks Abhängigkeiten (aom, ffmpeg, libjpeg-turbo, libvpx, libyuv, opus)

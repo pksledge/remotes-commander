@@ -412,13 +412,13 @@ impl App {
         let Some(dialog) = &mut self.exchange.dialog else { return };
         let mut close = false;
         let mut go = false;
-        egui::Modal::new(egui::Id::unique("exchange")).show(ctx, |ui| {
+        crate::kit::modal(ctx, "exchange", |ui| {
             ui.set_width(440.0);
             match dialog {
                 Dialog::Export { pw1, pw2, with_keys, with_config } => {
                     ui.heading(t!("Verschlüsseltes Backup erstellen", "Create encrypted backup"));
                     ui.label(
-                        RichText::new(t!("Hosts, Snippets, Portweiterleitungen, Einstellungen und der Verbindungsverlauf kommen in eine Datei, die nur mit diesem Passwort zu öffnen ist. Ein anderer SSH Commander liest sie unter Einstellungen › Daten wieder ein.", "Hosts, snippets, port forwarding, settings and connection history go into a file that can only be opened with this password. Another SSH Commander reads it back in under Settings › Data."))
+                        RichText::new(t!("Hosts, Snippets, Portweiterleitungen, Einstellungen und der Verbindungsverlauf kommen in eine Datei, die nur mit diesem Passwort zu öffnen ist. Ein anderes Gerät liest sie unter „Sync“ wieder ein.", "Hosts, snippets, port forwarding, settings and connection history go into a file that can only be opened with this password. Another device reads it back in under “Sync”."))
                             .color(theme::TEXT_DIM()),
                     );
                     ui.add_space(8.0);
@@ -427,8 +427,8 @@ impl App {
                     ui.label(t!("Passwort wiederholen", "Repeat password"));
                     ui.add(egui::TextEdit::singleline(pw2).password(true).desired_width(f32::INFINITY));
                     ui.add_space(4.0);
-                    ui.checkbox(with_keys, t!("SSH-Schlüssel einschließen (auch die privaten)", "Include SSH keys (including private ones)"));
-                    ui.checkbox(with_config, t!("SSH-Konfiguration und bekannte Server einschließen (.ssh/config, known_hosts)", "Include SSH configuration and known servers (.ssh/config, known_hosts)"));
+                    crate::kit::check(ui, with_keys, t!("SSH-Schlüssel einschließen (auch die privaten)", "Include SSH keys (including private ones)"));
+                    crate::kit::check(ui, with_config, t!("SSH-Konfiguration und bekannte Server einschließen (.ssh/config, known_hosts)", "Include SSH configuration and known servers (.ssh/config, known_hosts)"));
                     let short = pw1.chars().count() < 8;
                     let differ = pw1 != pw2;
                     let hint = if short {
@@ -460,8 +460,8 @@ impl App {
                         go = true;
                     }
                     ui.add_space(6.0);
-                    ui.radio_value(replace, false, t!("Zusammenführen – nur Neues hinzufügen", "Merge – add only what is new"));
-                    ui.radio_value(replace, true, t!("Ersetzen – die jetzigen Daten durch die der Datei ersetzen", "Replace – replace the current data with the file's"));
+                    crate::kit::radio(ui, replace, false, t!("Zusammenführen – nur Neues hinzufügen", "Merge – add only what is new"));
+                    crate::kit::radio(ui, replace, true, t!("Ersetzen – die jetzigen Daten durch die der Datei ersetzen", "Replace – replace the current data with the file's"));
                     ui.label(
                         RichText::new(t!("Schlüssel, SSH-Konfiguration und bekannte Server werden in den Ordner .ssh übernommen – Vorhandenes wird nie überschrieben, nur ergänzt.", "Keys, SSH configuration and known servers are imported into the .ssh folder – existing items are never overwritten, only added to."))
                             .small()

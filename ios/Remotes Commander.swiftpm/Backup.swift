@@ -94,13 +94,13 @@ enum BackupError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .notABackup: return "Das ist keine Backup-Datei von Remotes! Commander."
-        case .newerVersion: return "Diese Datei stammt aus einer neueren Version. Bitte Remotes! Commander aktualisieren."
-        case .damaged: return "Die Datei ist beschädigt."
-        case .wrongPassword: return "Falsches Passwort – oder die Datei wurde verändert."
-        case .unreadable: return "Der Inhalt der Datei ist unlesbar."
-        case .argon2: return "Dieses Backup wurde mit einer frühen Testversion erstellt. Bitte am PC ein neues Backup erstellen."
-        case .failed: return "Verschlüsselung fehlgeschlagen."
+        case .notABackup: return tr("Das ist keine Backup-Datei von Remotes! Commander.", "This is not a Remotes! Commander backup file.")
+        case .newerVersion: return tr("Diese Datei stammt aus einer neueren Version. Bitte Remotes! Commander aktualisieren.", "This file comes from a newer version. Please update Remotes! Commander.")
+        case .damaged: return tr("Die Datei ist beschädigt.", "The file is damaged.")
+        case .wrongPassword: return tr("Falsches Passwort – oder die Datei wurde verändert.", "Wrong password – or the file was modified.")
+        case .unreadable: return tr("Der Inhalt der Datei ist unlesbar.", "The file's content is unreadable.")
+        case .argon2: return tr("Dieses Backup wurde mit einer frühen Testversion erstellt. Bitte am PC ein neues Backup erstellen.", "This backup was made with an early test version. Please create a new backup on the PC.")
+        case .failed: return tr("Verschlüsselung fehlgeschlagen.", "Encryption failed.")
         }
     }
 }
@@ -237,7 +237,7 @@ enum SSHConfig {
         if added == 0 { return (existing, 0) }
         var out = existing
         if !out.isEmpty && !out.hasSuffix("\n") { out += "\n" }
-        out += "\n# Aus SSH-Commander-Backup übernommen\n" + extra
+        out += tr("\n# Aus SSH-Commander-Backup übernommen\n", "\n# Imported from SSH Commander backup\n") + extra
         return (out, added)
     }
 

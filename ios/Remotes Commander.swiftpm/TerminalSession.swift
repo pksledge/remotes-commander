@@ -173,8 +173,8 @@ final class TerminalSession: ObservableObject, Identifiable {
             return
         }
         status = reconnect ? .reconnecting(attempts) : .connecting
-        note(reconnect ? "Verbinde neu mit \(t.user)@\(t.host):\(t.port) (Versuch \(attempts))"
-                       : "Verbinde mit \(t.user)@\(t.host):\(t.port)")
+        note(reconnect ? tr("Verbinde neu mit \(t.user)@\(t.host):\(t.port) (Versuch \(attempts))", "Reconnecting to \(t.user)@\(t.host):\(t.port) (attempt \(attempts))")
+                       : tr("Verbinde mit \(t.user)@\(t.host):\(t.port)", "Connecting to \(t.user)@\(t.host):\(t.port)"))
         let hostPattern = KnownHosts.pattern(host: t.host, port: t.port)
         let known = app?.knownHosts ?? ""
         // What is typed first: the start command (once per tab) and, if chosen,
@@ -189,7 +189,7 @@ final class TerminalSession: ObservableObject, Identifiable {
                 let validator = HostKeyCheck(pattern: hostPattern, known: known) { line in
                     Task { @MainActor [weak self] in
                         self?.app?.learnHostKey(line)
-                        self?.note("Neuer Server – Fingerabdruck gespeichert")
+                        self?.note(tr("Neuer Server – Fingerabdruck gespeichert", "New server – fingerprint saved"))
                     }
                 }
                 // Citadel's own reconnect only replaces the transport, not the
@@ -210,7 +210,7 @@ final class TerminalSession: ObservableObject, Identifiable {
                 self.attempts = 0
                 if !reconnect { self.app?.noteStood(self.host) }
                 wasUp = true
-                if reconnect { self.note("Wieder verbunden") }
+                if reconnect { self.note(tr("Wieder verbunden", "Reconnected")) }
                 self.app?.sessionsChanged()
                 self.startKeepalive(gen)
                 let request = SSHChannelRequestEvent.PseudoTerminalRequest(
@@ -258,7 +258,7 @@ final class TerminalSession: ObservableObject, Identifiable {
             create += "; tmux send-keys -t \(name) -l \(q(startup)); tmux send-keys -t \(name) Enter"
         }
         var line = " if command -v tmux >/dev/null 2>&1; then tmux has-session -t \(name) 2>/dev/null || { \(create); }; exec tmux attach-session -t \(name); "
-        line += "else echo \(q("tmux ist auf diesem Server nicht installiert – normale Sitzung."))"
+        line += "else echo \(q(tr("tmux ist auf diesem Server nicht installiert – normale Sitzung.", "tmux is not installed on this server – normal session.")))"
         if !startup.isEmpty { line += "; \(startup)" }
         line += "; fi"
         return line
@@ -303,11 +303,11 @@ final class TerminalSession: ObservableObject, Identifiable {
             lost(text)
         } else if (app?.isActive ?? true) && (app?.secondsSinceActive ?? 60) > 15 {
             // Ended in front of the person's eyes: `exit` or the server closed it.
-            status = .ended("Sitzung beendet")
-            note("Sitzung beendet")
+            status = .ended(tr("Sitzung beendet", "Session ended"))
+            note(tr("Sitzung beendet", "Session ended"))
         } else {
             // Ended while the app was away or just back: that was the system.
-            lost("Die Verbindung wurde im Hintergrund getrennt.")
+            lost(tr("Die Verbindung wurde im Hintergrund getrennt.", "The connection was closed in the background."))
         }
     }
 
@@ -316,9 +316,9 @@ final class TerminalSession: ObservableObject, Identifiable {
         note(reason)
         attempts += 1
         guard attempts <= 6 else {
-            let text = "Die Verbindung ließ sich nicht wiederherstellen. \(reason)"
+            let text = tr("Die Verbindung ließ sich nicht wiederherstellen. \(reason)", "The connection could not be restored. \(reason)")
             status = .failed(text)
-            note("Kein weiterer Versuch – oben „Neu verbinden“ wählen.")
+            note(tr("Kein weiterer Versuch – oben „Neu verbinden“ wählen.", "No further attempts – choose “Reconnect” at the top."))
             return
         }
         status = .reconnecting(attempts)
@@ -371,7 +371,7 @@ final class TerminalSession: ObservableObject, Identifiable {
     private func probe(gen: Int) async {
         guard gen == generation, status == .connected else { return }
         if client?.isConnected == false {
-            connectionLost(gen: gen, "Die Verbindung wurde getrennt.")
+            connectionLost(gen: gen, tr("Die Verbindung wurde getrennt.", "The connection was closed."))
             return
         }
         guard let w = writer else { return }
@@ -445,8 +445,8 @@ final class TerminalSession: ObservableObject, Identifiable {
         writer = nil
         Task { try? await c?.close() }
         if isLive {
-            status = .ended("Getrennt")
-            note(usesTmux ? "Getrennt – die tmux-Sitzung \(tmuxName) läuft auf dem Server weiter" : "Getrennt")
+            status = .ended(tr("Getrennt", "Disconnected"))
+            note(usesTmux ? tr("Getrennt – die tmux-Sitzung \(tmuxName) läuft auf dem Server weiter", "Disconnected – the tmux session \(tmuxName) keeps running on the server") : tr("Getrennt", "Disconnected"))
         }
         app?.sessionsChanged()
     }
@@ -487,9 +487,9 @@ final class TerminalSession: ObservableObject, Identifiable {
         if let e = error as? ChannelError {
             switch e {
             case .alreadyClosed, .ioOnClosedChannel, .eof, .inputClosed, .outputClosed:
-                return "Die Verbindung war bereits geschlossen – iOS trennt sie, wenn die App länger im Hintergrund ist, oder das Netz hat gewechselt."
+                return tr("Die Verbindung war bereits geschlossen – iOS trennt sie, wenn die App länger im Hintergrund ist, oder das Netz hat gewechselt.", "The connection was already closed – iOS ends it when the app is in the background for a while, or the network changed.")
             case .connectTimeout:
-                return "Der Server antwortet nicht."
+                return tr("Der Server antwortet nicht.", "The server is not responding.")
             default:
                 break
             }
@@ -498,26 +498,26 @@ final class TerminalSession: ObservableObject, Identifiable {
         if let e = error as? IOError {
             switch e.errnoCode {
             case ECONNREFUSED:
-                return "Der Server lehnt die Verbindung ab."
+                return tr("Der Server lehnt die Verbindung ab.", "The server refuses the connection.")
             case ECONNRESET, EPIPE, ENOTCONN:
-                return "Der Server hat die Verbindung beendet – am Port antwortet womöglich kein SSH-Dienst."
+                return tr("Der Server hat die Verbindung beendet – am Port antwortet womöglich kein SSH-Dienst.", "The server ended the connection – there may be no SSH service on that port.")
             case ETIMEDOUT:
-                return "Der Server antwortet nicht."
+                return tr("Der Server antwortet nicht.", "The server is not responding.")
             case EHOSTUNREACH, ENETUNREACH, ENETDOWN, EHOSTDOWN:
-                return "Kein Netz zum Server."
+                return tr("Kein Netz zum Server.", "No network route to the server.")
             default:
                 break
             }
         }
         let s = String(describing: error).lowercased()
-        if s.contains("auth") { return "Anmeldung abgelehnt – Schlüssel oder Passwort stimmt nicht." }
-        if s.contains("refused") { return "Der Server lehnt die Verbindung ab." }
-        if s.contains("timeout") || s.contains("timed out") { return "Der Server antwortet nicht." }
-        if s.contains("resolve") || s.contains("nodename") { return "Der Servername wurde nicht gefunden." }
+        if s.contains("auth") { return tr("Anmeldung abgelehnt – Schlüssel oder Passwort stimmt nicht.", "Login rejected – key or password is incorrect.") }
+        if s.contains("refused") { return tr("Der Server lehnt die Verbindung ab.", "The server refuses the connection.") }
+        if s.contains("timeout") || s.contains("timed out") { return tr("Der Server antwortet nicht.", "The server is not responding.") }
+        if s.contains("resolve") || s.contains("nodename") { return tr("Der Servername wurde nicht gefunden.", "The server name was not found.") }
         if s.contains("unreachable") || s.contains("network is down") || s.contains("no route") {
-            return "Kein Netz zum Server."
+            return tr("Kein Netz zum Server.", "No network route to the server.")
         }
-        return "Verbindung fehlgeschlagen: \(error.localizedDescription)"
+        return tr("Verbindung fehlgeschlagen: \(error.localizedDescription)", "Connection failed: \(error.localizedDescription)")
     }
 }
 
@@ -527,8 +527,8 @@ enum SessionError: Error {
 
     var text: String {
         switch self {
-        case .unsupportedKey(let k): return "Schlüsseltyp \(k) wird auf iOS noch nicht unterstützt (Ed25519 und RSA gehen)."
-        case .hostKeyChanged: return "WARNUNG: Der Server hat sich verändert (anderer Fingerabdruck). Verbindung abgebrochen."
+        case .unsupportedKey(let k): return tr("Schlüsseltyp \(k) wird auf iOS noch nicht unterstützt (Ed25519 und RSA gehen).", "Key type \(k) is not supported on iOS yet (Ed25519 and RSA work).")
+        case .hostKeyChanged: return tr("WARNUNG: Der Server hat sich verändert (anderer Fingerabdruck). Verbindung abgebrochen.", "WARNING: The server has changed (different fingerprint). Connection aborted.")
         }
     }
 }

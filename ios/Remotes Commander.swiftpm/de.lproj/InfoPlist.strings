@@ -1,0 +1,4 @@
+// Die Fragen des Systems nach Berechtigungen; dieselben Texte wie in Package.swift.
+"NSLocalNetworkUsageDescription" = "Remotes! Commander verbindet sich mit Rechnern in Ihrem Netz – per SSH, Remotedesktop, VNC, RustDesk und Dateifreigabe – und weckt sie über einen Rechner im Heimnetz auf.";
+"NSFaceIDUsageDescription" = "Remotes! Commander wird mit Face ID entsperrt, damit niemand sonst an Ihre Server kommt.";
+"NSLocationWhenInUseUsageDescription" = "Nur wenn Sie „Im Hintergrund offen halten“ einschalten: Remotes! Commander lässt sich den Standort melden, damit iOS die App nicht anhält und Ihre SSH-Verbindungen offen bleiben. Der Standort wird weder gespeichert noch übertragen.";
