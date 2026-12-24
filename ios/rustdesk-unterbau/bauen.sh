@@ -45,6 +45,7 @@ git checkout -q -- src/lib.rs Cargo.toml Cargo.lock
 tr -d '\r' < "$HIER/rc.rs" > src/rc.rs
 tr -d '\r' < "$HIER/bridge_generated.rs" > src/bridge_generated.rs
 tr -d '\r' < "$PROJ/ios/rdkern/src/rdp.rs" > src/rc_rdp.rs
+tr -d '\r' < "$PROJ/ios/rdkern/src/kdf.rs" > src/rc_kdf.rs
 # Das Modul anmelden (die Sitzungs-Schnittstelle ist nur innerhalb des Pakets sichtbar).
 perl -0pi -e 's/pub mod flutter_ffi;\n/pub mod flutter_ffi;\n\/\/ Remotes! Commander: the session behind a C interface, without the Flutter UI.\n#[cfg(target_os = "ios")]\npub mod rc;\n/' src/lib.rs
 grep -q "pub mod rc;" src/lib.rs || { echo "src/lib.rs hat sich geändert – die Stelle für das Modul rc ist nicht mehr da"; exit 1; }
@@ -60,8 +61,8 @@ grep -q "patches/libsodium-sys" Cargo.toml || { echo "Cargo.toml: der Abschnitt 
 # IronRDP mit behaltenen Zeigerformen nach einer Reaktivierung (vendor/ironrdp-session/HERKUNFT.md).
 perl -0pi -e "s#\\[patch.crates-io\\]\\n#[patch.crates-io]\\nironrdp-session = { path = \"$PROJ/vendor/ironrdp-session\" }\\n#" Cargo.toml
 grep -q "vendor/ironrdp-session" Cargo.toml || { echo "Cargo.toml: ironrdp-session ließ sich nicht eintragen"; exit 1; }
-# Der Remotedesktop-Kern als weitere Abhängigkeit (nur iOS).
-printf '\n# Remotes! Commander: Remote Desktop in the same library.\n[target.\x27cfg(target_os = "ios")\x27.dependencies]\nrdp_core = { path = "%s" }\n' "$PROJ/vendor/rdp_core" >> Cargo.toml
+# Der Remotedesktop-Kern und Argon2id (Vaultwarden) als weitere Abhängigkeiten (nur iOS).
+printf '\n# Remotes! Commander: Remote Desktop and Argon2id in the same library.\n[target.\x27cfg(target_os = "ios")\x27.dependencies]\nrdp_core = { path = "%s" }\nargon2 = "0.6.0"\n' "$PROJ/vendor/rdp_core" >> Cargo.toml
 
 # Der RDP-Kern braucht (über sspi) tokio ab 1.52, und cargo zieht dabei gleich die
 # neuesten mio und libc nach. libc ab 0.2.190 kennt sockaddr_ctl aber nur noch für
@@ -129,8 +130,8 @@ BINDGEN_EXTRA_CLANG_ARGS="--target=arm64-apple-ios$IPHONEOS_DEPLOYMENT_TARGET-si
 G="$RD_DIR/target/aarch64-apple-ios/release/liblibrustdesk.a"
 S="$RD_DIR/target/aarch64-apple-ios-sim/release/liblibrustdesk.a"
 for lib in "$G" "$S"; do
-  n=$(nm -gU "$lib" 2>/dev/null | grep -cE " _(rdk|rdp)_start$" || true)
-  [ "$n" = 2 ] || { echo "In $lib fehlen rdk_start oder rdp_start"; exit 1; }
+  n=$(nm -gU "$lib" 2>/dev/null | grep -cE " _(rdk_start|rdp_start|rdk_argon2id)$" || true)
+  [ "$n" = 3 ] || { echo "In $lib fehlt rdk_start, rdp_start oder rdk_argon2id"; exit 1; }
 done
 rm -rf "$AUS"
 xcodebuild -create-xcframework -library "$G" -headers "$KOPF" -library "$S" -headers "$KOPF" -output "$AUS" > /dev/null

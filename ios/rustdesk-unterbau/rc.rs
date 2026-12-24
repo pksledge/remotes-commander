@@ -1036,3 +1036,7 @@ pub unsafe extern "C" fn rdk_files_rename(s: *const RcSession, path: *const c_ch
 
 #[path = "rc_rdp.rs"]
 pub mod rdp;
+
+// Argon2id for Vaultwarden accounts, copied the same way from ios/rdkern/src/kdf.rs.
+#[path = "rc_kdf.rs"]
+pub mod kdf;
