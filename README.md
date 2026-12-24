@@ -14,10 +14,10 @@ encrypted sync through a small self-hosted server. The desktop app (Windows, mac
 Linux) speaks German and English – it follows the system language, or pick one under
 Options → Language. The iPhone/iPad app and most of the documentation are in German.*
 
-**Video** (2:44, deutsch gesprochen, Untertitel deutsch und englisch; Animation, Stimme und Musik mit KI erzeugt) –
+**Video** (3:05, deutsch gesprochen, Untertitel deutsch und englisch; Animation, Stimme und Musik mit KI erzeugt) –
 ein Klick auf das Bild öffnet es auf YouTube:
 
-[![Remotes! Commander 2 – Video auf YouTube](docs/bilder/video-vorschau.png)](https://youtu.be/TVoYRrZuJ8I)
+[![Remotes! Commander 2 – Video auf YouTube](docs/bilder/video-vorschau.png)](https://youtu.be/h70TGGoamLw)
 
 **Website:** [www.remotes-commander.de](https://www.remotes-commander.de) ·
 **Handbuch (PDF):** [Deutsch](docs/manual-de.pdf) · [English](docs/manual-en.pdf)
