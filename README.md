@@ -22,7 +22,7 @@ ein Klick auf das Bild öffnet es auf YouTube:
 **Website:** [www.remotes-commander.de](https://www.remotes-commander.de) ·
 **Handbuch (PDF):** [Deutsch](docs/manual-de.pdf) · [English](docs/manual-en.pdf)
 
-*Video in German with German and English subtitles · website · manual in German and English.*
+*[English video](https://youtu.be/e6CrD-ucgBA) (2:57) · website · manual in German and English.*
 
 ![Hostliste mit Detailbereich (macOS)](docs/bilder/macos-details.png)
 
