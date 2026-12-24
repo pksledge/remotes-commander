@@ -8,6 +8,13 @@ struct RemotesCommanderApp: App {
     @State private var cover = LockCover()
     @Environment(\.scenePhase) private var phase
 
+    /// A widget or a shortcut asked for a connection: only once the app is unlocked.
+    private func takeAsked() {
+        guard !lock.locked, let id = app.asked else { return }
+        app.asked = nil
+        app.wanted = id
+    }
+
     init() {
         let state = AppState()
         _app = StateObject(wrappedValue: state)
@@ -42,6 +49,12 @@ struct RemotesCommanderApp: App {
                 .onChange(of: lock.locked, initial: true) { _, locked in
                     app.inputLocked = locked
                     cover.update(lock, hidden: phase != .active)
+                    takeAsked()
+                }
+                .onChange(of: app.asked) { _, _ in takeAsked() }
+                .onOpenURL { url in
+                    // The widget: its links carry a token, others are not heard.
+                    if let id = WidgetData.read().host(from: url) { app.asked = id }
                 }
                 .task { if lock.locked { await lock.unlock() } }
                 .preferredColorScheme(.dark)
@@ -83,6 +96,7 @@ struct RootView: View {
     /// Kept here so that a change of language, which builds everything anew, stays put.
     @State private var section: AppSection? = AppSection.start
     @AppStorage(Language.key) private var language = ""
+    @EnvironmentObject private var app: AppState
 
     var body: some View {
         Group {
@@ -92,6 +106,7 @@ struct RootView: View {
                 TabRoot(tab: Binding(get: { section ?? .hosts }, set: { section = $0 }))
             }
         }
+        .onChange(of: app.wanted) { _, id in if id != nil { section = .hosts } }
         .environment(\.locale, Language.locale)
         .id(language)
     }

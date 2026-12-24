@@ -466,6 +466,14 @@ fn general_page(ui: &mut egui::Ui, h: &mut Host, groups: &[String], demo: bool) 
         }
     }
     ui.data_mut(|d| d.insert_temp(id, w));
+    if h.ssh {
+        field(ui, t!("Schlafen legen", "Put to sleep"), t!("Befehl, der den Rechner in den Ruhezustand schickt. Die App fragt danach, wenn sie ihn für eine Verbindung geweckt hat und der letzte Tab zu ist", "Command that sends the computer to sleep. The app offers it after waking the computer for a connection, once its last tab is closed"));
+        ui.add(egui::TextEdit::singleline(&mut h.sleep_command).hint_text(crate::awake::example(&h.kind)).font(egui::TextStyle::Monospace).desired_width(f32::INFINITY));
+        if h.kind == "windows" {
+            ui.label(RichText::new(t!("Windows überhört den direkten Befehl aus einer SSH-Sitzung. Es braucht eine Aufgabe in der Aufgabenplanung, die hier gestartet wird.", "Windows ignores the direct command from an SSH session. It takes a task in the Task Scheduler, which is started here.")).small().color(theme::TEXT_DIM()));
+        }
+    }
+    crate::tresor::entry_field(ui, h);
     field(ui, t!("Notizen", "Notes"), "");
     ui.add(egui::TextEdit::multiline(&mut h.notes).hint_text(t!("Standort, Ansprechpartner, Besonderheiten …", "Location, contact person, special features …")).desired_rows(4).desired_width(f32::INFINITY));
     note(ui, t!("Kennwörter liegen verschlüsselt im Tresor und werden beim Synchronisieren Ende-zu-Ende verschlüsselt übertragen. Leer gelassen wird beim Verbinden gefragt.", "Passwords are stored encrypted in the vault and transmitted end-to-end encrypted when syncing. If left empty, you are asked when connecting."));

@@ -40,10 +40,8 @@ impl Reach {
         if demo {
             // The preview shows both colours without touching the network.
             let mut r = self.results.lock().unwrap();
-            if r.is_empty() {
-                for (i, h) in hosts.iter().enumerate().filter(|(_, h)| h.reach_port().is_some()) {
-                    r.insert(h.id, Seen { address: String::new(), port: 0, ssh: false, up: i % 5 != 3, at: Instant::now() });
-                }
+            for (i, h) in hosts.iter().enumerate().filter(|(_, h)| h.reach_port().is_some()) {
+                r.entry(h.id).or_insert(Seen { address: String::new(), port: 0, ssh: false, up: i % 5 != 3, at: Instant::now() });
             }
             return;
         }
@@ -81,6 +79,14 @@ impl Reach {
             }
             *running.lock().unwrap() = false;
         });
+    }
+
+    /// Learned elsewhere: the host answers now (it was just woken), or is asleep. The
+    /// list shows it at once and looks again soon.
+    pub fn note(&mut self, id: u64, up: bool) {
+        let unknown = Seen { address: String::new(), port: 0, ssh: false, up, at: Instant::now() };
+        self.results.lock().unwrap().entry(id).or_insert(unknown).up = up;
+        self.last = None;
     }
 
     /// Some(true) reachable, Some(false) not, None not checked (yet).

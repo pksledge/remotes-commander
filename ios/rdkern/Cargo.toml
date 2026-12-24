@@ -16,6 +16,8 @@ rd_core = { path = "../../vendor/rd_core", default-features = false }
 # Remote Desktop: its own core (IronRDP, MIT/Apache-2.0), in the same library so the
 # app links one Rust runtime.
 rdp_core = { path = "../../vendor/rdp_core" }
+# The master password of a Vaultwarden account with Argon2id: iOS has no function for it.
+argon2 = "0.6.0"
 
 [profile.release]
 opt-level = 3

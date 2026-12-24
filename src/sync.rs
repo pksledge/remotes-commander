@@ -222,6 +222,8 @@ pub fn field_name(key: &str) -> &str {
         "teamviewer_id" => "TeamViewer-ID",
         "teamviewer_password" => t!("TeamViewer-Kennwort", "TeamViewer password"),
         "teamviewer_link" => t!("TeamViewer-Sitzungslink", "TeamViewer session link"),
+        "sleep_command" => t!("Befehl zum Schlafenlegen", "Sleep command"),
+        "vault_item" => t!("Vaultwarden-Eintrag", "Vaultwarden entry"),
         "vnc" => "VNC",
         "vnc_port" => "VNC-Port",
         "vnc_user" => t!("VNC-Benutzer", "VNC user"),
@@ -249,7 +251,7 @@ pub fn field_name(key: &str) -> &str {
 /// A value as a conflict may show it: one short line, and nothing that is a secret
 /// or could carry one.
 fn shown(key: &str, v: Option<&serde_json::Value>) -> Option<String> {
-    if key.contains("password") || matches!(key, "teamviewer_link" | "notes" | "command" | "startup_command") {
+    if key.contains("password") || matches!(key, "teamviewer_link" | "notes" | "command" | "startup_command" | "sleep_command") {
         return None;
     }
     let text = match v {
@@ -418,6 +420,18 @@ pub fn keep_v7_fields(remote: &mut Snapshot, local: &Snapshot) {
         }
         if let Some(mine) = local.hosts.iter().find(|l| l.id == h.id) {
             h.take_v7_fields(mine);
+        }
+    }
+}
+
+/// The same for the fields of schema 10 (sleep command, entry in the password vault).
+pub fn keep_v10_fields(remote: &mut Snapshot, local: &Snapshot) {
+    for h in &mut remote.hosts {
+        if h.has_v10_fields() {
+            continue;
+        }
+        if let Some(mine) = local.hosts.iter().find(|l| l.id == h.id) {
+            h.take_v10_fields(mine);
         }
     }
 }
@@ -643,11 +657,11 @@ fn local_dir() -> Option<PathBuf> {
     Vault::path().and_then(|p| p.parent().map(Path::to_path_buf))
 }
 
-fn load_json<T: for<'de> Deserialize<'de>>(name: &str) -> Option<T> {
+pub(crate) fn load_json<T: for<'de> Deserialize<'de>>(name: &str) -> Option<T> {
     serde_json::from_str(&crate::protect::read(&local_dir()?.join(name))?).ok()
 }
 
-fn save_json<T: Serialize>(name: &str, value: &T) {
+pub(crate) fn save_json<T: Serialize>(name: &str, value: &T) {
     if let Some(dir) = local_dir() {
         let _ = std::fs::create_dir_all(&dir);
         if let Ok(text) = serde_json::to_string_pretty(value) {
@@ -998,6 +1012,9 @@ fn run(mut job: Job) -> JobResult {
                 }
                 if r.vault.schema < 9 {
                     keep_v9_fields(&mut snap, &job.local);
+                }
+                if r.vault.schema < 10 {
+                    keep_v10_fields(&mut snap, &job.local);
                 }
                 // Older writers don't carry the RustDesk server: it isn't gone.
                 if r.vault.schema < 4 {
@@ -2323,6 +2340,23 @@ mod tests {
         assert_eq!(m.hosts[0].label, "Docker 2");
         assert_eq!(m.hosts[0].address2, "server2.tailnet.example.net");
         assert_eq!(m.hosts[0].last_ok, 1000);
+    }
+
+    #[test]
+    fn an_app_of_schema_9_cannot_drop_sleep_command_and_vault_item() {
+        let mine = Host { id: 7, address: "10.0.0.1".into(), sleep_command: "pmset sleepnow".into(), vault_item: "imac".into(), notes: "alt".into(), ..Default::default() };
+        let base = Snapshot { hosts: vec![mine.clone()], ..Default::default() };
+        let theirs = Host { id: 7, address: "10.0.0.1".into(), notes: "neu".into(), ..Default::default() };
+        let mut remote = Snapshot { hosts: vec![theirs], ..Default::default() };
+        keep_v10_fields(&mut remote, &base);
+        let m = merge(Some(&base), &base, &remote);
+        assert_eq!((m.hosts[0].notes.as_str(), m.hosts[0].sleep_command.as_str(), m.hosts[0].vault_item.as_str()), ("neu", "pmset sleepnow", "imac"));
+        // An app of schema 10 that emptied them really did.
+        let mut cleared = Snapshot { hosts: vec![mine], ..Default::default() };
+        cleared.hosts[0].sleep_command.clear();
+        cleared.hosts[0].vault_item.clear();
+        let m = merge(Some(&base), &base, &cleared);
+        assert!(!m.hosts[0].has_v10_fields());
     }
 
     #[test]

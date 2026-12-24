@@ -213,6 +213,13 @@ impl App {
     /// full screen for Remote Desktop, the program's own window otherwise, RealVNC
     /// Connect for VNC).
     pub(crate) fn open_protocol(&mut self, ctx: &egui::Context, host_id: u64, proto: Protocol, alt: bool) {
+        // In a terminal of its own ssh and PowerShell ask for the password themselves.
+        let own_terminal = alt && matches!(proto, Protocol::Ssh | Protocol::PowerShell);
+        let needs = [(host_id, proto)];
+        self.with_passwords(ctx, if own_terminal { &[] } else { &needs }, move |app, ctx| app.open_protocol_now(ctx, host_id, proto, alt));
+    }
+
+    fn open_protocol_now(&mut self, ctx: &egui::Context, host_id: u64, proto: Protocol, alt: bool) {
         match proto {
             Protocol::Ssh | Protocol::PowerShell if alt && self.not_in_preview(ctx) => {}
             Protocol::Ssh if alt => {
@@ -348,7 +355,7 @@ impl App {
     /// `control`: use Windows' RDP control in the tab; false sets mstsc itself into the tab
     /// (the way out when the control can't connect).
     pub(crate) fn connect_rdp_with(&mut self, ctx: &egui::Context, host_id: u64, fullscreen: bool, control: bool) {
-        let Some(mut host) = self.vault.host(host_id).cloned() else { return };
+        let Some(mut host) = self.host_to_open(host_id) else { return };
         self.take_route(ctx, &mut host, Protocol::Rdp);
         // An SSH alias as the address: Remote Desktop needs the machine it points to.
         host.address = crate::reach::real_address(&host.address);
@@ -363,7 +370,9 @@ impl App {
             return;
         }
         if !host.windows_password.is_empty() {
-            if let Err(e) = store_rdp_password(&host) {
+            // A password from Vaultwarden stays only until the person signs out of Windows.
+            let own = self.vault.host(host_id).is_some_and(|h| !h.windows_password.is_empty());
+            if let Err(e) = store_rdp_password(&host, own) {
                 self.toast(ctx, tf!("Kennwort konnte nicht hinterlegt werden: {e}", "Couldn't store the password: {e}"));
             }
         }
@@ -652,7 +661,7 @@ impl App {
     /// Apple's type 30; other servers with the VNC password). The other way is RealVNC
     /// Connect when it's installed.
     pub(crate) fn connect_vnc(&mut self, ctx: &egui::Context, host_id: u64, realvnc: bool) {
-        let Some(mut host) = self.vault.host(host_id).cloned() else { return };
+        let Some(mut host) = self.host_to_open(host_id) else { return };
         self.take_route(ctx, &mut host, Protocol::Vnc);
         host.address = crate::reach::real_address(&host.address);
         if self.not_in_preview(ctx) {
@@ -804,7 +813,7 @@ impl App {
 /// TERMSRV/<address> (what `cmdkey /generic:TERMSRV/...` makes), without the password
 /// ever being on a command line.
 #[cfg(windows)]
-fn store_rdp_password(host: &Host) -> Result<(), String> {
+fn store_rdp_password(host: &Host, stays: bool) -> Result<(), String> {
     use windows::Win32::Security::Credentials::*;
     use windows::core::PWSTR;
     let wide = |s: &str| -> Vec<u16> { s.encode_utf16().chain(std::iter::once(0)).collect() };
@@ -816,7 +825,7 @@ fn store_rdp_password(host: &Host) -> Result<(), String> {
         TargetName: PWSTR(target.as_mut_ptr()),
         CredentialBlobSize: blob.len() as u32,
         CredentialBlob: blob.as_ptr() as *mut u8,
-        Persist: CRED_PERSIST_LOCAL_MACHINE,
+        Persist: if stays { CRED_PERSIST_LOCAL_MACHINE } else { CRED_PERSIST_SESSION },
         UserName: PWSTR(user.as_mut_ptr()),
         ..Default::default()
     };
@@ -824,7 +833,7 @@ fn store_rdp_password(host: &Host) -> Result<(), String> {
 }
 
 #[cfg(not(windows))]
-fn store_rdp_password(_host: &Host) -> Result<(), String> {
+fn store_rdp_password(_host: &Host, _stays: bool) -> Result<(), String> {
     Ok(())
 }
 

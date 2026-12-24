@@ -50,7 +50,10 @@ pub struct KeyGen {
 /// Where a snippet runs once its placeholders are filled in.
 pub enum RunTarget {
     Terminal,
+    /// One tab each.
     Hosts(Vec<u64>),
+    /// In the background, the answers in one list.
+    Gather(Vec<u64>),
 }
 
 pub struct PendingRun {
@@ -71,6 +74,8 @@ pub enum Confirm {
     SyncOff,
     /// Another device is taken off the sync server's list: (id, name).
     SyncDevice(String, String),
+    /// Put a machine to sleep. `true`: its last tab was just closed, and the app had woken it.
+    Sleep(u64, bool),
 }
 
 pub struct App {
@@ -150,10 +155,22 @@ pub struct App {
     pub(crate) targets_for: Option<u64>,
     /// Green/red dots in the host list.
     pub(crate) reach: crate::reach::Reach,
+    /// "Wecken und verbinden" under way, the machines woken that way, and one being put
+    /// to sleep: (host, the answer).
+    pub(crate) waking: Option<crate::awake::Waking>,
+    pub(crate) woken: Vec<crate::awake::Woken>,
+    pub(crate) sleeping: Option<(u64, std::sync::mpsc::Receiver<(String, bool)>)>,
     /// The last "Verbindung prüfen" report, shown in its host's detail panel.
     pub(crate) check: Option<std::sync::Arc<std::sync::Mutex<crate::check::Report>>>,
     /// "Alle prüfen": the reports of all hosts checked at once, listed in place of the hosts.
     pub(crate) check_all: Option<crate::check::Batch>,
+    /// A command's answers from several hosts, shown in place of the snippets.
+    pub(crate) gather: Option<crate::gather::Gather>,
+    /// Snippet editor: a tab per host (true) or the result list; None: the list as soon
+    /// as there is more than one host and the command needs no terminal.
+    pub(crate) gather_tabs: Option<bool>,
+    /// Passwords from Vaultwarden.
+    pub(crate) tresor: crate::tresor::Tresor,
     /// The machines that are in the host list more than once: the address their
     /// entries share, and the entries' ids (brought up to date by the host page).
     pub(crate) duplicates: Vec<(String, Vec<u64>)>,
@@ -260,6 +277,9 @@ impl App {
             ws_edit: None,
             check: None,
             check_all: None,
+            gather: None,
+            gather_tabs: None,
+            tresor: Default::default(),
             duplicates: Vec::new(),
             shown_child: None,
             focus_note: String::new(),
@@ -305,6 +325,9 @@ impl App {
             snippet_targets: Default::default(),
             targets_for: None,
             reach: Default::default(),
+            waking: None,
+            woken: Vec::new(),
+            sleeping: None,
             pending_run: None,
             filter: Default::default(),
             editor_page: Default::default(),
@@ -410,6 +433,28 @@ impl App {
             );
             return;
         }
+        if name == "tresor" {
+            self.tresor_demo(true);
+            return;
+        }
+        if name == "tresor-eintrag" {
+            self.tresor_demo(false);
+            if let Some(mut h) = self.vault.hosts.iter().find(|h| h.kind == "windows").cloned() {
+                h.vault_item = t!("Büro-PC", "Office PC").into();
+                self.selected = Some(h.id);
+                self.editor = Some((h, false));
+            }
+            return;
+        }
+        if name == "tresor-einstellungen" {
+            self.section = Section::Settings;
+            self.tresor_demo(false);
+            return;
+        }
+        if name == "sammelbefehl" {
+            self.show_gather();
+            return;
+        }
         if name == "snippet-editor" {
             self.section = Section::Snippets;
             self.snippet_edit = self.vault.snippets.first().cloned();
@@ -421,6 +466,18 @@ impl App {
         }
         if name == "details" {
             self.selected = self.vault.hosts.first().map(|h| h.id);
+            return;
+        }
+        if name == "wecken" || name == "schlafen" {
+            // The card while a machine is being woken; the question when it was left.
+            let Some(id) = self.vault.hosts.iter().find(|h| h.kind == "windows" && !h.mac.is_empty()).map(|h| h.id) else { return };
+            self.selected = Some(id);
+            if name == "wecken" {
+                self.reach.note(id, false);
+                self.show_waking(id, crate::awake::Then::Open(model::Protocol::Rdp, false));
+            } else {
+                self.confirm = Some(Confirm::Sleep(id, true));
+            }
             return;
         }
         if name == "split" {
@@ -498,7 +555,7 @@ impl App {
             }
             return;
         }
-        if name == "check-alle" {
+        if name == "check-alle" || name == "wartung" {
             // "Alle prüfen" with the preview's made-up answers; the first host that is
             // not in order shows its lines.
             let mut batch = crate::check::Batch::start(self.vault.hosts.clone(), true, std::sync::Arc::new(|| {}));
@@ -506,7 +563,8 @@ impl App {
             while !batch.done() && since.elapsed() < std::time::Duration::from_secs(2) {
                 std::thread::sleep(std::time::Duration::from_millis(5));
             }
-            batch.open = batch.reports.iter().map(|r| r.lock().unwrap().clone()).find(|r| crate::check::verdict(&r.lines).mark == crate::check::Mark::Fail).map(|r| r.host_id);
+            let wanted = if name == "wartung" { crate::check::Mark::Warn } else { crate::check::Mark::Fail };
+            batch.open = batch.reports.iter().map(|r| r.lock().unwrap().clone()).find(|r| r.verdict().mark == wanted && (name != "wartung" || r.upkeep.is_some())).map(|r| r.host_id);
             self.check_all = Some(batch);
             return;
         }
@@ -590,7 +648,7 @@ impl App {
     /// A PowerShell remote session (WinRM) to the host's address, in a terminal tab. On
     /// Windows with its own PowerShell; elsewhere with PowerShell 7 (`pwsh`) if installed.
     pub(crate) fn connect_powershell(&mut self, ctx: &egui::Context, host_id: u64) {
-        let Some(mut host) = self.vault.host(host_id).cloned() else { return };
+        let Some(mut host) = self.host_to_open(host_id) else { return };
         if self.not_in_preview(ctx) {
             return;
         }
@@ -610,7 +668,7 @@ impl App {
 
     /// Connects and, with `command`, runs it right after logging in (the shell stays open).
     pub(crate) fn connect_with(&mut self, ctx: &egui::Context, host_id: u64, command: Option<&str>) {
-        let Some(mut host) = self.vault.host(host_id).cloned() else { return };
+        let Some(mut host) = self.host_to_open(host_id) else { return };
         if self.not_in_preview(ctx) {
             return;
         }
@@ -723,9 +781,17 @@ impl App {
         if self.ask_placeholders(command, RunTarget::Hosts(ids.clone())) {
             return;
         }
-        for id in ids {
-            self.connect_with(ctx, id, Some(command));
-        }
+        self.run_on_hosts_now(ctx, ids, command);
+    }
+
+    fn run_on_hosts_now(&mut self, ctx: &egui::Context, ids: Vec<u64>, command: &str) {
+        let hosts: Vec<_> = ids.iter().map(|id| (*id, model::Protocol::Ssh)).collect();
+        let command = command.to_string();
+        self.with_passwords(ctx, &hosts, move |app, ctx| {
+            for id in ids {
+                app.connect_with(ctx, id, Some(&command));
+            }
+        });
     }
 
     /// Opens the placeholder dialog when the command has any. True if it did.
@@ -770,8 +836,8 @@ impl App {
                 ui.horizontal(|ui| {
                     let label = match &p.target {
                         RunTarget::Terminal => t!("Ausführen", "Run").to_string(),
-                        RunTarget::Hosts(ids) if ids.len() == 1 => t!("Auf 1 Host ausführen", "Run on 1 host").to_string(),
-                        RunTarget::Hosts(ids) => tf!("Auf {} Hosts ausführen", "Run on {} hosts", ids.len()),
+                        RunTarget::Hosts(ids) | RunTarget::Gather(ids) if ids.len() == 1 => t!("Auf 1 Host ausführen", "Run on 1 host").to_string(),
+                        RunTarget::Hosts(ids) | RunTarget::Gather(ids) => tf!("Auf {} Hosts ausführen", "Run on {} hosts", ids.len()),
                     };
                     go |= ui.add(accent_btn(&label)).clicked();
                     cancel = ui.button(t!("Abbrechen", "Cancel")).clicked();
@@ -785,11 +851,8 @@ impl App {
             let command = model::fill_placeholders(&p.command, &pairs);
             match p.target {
                 RunTarget::Terminal => self.run_snippet_now(ctx, &command),
-                RunTarget::Hosts(ids) => {
-                    for id in ids {
-                        self.connect_with(ctx, id, Some(&command));
-                    }
-                }
+                RunTarget::Gather(ids) => self.gather_now(ctx, ids, &command),
+                RunTarget::Hosts(ids) => self.run_on_hosts_now(ctx, ids, &command),
             }
         }
     }

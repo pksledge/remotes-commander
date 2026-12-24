@@ -56,14 +56,11 @@ struct SnippetsView: View {
         NavigationStack {
             HausListe {
                 HausKopf {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 8) {
-                            chip(tr("Alle", "All"), nil)
-                            chip(tr("Meine Snippets", "My snippets"), "")
-                            ForEach(categories, id: \.self) { chip(tr($0), $0) }
-                        }
+                    HausAuswahl {
+                        chip(tr("Alle", "All"), nil)
+                        chip(tr("Meine Snippets", "My snippets"), "")
+                        ForEach(categories, id: \.self) { chip(tr($0), $0) }
                     }
-                    .scrollClipDisabled()
                 }
                 let all = rows
                 if all.isEmpty {
@@ -97,6 +94,15 @@ struct SnippetsView: View {
             .sheet(item: $editing) { s in SnippetEditor(snippet: s) }
             .sheet(item: $pending) { p in PlaceholderSheet(pending: p) }
             .sheet(item: $runOn) { r in RunTargetsSheet(request: r) }
+            #if DEBUG
+            .task {
+                // "--sammelbefehl [liste]": the choice of hosts for a command, or its answers.
+                let args = ProcessInfo.processInfo.arguments
+                guard let i = args.firstIndex(of: "--sammelbefehl") else { return }
+                try? await Task.sleep(for: .milliseconds(800))
+                runOn = RunRequest(name: tr("Speicherplatz", "Disk space"), command: "df -h /; uptime -p", preview: args.indices.contains(i + 1) && args[i + 1] == "liste" ? 2 : 1)
+            }
+            #endif
             .alert(
                 tr("Snippet „\(deleting?.name ?? "")“ löschen?", "Delete snippet “\(deleting?.name ?? "")”?"),
                 isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } })
@@ -173,6 +179,8 @@ struct RunRequest: Identifiable {
     let id = UUID()
     let name: String
     let command: String
+    /// For the pictures: 1 ticks some hosts, 2 runs it with made-up answers.
+    var preview = 0
 }
 
 /// Where a snippet runs: any number of open sessions and SSH hosts at once.
@@ -186,6 +194,12 @@ struct RunTargetsSheet: View {
     @State private var hosts: Set<UInt64> = []
     @State private var placeholders: PendingSnippet?
     @State private var filter = ""
+    /// The answers in one list (true) or a session per host; nil: the list as soon as there
+    /// is more than one host and the command needs no terminal.
+    @State private var inList: Bool?
+    @State private var gather: GatherModel?
+
+    private var listed: Bool { !hosts.isEmpty && (inList ?? (hosts.count > 1 && !GatherModel.wantsTerminal(request.command))) }
 
     private var sshHosts: [Host] {
         let q = filter.lowercased()
@@ -195,6 +209,15 @@ struct RunTargetsSheet: View {
 
     var body: some View {
         NavigationStack {
+            if let gather {
+                GatherList(model: gather) { dismiss() }
+            } else {
+                choice
+            }
+        }
+    }
+
+    private var choice: some View {
             HausListe {
                 Section {
                     Text(request.command).font(.footnote.monospaced()).foregroundStyle(Haus.leise).lineLimit(4)
@@ -208,7 +231,13 @@ struct RunTargetsSheet: View {
                         }
                     }
                 }
-                Section(tr("Hosts – neue Sitzung", "Hosts – new session")) {
+                Section {
+                    Toggle(tr("Ergebnisse in einer Liste", "Results in one list"), isOn: Binding(get: { listed }, set: { inList = $0 })).disabled(hosts.isEmpty)
+                } footer: {
+                    HausFuss(listed ? tr("Läuft im Hintergrund auf allen gewählten Hosts; die Ausgaben stehen untereinander.", "Runs in the background on all chosen hosts; the output is shown one below the other.")
+                             : tr("Jeder Host bekommt eine Sitzung, die offen bleibt. Nötig für Befehle, die etwas fragen oder weiterlaufen.", "Each host gets a session that stays open. Needed for commands that ask something or keep running."))
+                }
+                Section("Hosts") {
                     ForEach(sshHosts) { h in
                         toggleRow(h.displayName, subtitle: h.subtitle, on: hosts.contains(h.id)) {
                             if hosts.contains(h.id) { hosts.remove(h.id) } else { hosts.insert(h.id) }
@@ -227,13 +256,17 @@ struct RunTargetsSheet: View {
                 }
             }
             .onAppear {
+                if request.preview > 0 {
+                    hosts = Set(sshHosts.filter { $0.kind != "windows" }.prefix(5).map(\.id))
+                    if request.preview == 2 { start() }
+                    return
+                }
                 // The hosts ticked last time for this command.
                 if let last = app.vault.snippetTargets[request.command] {
                     hosts = Set(last.filter { id in app.vault.hosts.contains { $0.id == id && $0.ssh } })
                 }
             }
             .sheet(item: $placeholders) { p in PlaceholderSheet(pending: p) }
-        }
     }
 
     private func toggleRow(_ title: String, subtitle: String, on: Bool, toggle: @escaping () -> Void) -> some View {
@@ -259,8 +292,15 @@ struct RunTargetsSheet: View {
         let chosenHosts = app.vault.hosts.filter { hosts.contains($0.id) }
         app.vault.snippetTargets[request.command] = Array(hosts)
         app.save()
+        let inOne = listed
         let runAll: @MainActor (String) -> Void = { command in
             for s in chosenSessions { s.run(command) }
+            if inOne {
+                let model = GatherModel(command: command, hosts: chosenHosts)
+                model.start(app)
+                gather = model
+                return
+            }
             for h in chosenHosts { app.openSession(for: h).run(command) }
             dismiss()
         }

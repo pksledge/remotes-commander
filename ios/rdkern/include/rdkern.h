@@ -8,6 +8,7 @@
 #define RDKERN_H
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -236,6 +237,10 @@ uint64_t rdp_pointer(const RdpSession *s, int32_t *kind, int32_t *width, int32_t
 
 void rdp_close(const RdpSession *s);
 void rdp_free(RdpSession *s);
+
+// Argon2id (version 0x13): 32 bytes into out. False when the values don't fit.
+bool rdk_argon2id(const uint8_t *password, size_t password_len, const uint8_t *salt, size_t salt_len,
+                  uint32_t memory_kib, uint32_t rounds, uint32_t lanes, uint8_t *out);
 
 #ifdef __cplusplus
 }

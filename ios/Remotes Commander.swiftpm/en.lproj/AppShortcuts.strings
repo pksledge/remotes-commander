@@ -1,0 +1,8 @@
+"Wake ${host} with ${applicationName}" = "Wake ${host} with ${applicationName}";
+"Wake up ${host} with ${applicationName}" = "Wake up ${host} with ${applicationName}";
+"Wake a computer with ${applicationName}" = "Wake a computer with ${applicationName}";
+"Connect to ${host} with ${applicationName}" = "Connect to ${host} with ${applicationName}";
+"Open ${host} in ${applicationName}" = "Open ${host} in ${applicationName}";
+"Connect with ${applicationName}" = "Connect with ${applicationName}";
+"Put ${host} to sleep with ${applicationName}" = "Put ${host} to sleep with ${applicationName}";
+"Put a computer to sleep with ${applicationName}" = "Put a computer to sleep with ${applicationName}";

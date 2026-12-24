@@ -646,7 +646,7 @@ impl App {
     /// ticked hosts (the original's "Add targets").
     pub(crate) fn snippet_editor(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
-        let mut run_on: Option<(Vec<u64>, String)> = None;
+        let mut run_on: Option<(Vec<u64>, String, bool)> = None;
         let mut store_cmd: Option<String> = None;
         // A newly opened snippet starts with its saved targets ticked.
         let open_id = self.snippet_edit.as_ref().map(|s| s.id);
@@ -672,7 +672,7 @@ impl App {
                 });
                 ui.add_space(8.0);
                 // Leave room for the buttons at the bottom.
-                let list_h = (ui.available_height() - 96.0).max(120.0);
+                let list_h = (ui.available_height() - 166.0).max(120.0);
                 egui::ScrollArea::vertical().auto_shrink([false, false]).max_height(list_h).show(ui, |ui| {
                 ui.label("Name");
                 ui.add(
@@ -716,11 +716,6 @@ impl App {
                 ui.add_space(12.0);
                 // Targets: groups and hosts to run the command on.
                 kit::eyebrow(ui, t!("Ziele", "Targets"));
-                ui.label(
-                    RichText::new(t!("Jeder gewählte Host bekommt einen eigenen Tab; die Sitzung bleibt nach dem Befehl offen.", "Each chosen host gets its own tab; the session stays open after the command."))
-                        .small()
-                        .color(theme::TEXT_DIM()),
-                );
                 let groups = self.vault.groups();
                 if !groups.is_empty() {
                     ui.add_space(4.0);
@@ -764,18 +759,29 @@ impl App {
                 }
                 });
                 ui.add_space(8.0);
+                // What becomes of the answers.
+                let mut tabs = self.gather_tabs.unwrap_or(self.snippet_targets.len() < 2 || crate::gather::wants_terminal(&sn.command));
+                let before = tabs;
+                kit::radio(ui, &mut tabs, false, t!("Ergebnisse in einer Liste", "Results in one list"))
+                    .on_hover_text(t!("Läuft im Hintergrund auf allen Hosts zugleich. Für Befehle, die von selbst fertig werden.", "Runs in the background on all hosts at once. For commands that finish by themselves."));
+                kit::radio(ui, &mut tabs, true, t!("Je Host ein Tab", "One tab per host"))
+                    .on_hover_text(t!("Die Sitzung bleibt nach dem Befehl offen. Nötig für Befehle, die etwas fragen (sudo mit Kennwort) oder weiterlaufen (top).", "The session stays open after the command. Needed for commands that ask something (sudo with a password) or keep running (top)."));
+                if tabs != before {
+                    self.gather_tabs = Some(tabs);
+                }
+                ui.add_space(4.0);
                 ui.horizontal(|ui| {
                     let n = self.snippet_targets.len();
                     let label = if n == 1 { t!("Auf 1 Host ausführen", "Run on 1 host").to_string() } else { tf!("Auf {n} Hosts ausführen", "Run on {n} hosts") };
                     if ui
                         .add_enabled(n > 0 && !sn.command.trim().is_empty(), accent_btn(&label))
-                        .on_hover_text(t!("Öffnet für jeden gewählten Host ein Terminal und führt den Befehl dort aus", "Opens a terminal for each selected host and runs the command there"))
+                        .on_hover_text(if tabs { t!("Öffnet für jeden gewählten Host ein Terminal und führt den Befehl dort aus", "Opens a terminal for each selected host and runs the command there") } else { t!("Führt den Befehl auf allen gewählten Hosts aus und zeigt die Ausgaben in einer Liste", "Runs the command on all chosen hosts and shows the output in one list") })
                         .clicked()
                     {
                         let mut ids: Vec<u64> = self.snippet_targets.iter().copied().collect();
                         ids.sort();
                         store_cmd = Some(sn.command.clone());
-                        run_on = Some((ids, sn.command.clone()));
+                        run_on = Some((ids, sn.command.clone(), tabs));
                     }
                     if ui.add_enabled(!sn.command.trim().is_empty(), egui::Button::new(t!("Speichern", "Save"))).clicked() {
                         done = Some(true);
@@ -809,8 +815,10 @@ impl App {
         if let Some(cmd) = store_cmd {
             self.store_targets(&cmd);
         }
-        if let Some((ids, cmd)) = run_on {
-            self.run_on_hosts(&ctx, ids, &cmd);
+        match run_on {
+            Some((ids, cmd, true)) => self.run_on_hosts(&ctx, ids, &cmd),
+            Some((ids, cmd, false)) => self.gather_on(&ctx, ids, &cmd),
+            None => {}
         }
     }
 
@@ -1299,6 +1307,8 @@ impl App {
 
             settings_group(ui, "RustDesk", |ui| self.rustdesk_settings(ui));
 
+            settings_group(ui, "Vaultwarden", |ui| self.tresor_settings(ui));
+
             settings_group(ui, t!("Sicherheit", "Security"), |ui| self.security_settings(ui));
 
             settings_group(ui, t!("Daten", "Data"), |ui| {
@@ -1557,6 +1567,18 @@ impl App {
                 tf!("„{name}“ verschwindet aus der Liste. Wird es noch benutzt, meldet es sich beim nächsten Abgleich von selbst wieder an.", "“{name}” disappears from the list. If it is still in use, it registers itself again at the next sync."),
                 t!("Entfernen", "Remove"),
             ),
+            Confirm::Sleep(id, left) => (
+                if *left { t!("Wieder schlafen legen?", "Put back to sleep?") } else { t!("Schlafen legen?", "Put to sleep?") },
+                {
+                    let name = self.vault.host(*id).map(|h| h.display_name().to_string()).unwrap_or_default();
+                    if *left {
+                        tf!("„{name}“ wurde für diese Verbindung geweckt, und der letzte Tab dazu ist zu.", "“{name}” was woken for this connection, and its last tab is closed.")
+                    } else {
+                        tf!("„{name}“ geht in den Ruhezustand. Offene Verbindungen dorthin brechen ab.", "“{name}” goes to sleep. Open connections to it break off.")
+                    }
+                },
+                t!("Schlafen legen", "Put to sleep"),
+            ),
             Confirm::DeleteKnown(_, h) => (
                 t!("Diesen Server vergessen?", "Forget this server?"),
                 tf!("{h} wird aus known_hosts entfernt. Eine Sicherungskopie bleibt daneben liegen.", "{h} will be removed from known_hosts. A backup copy is kept next to it."),
@@ -1564,6 +1586,9 @@ impl App {
             ),
         };
         let mut answer = None;
+        // Nothing is lost by going to sleep: no red button, and the other answer says what it does.
+        let harmless = matches!(c, Confirm::Sleep(..));
+        let no_label = if matches!(c, Confirm::Sleep(_, true)) { t!("Wach lassen", "Leave awake") } else { t!("Abbrechen", "Cancel") };
         crate::kit::modal(ctx, "confirm", |ui| {
             ui.set_width(420.0);
             ui.label(RichText::new(title).font(theme::heavy(20.0)));
@@ -1571,13 +1596,15 @@ impl App {
             ui.label(text);
             ui.add_space(14.0);
             ui.horizontal(|ui| {
-                if ui
-                    .add(egui::Button::new(RichText::new(yes_label).font(theme::heavy(15.5)).color(theme::DANGER_TEXT())).fill(theme::DANGER_BG()).stroke(Stroke::new(1.0, theme::DANGER_LINE())))
-                    .clicked()
-                {
+                let yes = if harmless {
+                    crate::widgets::accent_button(ui, yes_label)
+                } else {
+                    ui.add(egui::Button::new(RichText::new(yes_label).font(theme::heavy(15.5)).color(theme::DANGER_TEXT())).fill(theme::DANGER_BG()).stroke(Stroke::new(1.0, theme::DANGER_LINE())))
+                };
+                if yes.clicked() {
                     answer = Some(true);
                 }
-                if ui.button(t!("Abbrechen", "Cancel")).clicked() {
+                if ui.button(no_label).clicked() {
                     answer = Some(false);
                 }
             });
@@ -1620,6 +1647,7 @@ impl App {
                         self.toast(ctx, t!("Verlauf geleert", "History cleared"));
                     }
                     Confirm::SyncOff => self.sync_disconnect(ctx),
+                    Confirm::Sleep(id, _) => self.put_to_sleep(ctx, id),
                     Confirm::SyncDevice(id, _) => self.sync_remove_device(ctx, &id),
                     Confirm::DeleteKnown(line, _) => {
                         if !self.demo {
@@ -1698,7 +1726,12 @@ impl App {
         edit(ui, map, OPT_KEY, t!("Schlüssel des Servers", "Server key"), t!("der öffentliche Schlüssel (id_ed25519.pub auf dem Server)", "the public key (id_ed25519.pub on the server)"), true);
         let (cfg, _) = crate::rustdesk_tab::server_config(&self.vault.rustdesk_server);
         let server = cfg.rendezvous_servers().first().map(|s| s.to_string()).unwrap_or_default();
-        ui.label(RichText::new(tf!("Wird benutzt: {server} · Relay {} · {}", "In use: {server} · Relay {} · {}", cfg.relay_server(), cfg.key_status())).small().color(theme::TEXT_DIM()));
+        let key = match cfg.key_status() {
+            "kein Schlüssel" => t!("kein Schlüssel", "no key"),
+            "Schlüssel gesetzt" => t!("Schlüssel gesetzt", "key set"),
+            _ => t!("Schlüssel ungültig", "key invalid"),
+        };
+        ui.label(RichText::new(tf!("Wird benutzt: {server} · Relay {} · {}", "In use: {server} · Relay {} · {}", cfg.relay_server(), key)).small().color(theme::TEXT_DIM()));
         ui.horizontal(|ui| {
             let installed = rd_core::Config::from_rustdesk().filter(|c| !c.get(OPT_CUSTOM_RENDEZVOUS).is_empty());
             if ui

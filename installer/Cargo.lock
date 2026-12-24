@@ -3041,7 +3041,7 @@ dependencies = [
 
 [[package]]
 name = "ssh_commander_setup"
-version = "2.5.2"
+version = "2.6.0"
 dependencies = [
  "dirs",
  "eframe",

@@ -4,12 +4,15 @@
 #[macro_use]
 mod i18n;
 mod app;
+mod awake;
 mod check;
+mod cose;
 mod crypto;
 mod data_view;
 mod editor;
 mod embed;
 mod exchange;
+mod gather;
 mod hello;
 mod hostplan;
 mod updates;
@@ -33,13 +36,18 @@ mod reach;
 mod remote;
 mod sftp;
 mod shell;
+mod single;
 mod snippet_import;
+mod sshrun;
 mod startlog;
 mod secrets;
 mod sync;
 mod term;
 mod theme;
 mod views;
+mod upkeep;
+mod tresor;
+mod vaultwarden;
 mod vnc;
 mod web;
 mod widgets;
@@ -199,6 +207,22 @@ fn fetch_from_keychain() -> StartState {
     }
 }
 
+/// Asks the keychain beside the window. `slow`: only waits this long (`--start-test`).
+fn ask_keychain(slow: Option<u64>) -> std::sync::mpsc::Receiver<StartState> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let state = match slow {
+            Some(secs) => {
+                std::thread::sleep(std::time::Duration::from_secs(secs));
+                StartState::Ready
+            }
+            None => fetch_from_keychain(),
+        };
+        let _ = tx.send(state);
+    });
+    rx
+}
+
 /// Opens the protection for a command that runs without the window. False: it stays
 /// closed, and why is said.
 fn cli_unlock() -> bool {
@@ -256,6 +280,39 @@ fn screen_mark(ui: &mut egui::Ui) {
     ui.painter().rect_filled(r, 16.0, theme::ACCENT());
     ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, ">_", egui::FontId::monospace(27.0), theme::ON_ACCENT());
     ui.add_space(16.0);
+}
+
+/// Another copy has the data folder and does not answer. `Some(true)`: open all the same,
+/// `Some(false)`: quit.
+fn busy_screen(ui: &mut egui::Ui) -> Option<bool> {
+    let mut answer = None;
+    egui::CentralPanel::default().show(ui, |ui| {
+        ui.vertical_centered(|ui| {
+            ui.add_space((ui.available_height() * 0.16).max(24.0));
+            ui.set_max_width(480.0);
+            screen_mark(ui);
+            ui.heading(t!("Remotes! Commander läuft schon", "Remotes! Commander is already running"));
+            ui.add_space(8.0);
+            ui.label(t!("Eine andere Remotes!-Commander-App benutzt denselben Datenordner und antwortet nicht – vielleicht in einer anderen \
+                 Sitzung. Laufen beide zugleich, kann die eine Änderungen der anderen überschreiben. Sobald die andere beendet ist, geht es \
+                 hier von selbst weiter.", "Another Remotes! Commander uses the same data folder and does not respond – perhaps in another session. If both run at once, one can overwrite the other's changes. As soon as the other one has quit, this one continues by itself."));
+            ui.add_space(14.0);
+            if ui.add(widgets::accent_btn(t!("Beenden", "Quit")).min_size(egui::vec2(260.0, 42.0))).clicked() {
+                answer = Some(false);
+            }
+            ui.add_space(6.0);
+            if ui.add(egui::Button::new(t!("Trotzdem öffnen", "Open anyway")).min_size(egui::vec2(260.0, 36.0))).clicked() {
+                answer = Some(true);
+            }
+            // In the preview an example: pictures don't show this computer's folders.
+            let demo = std::env::args().any(|a| a == "--demo");
+            if let Some(dir) = if demo { Some("~/Remotes Commander".into()) } else { model::data_dir() } {
+                ui.add_space(12.0);
+                ui.label(egui::RichText::new(tf!("Daten: {}", "Data: {}", dir.display())).small().color(theme::TEXT_DIM()));
+            }
+        });
+    });
+    answer
 }
 
 fn hello_screen(ui: &mut egui::Ui, f: &mut HelloForm) -> bool {
@@ -445,6 +502,8 @@ fn master_screen(ui: &mut egui::Ui, f: &mut MasterForm) -> bool {
 /// that macOS offered to reopen.
 struct Starter {
     waiting: Option<std::sync::mpsc::Receiver<StartState>>,
+    /// Another copy has the data folder and did not answer (single.rs).
+    busy: bool,
     /// The master password is asked for (no password store on this system).
     master: Option<MasterForm>,
     /// Windows Hello is asked for (Windows: it releases the key of the files).
@@ -461,8 +520,33 @@ struct Starter {
 
 impl eframe::App for Starter {
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        // Another start called: this window comes to the front.
+        if single::called() {
+            ui.ctx().send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+            ui.ctx().send_viewport_cmd(egui::ViewportCommand::Focus);
+        }
         if let Some(runner) = self.runner.as_mut() {
             return runner.ui(ui, frame);
+        }
+        if self.busy {
+            match busy_screen(ui) {
+                None => {
+                    // The other copy may end in the meantime: then this one goes on by itself.
+                    if self.shot.is_some() || !single::free_now() {
+                        ui.ctx().request_repaint_after(std::time::Duration::from_millis(if self.shot.is_some() { 100 } else { 700 }));
+                        self.shot_tick(ui.ctx());
+                        return;
+                    }
+                }
+                Some(false) => {
+                    ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+                    return;
+                }
+                Some(true) => startlog::note(t!("Zweite App auf demselben Datenordner, auf Wunsch geöffnet", "Second app on the same data folder, opened on request")),
+            }
+            self.busy = false;
+            single::listen(ui.ctx().clone());
+            self.waiting = Some(ask_keychain(None));
         }
         if let Some(form) = self.master.as_mut() {
             if !master_screen(ui, form) {
@@ -802,6 +886,13 @@ fn main() -> eframe::Result {
         return Ok(());
     }
 
+    // One app per data folder: a second start brings the first one to the front.
+    let busy = !demo
+        && match single::enter(std::time::Duration::from_secs(4)) {
+            single::Entry::Mine => false,
+            single::Entry::Handed => return Ok(()),
+            single::Entry::Busy => true,
+        };
     startlog::init(demo);
     // Windows draws with OpenGL: it leaves the program windows set into tabs (Remote
     // Desktop, RustDesk) alone, where the Direct3D path painted over them. A PC without
@@ -812,19 +903,19 @@ fn main() -> eframe::Result {
         use std::sync::atomic::Ordering::Relaxed;
         // `RC_RENDERER=d3d` takes the fallback at once (to try it on any PC).
         if !std::env::var("RC_RENDERER").is_ok_and(|v| v == "d3d") {
-            match run_window(demo, shot_path.clone(), Some(eframe::Renderer::Glow)) {
+            match run_window(demo, busy, shot_path.clone(), Some(eframe::Renderer::Glow)) {
                 // Failed before the app existed: nothing is lost by trying again.
                 Err(e) if !APP_CREATED.load(Relaxed) => startlog::note(&tf!("OpenGL nicht nutzbar ({e}) – weiter mit Direct3D", "OpenGL is not usable ({e}) – continuing with Direct3D")),
                 other => return said(other, shot_path.is_some()),
             }
         }
         NO_OPENGL.store(true, Relaxed);
-        said(run_window(demo, shot_path.clone(), Some(eframe::Renderer::Wgpu)), shot_path.is_some())
+        said(run_window(demo, busy, shot_path.clone(), Some(eframe::Renderer::Wgpu)), shot_path.is_some())
     }
     #[cfg(not(windows))]
     {
         let preview = shot_path.is_some();
-        said(run_window(demo, shot_path, None), preview)
+        said(run_window(demo, busy, shot_path, None), preview)
     }
 }
 
@@ -847,8 +938,8 @@ fn said(result: eframe::Result, preview: bool) -> eframe::Result {
 }
 
 /// Opens the window and runs the app until it is closed. `renderer`: what to draw with
-/// (`None`: eframe's choice).
-fn run_window(demo: bool, shot_path: Option<PathBuf>, renderer: Option<eframe::Renderer>) -> eframe::Result {
+/// (`None`: eframe's choice). `busy`: another copy has the data folder (single.rs).
+fn run_window(demo: bool, busy: bool, shot_path: Option<PathBuf>, renderer: Option<eframe::Renderer>) -> eframe::Result {
     let mut viewport = egui::ViewportBuilder::default()
         .with_title("Remotes! Commander")
         .with_inner_size(shot_size())
@@ -916,7 +1007,7 @@ fn run_window(demo: bool, shot_path: Option<PathBuf>, renderer: Option<eframe::R
                 }
             };
             let since = std::time::Instant::now();
-            let starter = |waiting, make, runner, shot| Starter { waiting, master: None, hello: None, since, make, runner, shot, image: Arc::new(Mutex::new(None)), requested: false };
+            let starter = |waiting, make, runner, shot| Starter { waiting, busy: false, master: None, hello: None, since, make, runner, shot, image: Arc::new(Mutex::new(None)), requested: false };
             // `--master-vorschau --screenshot <file.png>`: the master password form as it
             // looks the first time (nothing is read or written).
             if std::env::args().any(|a| a == "--master-vorschau") {
@@ -936,6 +1027,18 @@ fn run_window(demo: bool, shot_path: Option<PathBuf>, renderer: Option<eframe::R
                 theme::apply(&cc.egui_ctx);
                 return Ok(Box::new(s));
             }
+            // `--zweiter-start-vorschau --screenshot <file.png>`: what a second start shows
+            // when the first copy does not answer. Nothing is read or written.
+            let busy_preview = std::env::args().any(|a| a == "--zweiter-start-vorschau");
+            if busy || busy_preview {
+                let mut s = starter(None, Some(Box::new(make)), None, shot_for_start.clone().filter(|_| busy_preview));
+                s.busy = true;
+                theme::apply(&cc.egui_ctx);
+                return Ok(Box::new(s));
+            }
+            if !demo {
+                single::listen(cc.egui_ctx.clone());
+            }
             // `--start-test <seconds>`: a keychain that takes this long to answer (nothing
             // is read) – shows the waiting window and the change to the app in the preview.
             let slow = std::env::args().position(|a| a == "--start-test").and_then(|i| std::env::args().nth(i + 1)).and_then(|s| s.parse::<u64>().ok());
@@ -944,17 +1047,7 @@ fn run_window(demo: bool, shot_path: Option<PathBuf>, renderer: Option<eframe::R
                 return Ok(Box::new(starter(None, None, Some(make(&cc.egui_ctx)), None)));
             }
             theme::apply(&cc.egui_ctx);
-            let (tx, rx) = std::sync::mpsc::channel();
-            std::thread::spawn(move || {
-                let state = match slow {
-                    Some(secs) => {
-                        std::thread::sleep(std::time::Duration::from_secs(secs));
-                        StartState::Ready
-                    }
-                    None => fetch_from_keychain(),
-                };
-                let _ = tx.send(state);
-            });
+            let rx = ask_keychain(slow);
             // Normally the answer is there in a moment: then the app starts as before.
             // This is the only wait on the window's thread, and it ends by itself.
             match rx.recv_timeout(std::time::Duration::from_millis(150)) {

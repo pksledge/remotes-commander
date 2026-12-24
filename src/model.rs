@@ -112,6 +112,14 @@ pub struct Host {
     /// written to the history. New in schema 7.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub teamviewer_link: String,
+    /// What puts the machine to sleep again, run over SSH after a session it was woken
+    /// for (see awake.rs). Empty: not offered. New in schema 10.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub sleep_command: String,
+    /// The name of the Vaultwarden/Bitwarden entry the password is read from when
+    /// connecting; the password itself is not stored here. New in schema 10.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub vault_item: String,
 }
 
 /// One web page of a host and how to sign in there.
@@ -208,6 +216,16 @@ impl Host {
         self.teamviewer_link = from.teamviewer_link.clone();
     }
 
+    /// The fields that came with schema 10 (sleep command, entry in the password vault).
+    pub fn has_v10_fields(&self) -> bool {
+        !self.sleep_command.is_empty() || !self.vault_item.is_empty()
+    }
+
+    pub fn take_v10_fields(&mut self, from: &Host) {
+        self.sleep_command = from.sleep_command.clone();
+        self.vault_item = from.vault_item.clone();
+    }
+
     /// What "TeamViewer" does for this host, decided before anything is started.
     /// `installed`: TeamViewer is on this computer.
     pub fn teamviewer_way(&self, installed: bool) -> TeamViewerWay {
@@ -285,6 +303,8 @@ impl Default for Host {
             address2: String::new(),
             last_ok: 0,
             teamviewer_link: String::new(),
+            sleep_command: String::new(),
+            vault_item: String::new(),
         }
     }
 }
@@ -1399,7 +1419,7 @@ pub(crate) fn is_zero_u64(n: &u64) -> bool {
 }
 
 /// The schema number version 2 writes.
-pub const SCHEMA: u32 = 9;
+pub const SCHEMA: u32 = 10;
 
 /// Where this version keeps its data. On the first start the data of the earlier
 /// version (SSH Commander / Remotes! Commander 1) is copied over; the old folder stays.
@@ -1591,6 +1611,10 @@ impl Vault {
 
     pub fn demo() -> Vault {
         let mut v = Vault { terminal_font_size: 14.0, schema: SCHEMA, ..Default::default() };
+        // Made up: without it the preview would show the server of the RustDesk installed here.
+        for (k, x) in [("custom-rendezvous-server", "rustdesk.example.org"), ("key", "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=")] {
+            v.rustdesk_server.insert(k.into(), x.into());
+        }
         let web = |label: &str, url: &str, user: &str| WebLogin {
             id: 0,
             label: label.into(),
@@ -1672,12 +1696,13 @@ impl Vault {
             tags: "windows".into(),
             kind: "windows".into(),
             favorite: true,
-            ssh: false,
+            ssh: true,
+            sleep_command: t!(r#"schtasks /run /tn "Schlafen""#, r#"schtasks /run /tn "Sleep""#).into(),
             powershell: true,
             rdp: true,
             rustdesk: true,
             rustdesk_id: "123 456 789".into(),
-            mac: "d8:5e:d3:10:20:30".into(),
+            mac: "02:00:00:00:00:40".into(),
             smb: true,
             last_connected: now().saturating_sub(1_200),
             ..Default::default()

@@ -1,0 +1,90 @@
+# Vorlage für projekt.sh (xcodegen). Die ${RC_…}-Werte setzt das Skript.
+name: Remotes Commander
+options:
+  createIntermediateGroups: true
+  developmentLanguage: en
+  deploymentTarget: { iOS: "26.0" }
+  groupSortPosition: top
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    MARKETING_VERSION: "${RC_VERSION}"
+    CURRENT_PROJECT_VERSION: "${RC_BUILD}"
+    DEVELOPMENT_TEAM: "${RC_TEAM}"
+    CODE_SIGN_STYLE: Automatic
+    TARGETED_DEVICE_FAMILY: "1,2"
+    GENERATE_INFOPLIST_FILE: YES
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+packages:
+  SwiftTerm: { url: "https://github.com/migueldeicaza/SwiftTerm", minVersion: 1.2.0, maxVersion: 2.0.0 }
+  Citadel: { url: "https://github.com/orlandos-nl/Citadel", minVersion: 0.9.0, maxVersion: 1.0.0 }
+  AMSMB2: { path: vendor/AMSMB2 }
+  RDKern: { path: vendor/RDKern }
+targets:
+  Remotes Commander:
+    type: application
+    platform: iOS
+    sources:
+      - path: "Remotes Commander.swiftpm"
+        name: App
+        # Ohne „group“ gälte der Ordner als eine Datei und läge mit allem Quelltext in der App.
+        type: group
+        excludes: [Package.swift, Package.resolved, Info.plist, "*.md", ".build", ".swiftpm"]
+    dependencies:
+      - { package: SwiftTerm }
+      - { package: Citadel }
+      - { package: AMSMB2 }
+      - { package: RDKern }
+      - { target: RemotesWidget, embed: true }
+    entitlements:
+      path: App.entitlements
+      properties:
+        com.apple.security.application-groups: ["group.${RC_ID}"]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: "${RC_ID}"
+        PRODUCT_NAME: "Remotes! Commander"
+        PRODUCT_MODULE_NAME: AppModule
+        INFOPLIST_FILE: "Remotes Commander.swiftpm/Info.plist"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        INFOPLIST_KEY_NSLocalNetworkUsageDescription: "${RC_NETZ}"
+        INFOPLIST_KEY_NSFaceIDUsageDescription: "${RC_FACEID}"
+        INFOPLIST_KEY_NSLocationWhenInUseUsageDescription: "${RC_ORT}"
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents: YES
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeRight UIInterfaceOrientationLandscapeLeft"
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeRight UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationPortraitUpsideDown"
+  RemotesWidget:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Widget
+        excludes: [Info.plist]
+      - path: "Remotes Commander.swiftpm/WidgetData.swift"
+        group: Widget
+    dependencies:
+      - { sdk: WidgetKit.framework }
+      - { sdk: SwiftUI.framework }
+    info:
+      path: Widget/Info.plist
+      properties:
+        CFBundleDisplayName: "Remotes! Commander"
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        CFBundleLocalizations: [de, en]
+        NSExtension: { NSExtensionPointIdentifier: com.apple.widgetkit-extension }
+    entitlements:
+      path: Widget.entitlements
+      properties:
+        com.apple.security.application-groups: ["group.${RC_ID}"]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: "${RC_ID}.widget"
+        SKIP_INSTALL: YES
+schemes:
+  Remotes Commander:
+    build: { targets: { Remotes Commander: all } }
+    run: { config: Debug }
+    archive: { config: Release }

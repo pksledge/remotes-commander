@@ -19,8 +19,8 @@ let package = Package(
             targets: ["AppModule"],
             bundleIdentifier: "com.example.remotescommander",
             teamIdentifier: "TEAMID1234",
-            displayVersion: "2.5.2",
-            bundleVersion: "35",
+            displayVersion: "2.6.0",
+            bundleVersion: "36",
             appIcon: .asset("AppIcon"),
             accentColor: .presetColor(.mint),
             supportedDeviceFamilies: [

@@ -26,3 +26,8 @@
 
 # Bauzwischenstand von SwiftPM/SourceKit im iOS-Paket
 .build/
+
+# Von ios/projekt.sh geschrieben (xcodegen)
+/ios/*.xcodeproj
+/ios/*.entitlements
+/ios/Widget/Info.plist

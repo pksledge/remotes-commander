@@ -2,13 +2,16 @@ import SwiftUI
 
 // "Alle prüfen": the connection check for all hosts of the list at once – one row per
 // host with what its check came to, the lines behind a tap. Checked from this device,
-// in the network it is in; nothing signs in anywhere and nothing is changed.
+// in the network it is in. Where SSH answers, the maintenance look follows
+// (Upkeep.swift): it signs in and only reads; nothing is changed.
 
 /// Runs the checks, a few hosts at a time, and keeps what they found.
 @MainActor
 final class CheckAllModel: ObservableObject {
     @Published private(set) var lines: [UInt64: [CheckLine]] = [:]
     @Published private(set) var done: Set<UInt64> = []
+    /// What the maintenance looks found.
+    @Published private(set) var upkeep: [UInt64: Upkeep] = [:]
     @Published private(set) var running = false
     /// Counts the runs, so a line of an earlier one belongs to none.
     private var round = 0
@@ -16,31 +19,45 @@ final class CheckAllModel: ObservableObject {
     /// How many hosts are checked at the same time.
     static let atOnce = 6
 
-    func run(_ hosts: [Host], sshConfig: String, knownHosts: String) async {
+    func run(_ hosts: [Host], app: AppState) async {
         round += 1
         let mine = round
         lines = [:]
         done = []
+        upkeep = [:]
+        if ProcessInfo.processInfo.arguments.contains("--vorschau-beispiele") {
+            for (n, h) in hosts.enumerated() { pretend(h, n) }
+            return
+        }
+        let (sshConfig, knownHosts) = (app.sshConfig, app.knownHosts)
         running = true
         await withTaskGroup(of: Void.self) { group in
             var rest = hosts.makeIterator()
             for _ in 0..<Self.atOnce {
                 guard let h = rest.next() else { break }
-                group.addTask { await self.check(h, mine, sshConfig, knownHosts) }
+                group.addTask { await self.check(h, mine, sshConfig, knownHosts, app) }
             }
             for await _ in group {
                 if let h = rest.next() {
-                    group.addTask { await self.check(h, mine, sshConfig, knownHosts) }
+                    group.addTask { await self.check(h, mine, sshConfig, knownHosts, app) }
                 }
             }
         }
         if round == mine { running = false }
     }
 
-    private nonisolated func check(_ h: Host, _ mine: Int, _ sshConfig: String, _ knownHosts: String) async {
+    private nonisolated func check(_ h: Host, _ mine: Int, _ sshConfig: String, _ knownHosts: String, _ app: AppState) async {
         await ConnectionCheck.run(h, sshConfig: sshConfig, knownHosts: knownHosts) { line in
             guard self.round == mine else { return }
             self.lines[h.id, default: []].append(line)
+        }
+        if h.ssh, await ConnectionCheck.sshAnswered(lines[h.id] ?? []) {
+            let (u, line) = await ConnectionCheck.upkeep(h, app: app)
+            await MainActor.run {
+                guard self.round == mine else { return }
+                self.lines[h.id, default: []].append(line)
+                self.upkeep[h.id] = u
+            }
         }
         await MainActor.run {
             guard self.round == mine else { return }
@@ -49,7 +66,25 @@ final class CheckAllModel: ObservableObject {
     }
 
     func verdict(_ h: Host) -> CheckVerdict? {
-        done.contains(h.id) ? CheckVerdict.of(lines[h.id] ?? []) : nil
+        done.contains(h.id) ? CheckVerdict.of(lines[h.id] ?? []).with(upkeep[h.id]) : nil
+    }
+
+    /// The preview's answers: made up, a few with something to look at.
+    private func pretend(_ h: Host, _ index: Int) {
+        let a = h.address
+        var v: [CheckLine] = []
+        let down = index % 5 == 3
+        for p in ConnectionCheck.probes(h) {
+            v.append(down ? CheckLine(mark: .fail, what: tr("Adresse", "Address") + " · \(p.name)", detail: tr("\(a) antwortet nicht", "\(a) does not answer"))
+                     : CheckLine(mark: .ok, what: tr("Adresse", "Address") + " · \(p.name)", detail: tr("\(a) antwortet (\(2 + index % 7) ms)", "\(a) responds (\(2 + index % 7) ms)")))
+        }
+        if h.ssh && !down {
+            v.append(CheckLine(mark: .ok, what: tr("SSH-Anmeldung", "SSH login"), detail: tr("klappt", "works")))
+            upkeep[h.id] = .example(index, windows: h.kind == "windows")
+        }
+        for page in h.web { v.append(CheckLine(mark: .ok, what: "Web · \(page.displayName)", detail: tr("antwortet", "responds"))) }
+        lines[h.id] = v
+        done.insert(h.id)
     }
 
     func counts(_ hosts: [Host]) -> CheckCounts {
@@ -104,7 +139,7 @@ struct CheckAllSheet: View {
                 Section {
                     Toggle(tr("Nur Auffälliges", "Problems only"), isOn: $problemsOnly)
                 } footer: {
-                    HausFuss(tr("Geprüft wird von diesem Gerät aus, mit dem Netz, in dem es gerade ist. Angemeldet wird dabei nirgends, und es wird nichts verändert.", "The check runs from this device, on the network it is currently on. It does not sign in anywhere, and nothing is changed."))
+                    HausFuss(tr("Geprüft wird von diesem Gerät aus, mit dem Netz, in dem es gerade ist. Über SSH wird nur nachgesehen: Speicher, Updates und Neustart. Verändert wird nichts.", "The check runs from this device, on the network it is currently on. Over SSH it only looks: storage, updates and restart. Nothing is changed."))
                 }
                 Section {
                     ForEach(rows) { h in
@@ -112,11 +147,11 @@ struct CheckAllSheet: View {
                             get: { open.contains(h.id) },
                             set: { if $0 { open.insert(h.id) } else { open.remove(h.id) } }
                         )) {
-                            ForEach(model.lines[h.id] ?? []) { l in
+                            ForEach((model.lines[h.id] ?? []) + (model.upkeep[h.id]?.lines ?? [])) { l in
                                 CheckLineRow(line: l)
                             }
                         } label: {
-                            CheckAllRow(host: h, verdict: model.verdict(h), started: !(model.lines[h.id] ?? []).isEmpty)
+                            CheckAllRow(host: h, verdict: model.verdict(h), upkeep: model.upkeep[h.id], started: !(model.lines[h.id] ?? []).isEmpty)
                         }
                     }
                     if rows.isEmpty {
@@ -135,7 +170,7 @@ struct CheckAllSheet: View {
                 }
             }
             .task(id: round) {
-                await model.run(hosts, sshConfig: app.sshConfig, knownHosts: app.knownHosts)
+                await model.run(hosts, app: app)
             }
         }
     }
@@ -167,6 +202,8 @@ extension CheckAllSheet {
                  : c.ok > 0 ? tr("Alles erreichbar", "Everything is reachable") : tr("Nichts zu prüfen", "Nothing to check"))
                 .font(.title3.weight(.semibold))
             Text(c.text).font(.subheadline).foregroundStyle(Haus.leise)
+            let upkeep = Upkeep.sum(hosts.compactMap { model.upkeep[$0.id] })
+            if !upkeep.isEmpty { Text(upkeep).font(.subheadline).foregroundStyle(Haus.leise) }
         }
     }
 }
@@ -187,6 +224,7 @@ private struct CheckAllRow: View {
     let host: Host
     /// nil while the host is waiting or being checked.
     let verdict: CheckVerdict?
+    let upkeep: Upkeep?
     let started: Bool
 
     var body: some View {
@@ -205,6 +243,11 @@ private struct CheckAllRow: View {
                     .font(.footnote)
                     .foregroundStyle(verdict?.mark == .fail ? Haus.rotText : Haus.leise)
                     .lineLimit(2)
+                if verdict != nil, let upkeep, !upkeep.short.isEmpty {
+                    Text(upkeep.short)
+                        .font(.footnote)
+                        .foregroundStyle(upkeep.wantsAttention ? Haus.gelb : Haus.leise)
+                }
             }
         }
     }

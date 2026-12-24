@@ -264,6 +264,10 @@ fn explain(stderr: &str) -> String {
 
 impl App {
     pub(crate) fn open_files(&mut self, ctx: &egui::Context, host_id: u64) {
+        self.with_passwords(ctx, &[(host_id, model::Protocol::Ssh)], move |app, ctx| app.open_files_now(ctx, host_id));
+    }
+
+    fn open_files_now(&mut self, ctx: &egui::Context, host_id: u64) {
         self.section = Section::Files;
         self.active = None;
         if self.files.host_id != Some(host_id) || self.files.remote_entries.is_empty() {
@@ -277,7 +281,7 @@ impl App {
 
     /// Runs `ops` on the host, then lists the current folder again.
     fn sftp_run(&mut self, ctx: &egui::Context, ops: Vec<String>, busy: &str, note: Option<String>) {
-        let Some(host) = self.files.host_id.and_then(|id| self.vault.host(id).cloned()) else { return };
+        let Some(host) = self.files.host_id.and_then(|id| self.host_to_open(id)) else { return };
         if self.files.demo {
             self.files.status = Some((t!("In der Vorschau werden keine Dateien übertragen", "No files are transferred in demo mode").into(), false));
             return;

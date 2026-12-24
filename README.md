@@ -59,6 +59,7 @@ Das Wichtigste:
   die erste nicht antwortet (etwa ein VPN-Name unterwegs)
 - Übernahme aus `~/.ssh/config`, Erkennung mehrfach eingetragener Rechner,
   Wake-on-LAN
+- **Wecken und verbinden** mit einem Klick, danach auf Wunsch wieder **schlafen legen**
 - Schnellverbindung `benutzer@adresse` und Befehlszeile (Strg/Cmd+K)
 
 **Verbindungen**
@@ -74,13 +75,16 @@ Das Wichtigste:
 - **Geteilte Ansicht** und **Arbeitsbereiche**: zwei Verbindungen nebeneinander
 
 **Werkzeuge**
-- **Snippets** mit Platzhaltern, ausführbar auf mehreren Hosts zugleich; eingebaute
+- **Snippets** mit Platzhaltern, ausführbar auf mehreren Hosts zugleich mit den
+  Ergebnissen in einer Liste; eingebaute
   Befehlsbibliothek; Import (JSON, CSV, Listen) und Export (JSON, Markdown,
   verschlüsselt)
 - **Portweiterleitung** (`-L`, `-R`, `-D`), **bekannte Hosts**, **Verlauf**
 - **SSH-Schlüssel** erzeugen, schützen, in den Agent laden, auf Hosts eintragen, mit
   den eigenen Geräten teilen
-- **Verbindung prüfen** / **Alle prüfen**: Schritt für Schritt, ohne etwas zu verändern
+- **Verbindung prüfen** / **Alle prüfen**: Schritt für Schritt, ohne etwas zu verändern;
+  dazu volle Laufwerke, wartende Updates und nötige Neustarts
+- **Widget und Kurzbefehle** auf iPhone und iPad (bisher nur im Quelltext)
 - Befehlszeilen-Werkzeuge `--pruefe-alle`, `--hostliste`, `--hostplan`
 
 **Daten**
@@ -91,6 +95,8 @@ Das Wichtigste:
 - **Schutz der Datendateien** über Windows Hello, den macOS-Schlüsselbund, den
   Secret Service unter Linux (ersatzweise ein Master-Kennwort) bzw. den Datenschutz von
   iOS; App-Sperre unter Windows (Windows Hello) und auf iPhone/iPad (Face ID, Touch ID)
+- **Kennwörter aus Vaultwarden** oder Bitwarden: Der Host nennt nur den Eintrag, das
+  Kennwort holt die App beim Verbinden (neu in 2.6.0, geprüft mit Vaultwarden)
 
 **Was gibt es wo:** Die Tabelle in
 [FUNKTIONEN.md › Was gibt es wo](docs/FUNKTIONEN.md#was-gibt-es-wo) zeigt die
@@ -116,6 +122,8 @@ Namen unter `example.org`).
 | ![Hostliste (Linux)](docs/bilder/linux-hosts.png) Hostliste (Linux) | ![Terminal (Linux)](docs/bilder/linux-terminal.png) Terminal (Linux) |
 | ![Dateien (Linux)](docs/bilder/linux-dateien.png) Dateien (Linux) | ![Einstellungen (Linux)](docs/bilder/linux-einstellungen.png) Einstellungen (Linux) |
 | ![Host-Editor SMB (macOS)](docs/bilder/macos-editor-smb.png) Host-Editor, Dateifreigabe (macOS) | ![Mehrfach eingetragen (macOS)](docs/bilder/macos-doppelt.png) Mehrfach eingetragene Rechner (macOS) |
+| ![Wecken und verbinden (macOS)](docs/bilder/macos-wecken.png) Wecken und verbinden (macOS) | ![Schlafen legen (macOS)](docs/bilder/macos-schlafen.png) Nach der Sitzung wieder schlafen legen (macOS) |
+| ![Ein Befehl, viele Rechner (macOS)](docs/bilder/macos-sammelbefehl.png) Ein Befehl, viele Rechner (macOS) | ![Vaultwarden-Eintrag (macOS)](docs/bilder/macos-tresor-eintrag.png) Kennwort aus Vaultwarden, Eintrag am Host (macOS) |
 
 **Windows**
 
@@ -125,12 +133,13 @@ Namen unter `example.org`).
 | ![Geteilte Ansicht (Windows)](docs/bilder/windows-split.png) Geteilte Ansicht (Windows) | ![Host-Editor RDP (Windows)](docs/bilder/windows-editor-rdp.png) Host-Editor, Remotedesktop (Windows) |
 | ![Einstellungen (Windows)](docs/bilder/windows-einstellungen.png) Einstellungen (Windows) | ![Sperre (Windows)](docs/bilder/windows-sperre.png) Sperrbildschirm mit Windows Hello |
 
-**iPhone**
+**iPhone** (Stand des Quelltexts)
 
 | | | | |
 |---|---|---|---|
 | ![Hosts](docs/bilder/ios-hosts.png) Hosts | ![Arbeitsbereich](docs/bilder/ios-arbeitsbereich.png) Arbeitsbereich | ![Verbindung prüfen](docs/bilder/ios-pruefen.png) Verbindung prüfen | ![Snippets](docs/bilder/ios-snippets.png) Snippets |
 | ![Schlüssel](docs/bilder/ios-schluessel.png) Schlüssel | ![Sync](docs/bilder/ios-sync.png) Sync | ![Verlauf](docs/bilder/ios-verlauf.png) Verlauf | ![Einstellungen](docs/bilder/ios-einstellungen.png) Einstellungen |
+| ![Alle prüfen](docs/bilder/ios-alle-pruefen.png) Alle prüfen | ![Ein Befehl, viele Rechner](docs/bilder/ios-sammelbefehl.png) Ein Befehl, viele Rechner | | |
 
 **Helle Darstellung**
 
@@ -147,6 +156,7 @@ Namen unter `example.org`).
 | ![Terminal with snippets (macOS)](docs/bilder/en/macos-terminal.png) Terminal with snippets (macOS) | ![New workspace (macOS)](docs/bilder/en/macos-workspace.png) New workspace (macOS) |
 | ![Files over SFTP (macOS)](docs/bilder/en/macos-files.png) Files over SFTP (macOS) | ![One command on several hosts (macOS)](docs/bilder/en/macos-snippet-targets.png) One command on several hosts (macOS) |
 | ![Check all hosts (macOS)](docs/bilder/en/macos-check-all.png) Check all hosts (macOS) | ![Sync and backup (macOS)](docs/bilder/en/macos-sync.png) Sync and backup (macOS) |
+| ![Wake and connect (macOS)](docs/bilder/en/macos-wake.png) Wake and connect (macOS) | ![Results of one command (macOS)](docs/bilder/en/macos-one-command.png) Results of one command on several hosts (macOS) |
 
 | | | |
 |---|---|---|
@@ -192,14 +202,15 @@ cargo build --release # Desktop-App für das laufende System
 | Windows (ohne Windows) | `bash make-windows-quer.sh` – Linux-Container mit MinGW, braucht nur Docker | `dist/windows/` mit Setup, Programm und `WebView2Loader.dll` |
 | Linux | `bash make-linux-deb.sh` – Ubuntu-22.04-Container, braucht nur Docker (läuft auch auf ARM-Rechnern als amd64) | `dist/linux/remotes-commander_<fassung>_amd64.deb` |
 | macOS | `bash make-macos-app.sh` – Xcode-Befehlszeilenwerkzeuge und libvpx aus vcpkg für das RustDesk-Bild (`RD_OHNE_VPX=1` baut ohne, nur zum Testen) | `dist/Remotes! Commander.app` und `.dmg`, eine App für Apple-Chip und Intel |
-| iPhone/iPad | zuerst `ios/rustdesk-unterbau/bauen.sh` (baut RustDesks Bibliothek samt RDP-Kern zu einem XCFramework; der erste Lauf dauert lange), dann `ios/Remotes Commander.swiftpm` in Xcode öffnen | App; Bundle-ID und Team in `Package.swift` auf die eigenen setzen |
+| iPhone/iPad | zuerst `ios/rustdesk-unterbau/bauen.sh` (baut RustDesks Bibliothek samt RDP-Kern zu einem XCFramework; der erste Lauf dauert lange), dann `ios/projekt.sh` (braucht `brew install xcodegen`) und `ios/Remotes Commander.xcodeproj` in Xcode öffnen | App; Bundle-ID und Team in `Package.swift` auf die eigenen setzen |
 | Sync-Server | `cargo test --manifest-path server/Cargo.toml`, `docker build -t remotes-commander-sync server` | Docker-Abbild |
 
 Übersetzen der iOS-App ohne Signatur (für den Simulator):
 
 ```bash
-cd "ios/Remotes Commander.swiftpm"
-xcodebuild -scheme "Remotes Commander" \
+cd ios
+./projekt.sh
+xcodebuild -project "Remotes Commander.xcodeproj" -scheme "Remotes Commander" \
   -destination "generic/platform=iOS Simulator" ARCHS=arm64 \
   CODE_SIGNING_ALLOWED=NO build
 ```

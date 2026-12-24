@@ -7,6 +7,7 @@
 //!
 //! The same steps as the Windows/Mac app takes in `src/rustdesk_tab.rs`.
 
+pub mod kdf;
 pub mod rdp;
 
 use std::ffi::{c_char, CStr};

@@ -86,6 +86,8 @@ struct SettingsView: View {
                         HausFuss(tr("Rechner im Ruhezustand weckt der Weckhost: ein Rechner im Heimnetz, der per SSH ein Weckpaket sendet. Er braucht python3 und ist nur im Heimnetz erreichbar.", "Sleeping computers are woken by the wake host: a computer on the home network that sends a wake packet, started over SSH. It needs python3 and is only reachable on the home network."))
                 }
 
+                TresorSettings()
+
                 Section {
                     Toggle(tr("Ton vom entfernten Rechner", "Sound from the remote computer"), isOn: $rdpSound)
                     Toggle(tr("Scharfes Bild", "Sharp picture"), isOn: $rdpSharp)

@@ -34,6 +34,9 @@ enum WakeRelay {
         guard let command = WakePlan.command(macHex: mac, broadcasts: WakePlan.broadcasts(address: target.address, tags: target.tags)) else {
             return tr("Das Weckpaket ließ sich nicht zusammenstellen.", "The wake packet could not be put together.")
         }
+        let (one, why) = await Tresor.shared.filled(relay, .ssh, app: app)
+        guard let relay = one else { return tr("Abgebrochen.", "Cancelled.") }
+        if let why { return why }
         let password = relay.password.isEmpty ? nil : relay.password
         // Only the home address – not the second (Tailscale) one: no SSH from outside.
         let addresses = [relay.address.trimmingCharacters(in: .whitespaces)]
@@ -75,15 +78,26 @@ enum WakeRelay {
         return tr("Weckhost „\(relay.displayName)“ nicht erreichbar – \(tried.joined(separator: "; ")). Der Weckhost ist per SSH nur im Heimnetz erreichbar.", "Wake host “\(relay.displayName)” not reachable – \(tried.joined(separator: "; ")). The wake host is only reachable via SSH on the home network.")
     }
 
+    /// Wakes without any question on the screen (a shortcut, Siri), the same ways as
+    /// `WakeFlow`; whether the call went out, and what to say.
+    @MainActor static func wakeQuietly(_ h: Host, app: AppState) async -> (sent: Bool, said: String) {
+        guard WakePlan.macHex(h.mac) != nil else {
+            return (false, tr("Für \(h.displayName) ist keine MAC-Adresse eingetragen.", "No MAC address is entered for \(h.displayName)."))
+        }
+        let before = ""
+        guard let id = relayId, let relay = app.vault.host(id), relay.id != h.id else {
+            return (false, before + tr("Es ist kein Weckhost gewählt (Einstellungen › Aufwecken).", "No wake host is chosen (Settings › Wake)."))
+        }
+        let said = await wake(h, via: relay, app: app)
+        return (wasSent(said), before + said)
+    }
+
     /// Whether the machine woke: knocks on its ports (SSH, Remotedesktop, VNC) at both
     /// its addresses every 5 s for up to `seconds`. Sending only says the packet
     /// went out – this says whether the machine came up. A text to add, or nil when
     /// there is nothing to knock on.
-    static func watch(_ h: Host, seconds: Int = 120) async -> String? {
-        var ports: [Int] = []
-        if h.ssh { ports.append(h.port > 0 ? h.port : 22) }
-        if h.rdp { ports.append(h.rdpPort > 0 ? h.rdpPort : 3389) }
-        if h.vnc { ports.append(h.vncPort > 0 ? h.vncPort : 5900) }
+    static func watch(_ h: Host, way: Way? = nil, seconds: Int = 120) async -> (up: Bool, text: String)? {
+        let ports = ports(h, way)
         let addresses = [h.address, h.address2].map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         guard !ports.isEmpty, !addresses.isEmpty else { return nil }
         let start = Date()
@@ -92,11 +106,37 @@ enum WakeRelay {
             if Task.isCancelled { return nil }
             for a in addresses {
                 for p in ports where await Reach.knock(a, p, timeout: 2).answers {
-                    return tr("\(h.displayName) antwortet nach \(Int(Date().timeIntervalSince(start))) s (\(a):\(p)).", "\(h.displayName) responded after \(Int(Date().timeIntervalSince(start))) s (\(a):\(p)).")
+                    return (true, tr("\(h.displayName) antwortet nach \(Int(Date().timeIntervalSince(start))) s (\(a):\(p)).", "\(h.displayName) responded after \(Int(Date().timeIntervalSince(start))) s (\(a):\(p))."))
                 }
             }
         }
-        return tr("\(h.displayName) antwortet nach \(seconds / 60) Minuten noch nicht. Der Weckruf ist rausgegangen – ob der Rechner aufwacht, hängt an seinem Wake-on-LAN (BIOS, Netzwerkkarte, Energiesparplan).", "\(h.displayName) has not responded after \(seconds / 60) minutes. The wake request went out – whether the computer wakes up depends on its Wake-on-LAN setup (BIOS, network card, power plan).")
+        return (false, tr("\(h.displayName) antwortet nach \(seconds / 60) Minuten noch nicht. Der Weckruf ist rausgegangen – ob der Rechner aufwacht, hängt an seinem Wake-on-LAN (BIOS, Netzwerkkarte, Energiesparplan).", "\(h.displayName) has not responded after \(seconds / 60) minutes. The wake request went out – whether the computer wakes up depends on its Wake-on-LAN setup (BIOS, network card, power plan)."))
+    }
+
+    /// Where to knock: the port of the connection that is to be opened, otherwise the
+    /// host's own ports. RustDesk and TeamViewer go through their relays and have none.
+    static func ports(_ h: Host, _ way: Way?) -> [Int] {
+        let ssh = h.port > 0 ? h.port : 22, rdp = h.rdpPort > 0 ? h.rdpPort : 3389, vnc = h.vncPort > 0 ? h.vncPort : 5900
+        switch way {
+        case .ssh: return [ssh]
+        case .rdp: return [rdp]
+        case .vnc: return [vnc]
+        default:
+            var all: [Int] = []
+            if h.ssh { all.append(ssh) }
+            if h.rdp { all.append(rdp) }
+            if h.vnc { all.append(vnc) }
+            if all.isEmpty && way != nil { all = [445, 3389, 22, 5900] }
+            return all
+        }
+    }
+
+    /// Does it answer already? Then nothing needs waking.
+    static func isUp(_ h: Host, way: Way) async -> Bool {
+        for a in [h.address, h.address2].map({ $0.trimmingCharacters(in: .whitespaces) }) where !a.isEmpty {
+            for p in ports(h, way) where await Reach.knock(a, p, timeout: 1.5).answers { return true }
+        }
+        return false
     }
 
 
@@ -169,27 +209,45 @@ final class OnceFlag: @unchecked Sendable {
     }
 }
 
+/// What to wake; with `way` also what to open once the machine answers.
+struct WakeWish: Equatable {
+    var host: Host
+    var way: Way?
+    var index = 0
+}
+
 /// "Aufwecken" for a host: asks once which host at home sends the packet, then wakes
 /// through it and says what came of it. Used by the list and the host's page.
+/// A wish with a `way` is "Wecken und verbinden": once the machine answers, `then` is
+/// called (`true`: it had really been asleep) instead of a message.
 struct WakeFlow: ViewModifier {
     @EnvironmentObject var app: AppState
-    @Binding var target: Host?
+    @Binding var target: WakeWish?
+    var then: ((WakeWish, Bool) -> Void)?
+    @State private var wish: WakeWish?
     @State private var choosing: Host?
     @State private var running = false
     /// What the capsule says while it runs; while waiting for the machine it can be closed.
     @State private var status = tr("Weckpaket wird gesendet …", "Sending wake packet …")
-    @State private var waiting: Task<String?, Never>?
+    @State private var waiting: Task<(up: Bool, text: String)?, Never>?
     @State private var result: String?
 
     func body(content: Content) -> some View {
         content
-            .onChange(of: target) { _, h in
-                guard let h else { return }
+            .onChange(of: target) { _, new in
+                guard let new else { return }
                 target = nil
-                if let id = WakeRelay.relayId, let relay = app.vault.host(id), relay.id != h.id {
-                    start(h, via: relay)
-                } else {
-                    choosing = h
+                wish = new
+                guard let way = new.way, then != nil else {
+                    begin(new.host)
+                    return
+                }
+                status = tr("\(new.host.displayName) wird gesucht …", "Looking for \(new.host.displayName) …")
+                running = true
+                Task {
+                    let up = await WakeRelay.isUp(new.host, way: way)
+                    running = false
+                    if up { then?(new, false) } else { begin(new.host) }
                 }
             }
             .confirmationDialog(tr("Aufwecken über …", "Wake via …"), isPresented: Binding(get: { choosing != nil }, set: { if !$0 { choosing = nil } }), presenting: choosing) { h in
@@ -230,6 +288,14 @@ struct WakeFlow: ViewModifier {
             }
     }
 
+    private func begin(_ h: Host) {
+        if let id = WakeRelay.relayId, let relay = app.vault.host(id), relay.id != h.id {
+            start(h, via: relay)
+        } else {
+            choosing = h
+        }
+    }
+
     private func start(_ h: Host, via relay: Host) {
         status = tr("Weckpaket wird gesendet …", "Sending wake packet …")
         running = true
@@ -250,13 +316,16 @@ struct WakeFlow: ViewModifier {
     /// then say both in one message.
     @MainActor private func settle(_ h: Host, _ sent: String) async {
         status = tr("Gesendet – warte auf \(h.displayName) …", "Sent – waiting for \(h.displayName) …")
-        let watch = Task { await WakeRelay.watch(h) }
+        let way = then == nil ? nil : wish?.way
+        let watch = Task { await WakeRelay.watch(h, way: way) }
         waiting = watch
         let seen = await watch.value
         waiting = nil
         running = false
-        if let seen, !watch.isCancelled {
-            result = sent.replacingOccurrences(of: tr(" Ein Rechner braucht meist 10 bis 30 Sekunden, bis er antwortet.", " A computer usually takes 10 to 30 seconds to respond."), with: "") + "\n\n" + seen
+        if let wish, wish.way != nil, let then, seen?.up == true, !watch.isCancelled {
+            then(wish, true)
+        } else if let seen, !watch.isCancelled {
+            result = sent.replacingOccurrences(of: tr(" Ein Rechner braucht meist 10 bis 30 Sekunden, bis er antwortet.", " A computer usually takes 10 to 30 seconds to respond."), with: "") + "\n\n" + seen.text
         } else {
             result = sent
         }
@@ -264,5 +333,5 @@ struct WakeFlow: ViewModifier {
 }
 
 extension View {
-    func wakeFlow(_ target: Binding<Host?>) -> some View { modifier(WakeFlow(target: target)) }
+    func wakeFlow(_ target: Binding<WakeWish?>, then: ((WakeWish, Bool) -> Void)? = nil) -> some View { modifier(WakeFlow(target: target, then: then)) }
 }

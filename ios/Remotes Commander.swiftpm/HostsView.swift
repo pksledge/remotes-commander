@@ -74,6 +74,9 @@ extension Host {
     }
 
     var ways: [Way] { Way.allCases.filter { has($0) } }
+    /// What "Wecken und verbinden" opens: the screen of a Windows machine, otherwise the
+    /// first kind of connection (PowerShell isn't available here).
+    var firstWay: Way? { kind == "windows" && rdp ? .rdp : ways.first { $0 != .powershell } }
 
     /// The picture of the host's file share (which is not one of the ways).
     static let shareSymbol = "externaldrive.connected.to.line.below"
@@ -217,21 +220,21 @@ struct HostsView: View {
     @State private var filter: HostFilter = .all
     @State private var notice: String?
     /// The host "Aufwecken" was chosen for (WakeRelay.swift takes it from there).
-    @State private var wakeTarget: Host?
+    @State private var wakeTarget: WakeWish?
+    /// The machine woken for a connection, and the one chosen to go to sleep (SSHRun.swift).
+    @State private var woken: UInt64?
+    @State private var toSleep: Host?
 
     var body: some View {
         NavigationStack(path: $path) {
             HausListe {
                 HausKopf {
                     if search.isEmpty && !app.vault.hosts.isEmpty { HostsLage() }
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 8) {
-                            ForEach(filters, id: \.self) { f in
-                                HausWahl(titel: f.title, symbol: f.symbol, symbolFarbe: f.symbolColor, zahl: f == .duplicates ? duplicateHosts.count : app.vault.hosts.filter { f.keeps($0) }.count, an: filter == f) { filter = f }
-                            }
+                    HausAuswahl {
+                        ForEach(filters, id: \.self) { f in
+                            HausWahl(titel: f.title, symbol: f.symbol, symbolFarbe: f.symbolColor, zahl: f == .duplicates ? duplicateHosts.count : app.vault.hosts.filter { f.keeps($0) }.count, an: filter == f) { filter = f }
                         }
                     }
-                    .scrollClipDisabled()
                 }
 
                 if !app.sessions.isEmpty {
@@ -278,7 +281,7 @@ struct HostsView: View {
                 ForEach(groups, id: \.0) { group, hosts in
                     Section {
                         ForEach(hosts) { h in
-                            HostRow(host: h, open: { way, index in open(h, way, index) }, tap: { path.append(.host(h.id)) }, wake: { wakeTarget = h })
+                            HostRow(host: h, open: { way, index in open(h, way, index) }, tap: { path.append(.host(h.id)) }, wake: { wakeTarget = WakeWish(host: h) })
                                 .swipeActions(edge: .leading) {
                                     Button(h.favorite ? tr("Kein Favorit", "Not a favorite") : tr("Favorit", "Favorite")) { toggleFavorite(h) }.tint(Haus.mintLinie)
                                 }
@@ -304,7 +307,13 @@ struct HostsView: View {
                                         Button(tr("Dateifreigabe", "File share"), systemImage: Host.shareSymbol) { openFiles(h, share: true) }
                                     }
                                     if WakePlan.macHex(h.mac) != nil {
-                                        Button(tr("Aufwecken (Wake-on-LAN)", "Wake (Wake-on-LAN)"), systemImage: "power") { wakeTarget = h }
+                                        if let way = h.firstWay {
+                                            Button(tr("Wecken und verbinden", "Wake and connect"), systemImage: "bolt") { wakeTarget = WakeWish(host: h, way: way) }
+                                        }
+                                        Button(tr("Aufwecken (Wake-on-LAN)", "Wake (Wake-on-LAN)"), systemImage: "power") { wakeTarget = WakeWish(host: h) }
+                                    }
+                                    if Sleeper.can(h) {
+                                        Button(tr("Schlafen legen", "Put to sleep"), systemImage: "moon") { toSleep = h }
                                     }
                                     Button(h.favorite ? tr("Aus den Favoriten nehmen", "Remove from favorites") : tr("Zu den Favoriten", "Add to favorites"), systemImage: "star") { toggleFavorite(h) }
                                     Button(tr("Bearbeiten", "Edit"), systemImage: "pencil") { editing = h }
@@ -377,6 +386,15 @@ struct HostsView: View {
                     try? await Task.sleep(for: .milliseconds(800))
                     files = FilesTarget(host: h, kind: .sftp)
                 }
+                // "--tresor": the sheet that opens Vaultwarden.
+                if ProcessInfo.processInfo.arguments.contains("--tresor") {
+                    try? await Task.sleep(for: .milliseconds(1200))
+                    await Tresor.shared.unlock(for: tr("Büro-PC", "Office PC"))
+                }
+                // "--tresor-probe <server> <konto> <kennwort> <code> <eintrag …>": signs in to a
+                // test server; what came of it goes to the console.
+                let probe = Array(ProcessInfo.processInfo.arguments.drop { $0 != "--tresor-probe" }.dropFirst())
+                if probe.count >= 5 { await Vaultwarden.probe(probe) }
                 // "--vorschau-rustdesk <peer> <rendezvous> [key]": the RustDesk screen.
                 let args = ProcessInfo.processInfo.arguments
                 if let i = args.firstIndex(of: "--vorschau-rustdesk"), args.indices.contains(i + 2) {
@@ -426,7 +444,8 @@ struct HostsView: View {
                 }
                 #endif
             }
-            .wakeFlow($wakeTarget)
+            .wakeFlow($wakeTarget, then: wokeUp)
+            .onChange(of: app.wanted, initial: true) { _, id in if let id { connect(id) } }
             .alert(tr("Hinweis", "Note"), isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) {
                 Button("OK", role: .cancel) {}
             } message: {
@@ -465,13 +484,50 @@ struct HostsView: View {
                 case .host(let id):
                     if let h = app.vault.host(id) {
                         HostDetail(host: h, open: { way, index in open(h, way, index) }, files: { openFiles(h, share: false) },
-                                   share: { openFiles(h, share: true) }, check: { checking = h }, edit: { editing = h }, favorite: { toggleFavorite(h) })
+                                   share: { openFiles(h, share: true) }, check: { checking = h }, edit: { editing = h }, favorite: { toggleFavorite(h) }, wokeUp: wokeUp, sleep: { toSleep = h })
                     } else {
                         Text(tr("Diesen Host gibt es nicht mehr.", "This host no longer exists.")).foregroundStyle(Haus.leise)
                     }
                 }
             }
         }
+        .modifier(SleepFlow(woken: $woken, chosen: $toSleep, busy: busy))
+    }
+
+    /// A connection is open that may go to the machine that was woken.
+    private var busy: Bool {
+        web != nil || vncTarget != nil || files != nil || rustdesk != nil || rdp != nil || workspace != nil || app.sessions.contains { $0.host.id == woken }
+    }
+
+    /// A widget or a shortcut wants this host: wakes it if it sleeps, then connects the
+    /// way it is mostly reached.
+    private func connect(_ id: UInt64) {
+        app.wanted = nil
+        guard let h = app.vault.host(id) else {
+            notice = tr("Diesen Host gibt es nicht mehr.", "This host no longer exists.")
+            return
+        }
+        Task {
+            // The lock screen goes and the list appears first.
+            try? await Task.sleep(for: .milliseconds(400))
+            if TopNote.covered {
+                TopNote.show(tr("\(h.displayName) wartet", "\(h.displayName) is waiting"),
+                             tr("Erst schließen, was gerade offen ist, dann noch einmal antippen.", "Close what is open first, then tap again."))
+                return
+            }
+            path = []
+            guard let way = h.firstWay else {
+                path = [.host(h.id)]
+                return
+            }
+            if WakePlan.macHex(h.mac) != nil { wakeTarget = WakeWish(host: h, way: way) } else { open(h, way, 0) }
+        }
+    }
+
+    /// "Wecken und verbinden": the machine answers, now the connection.
+    private func wokeUp(_ w: WakeWish, _ asleep: Bool) {
+        if asleep { woken = w.host.id }
+        if let way = w.way { open(w.host, way, w.index) }
     }
 
     private func checkAll() { checkingAll = CheckAllTarget(hosts: groups.flatMap(\.1)) }
@@ -543,16 +599,35 @@ struct HostsView: View {
     }
 
     private func openFiles(_ h: Host, share: Bool) {
+        guard share ? Tresor.neededForShare(h) : Tresor.needed(h, .ssh, app: app) else { return openFilesNow(h, share: share) }
+        Task {
+            let (one, why) = share ? await Tresor.shared.filledForShare(h) : await Tresor.shared.filled(h, .ssh, app: app)
+            if let why { await TopNote.tell(h.displayName, why) }
+            if let one { openFilesNow(one, share: share) }
+        }
+    }
+
+    private func openFilesNow(_ h: Host, share: Bool) {
         routed(h, share ? .smb : .ssh) { files = share ? FilesTarget(host: $0, kind: .smb) : FilesTarget(host: $0) }
     }
 
+    /// With the password of the host's Vaultwarden entry, where it has none of its own.
     private func open(_ h: Host, _ way: Way, _ index: Int) {
+        guard Tresor.needed(h, way, app: app) else { return openNow(h, way, index) }
+        Task {
+            let (one, why) = await Tresor.shared.filled(h, way, app: app)
+            if let why { await TopNote.tell(h.displayName, why) }
+            if let one { openNow(one, way, index) }
+        }
+    }
+
+    private func openNow(_ h: Host, _ way: Way, _ index: Int) {
         if way == .vnc, !h.address2.trimmingCharacters(in: .whitespaces).isEmpty {
             // The way is chosen first; then this runs again with the host as it is reached.
             routed(h, .vnc) { r in
                 var one = r
                 one.address2 = ""
-                open(one, .vnc, index)
+                openNow(one, .vnc, index)
             }
             return
         }
@@ -899,7 +974,10 @@ struct HostDetail: View {
     let check: () -> Void
     let edit: () -> Void
     let favorite: () -> Void
-    @State private var waking: Host?
+    /// The machine answers after "Wecken und verbinden", and "Schlafen legen".
+    let wokeUp: (WakeWish, Bool) -> Void
+    let sleep: () -> Void
+    @State private var waking: WakeWish?
 
     var body: some View {
         HausListe {
@@ -938,7 +1016,13 @@ struct HostDetail: View {
                     ConnectionRow(symbol: Host.shareSymbol, color: Host.shareColor, title: tr("Dateifreigabe", "File share"), detail: host.shareLink(host.address.trimmingCharacters(in: .whitespaces)), action: share)
                 }
                 if let mac = WakePlan.macHex(host.mac) {
-                    ConnectionRow(symbol: "power", color: Haus.gelb, title: tr("Aufwecken", "Wake"), detail: "Wake-on-LAN · \(WakePlan.pretty(mac))") { waking = host }
+                    ConnectionRow(symbol: "power", color: Haus.gelb, title: tr("Aufwecken", "Wake"), detail: "Wake-on-LAN · \(WakePlan.pretty(mac))") { waking = WakeWish(host: host) }
+                    if let way = host.firstWay {
+                        ConnectionRow(symbol: "bolt", color: Haus.gelb, title: tr("Wecken und verbinden", "Wake and connect"), detail: tr("wartet auf den Rechner, dann \(way.name)", "waits for the computer, then \(way.name)")) { waking = WakeWish(host: host, way: way) }
+                    }
+                }
+                if Sleeper.can(host) {
+                    ConnectionRow(symbol: "moon", color: Haus.gelb, title: tr("Schlafen legen", "Put to sleep"), detail: host.sleepCommand, action: sleep)
                 }
             } header: {
                 Text(tr("Verbindungen", "Connections"))
@@ -968,7 +1052,7 @@ struct HostDetail: View {
                 }
             }
         }
-        .wakeFlow($waking)
+        .wakeFlow($waking, then: wokeUp)
         .navigationTitle(host.displayName)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -1276,6 +1360,23 @@ struct HostEditor: View {
                 } footer: {
                         HausFuss(tr("Mit der MAC-Adresse lässt sich der Rechner aus dem Ruhezustand wecken – vom iPhone/iPad aus über einen Weckhost im Heimnetz per SSH, nur zu Hause (Einstellungen › Aufwecken).", "With the MAC address the computer can be woken from sleep – from the iPhone/iPad via a wake host on the home network over SSH, at home only (Settings › Wake)."))
                 }
+
+                if host.ssh {
+                    Section {
+                        TextField(tr("Befehl", "Command"), text: $host.sleepCommand, prompt: Text(Sleeper.example(host.kind))).beschriftet(tr("Befehl", "Command"))
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .font(.system(.body, design: .monospaced))
+                    } header: {
+                        Text(tr("Schlafen legen", "Put to sleep"))
+                    } footer: {
+                        HausFuss(host.kind == "windows"
+                            ? tr("Läuft per SSH, wenn der Rechner für eine Verbindung geweckt wurde und sie zu Ende ist. Windows überhört den direkten Befehl aus einer SSH-Sitzung: Es braucht eine Aufgabe in der Aufgabenplanung, die hier gestartet wird.", "Runs over SSH when the computer was woken for a connection and that has ended. Windows ignores the direct command from an SSH session: it takes a task in the Task Scheduler, which is started here.")
+                            : tr("Läuft per SSH, wenn der Rechner für eine Verbindung geweckt wurde und sie zu Ende ist. Die App fragt vorher.", "Runs over SSH when the computer was woken for a connection and that has ended. The app asks first."))
+                    }
+                }
+
+                TresorEntry(name: $host.vaultItem)
 
                 Section(tr("Notizen", "Notes")) {
                     TextField(tr("Standort, Ansprechpartner, Besonderheiten …", "Location, contact person, special features …"), text: $host.notes, axis: .vertical)

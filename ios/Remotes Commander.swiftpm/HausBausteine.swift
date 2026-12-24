@@ -245,6 +245,50 @@ struct HausKopf<Inhalt: View>: View {
     }
 }
 
+/// A set of filters. iPhone: one row to swipe. iPad: it wraps, so that none is cut off in
+/// the narrow column at the side.
+struct HausAuswahl<Inhalt: View>: View {
+    @ViewBuilder let inhalt: Inhalt
+    var body: some View {
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            Umbruch(abstand: 8) { inhalt }
+        } else {
+            ScrollView(.horizontal, showsIndicators: false) { HStack(spacing: 8) { inhalt } }
+                .scrollClipDisabled()
+        }
+    }
+}
+
+/// Puts its parts next to each other and goes on in the next row when one is full.
+private struct Umbruch: Layout {
+    let abstand: CGFloat
+
+    private func plaetze(_ breite: CGFloat, _ teile: Subviews) -> (CGSize, [CGRect]) {
+        var x: CGFloat = 0, y: CGFloat = 0, hoehe: CGFloat = 0, weit: CGFloat = 0, felder: [CGRect] = []
+        for t in teile {
+            var g = t.sizeThatFits(.unspecified)
+            // Longer than a whole row: it gets that row and shortens its text.
+            if g.width > breite { g = t.sizeThatFits(ProposedViewSize(width: breite, height: nil)) }
+            if x > 0, x + g.width > breite { x = 0; y += hoehe + abstand; hoehe = 0 }
+            felder.append(CGRect(origin: CGPoint(x: x, y: y), size: g))
+            weit = max(weit, x + g.width)
+            x += g.width + abstand
+            hoehe = max(hoehe, g.height)
+        }
+        return (CGSize(width: weit, height: y + hoehe), felder)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        plaetze(proposal.width ?? .infinity, subviews).0
+    }
+
+    func placeSubviews(in b: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for (t, f) in zip(subviews, plaetze(b.width, subviews).1) {
+            t.place(at: CGPoint(x: b.minX + f.minX, y: b.minY + f.minY), proposal: ProposedViewSize(f.size))
+        }
+    }
+}
+
 /// The text below a section: quiet, and of a long one only the beginning until someone
 /// wants the rest.
 struct HausFuss: View {

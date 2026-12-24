@@ -229,7 +229,7 @@ fn request_tls(
 }
 
 /// Why the TLS request failed, in plain words.
-fn tls_error(a: &Address, e: ureq::Error) -> String {
+pub(crate) fn tls_error(a: &Address, e: ureq::Error) -> String {
     use ureq::Error as E;
     let host = &a.host;
     match e {

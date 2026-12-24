@@ -100,6 +100,7 @@ impl App {
         }
         self.poll_tunnels();
         self.poll_rustdesk_checks(&ctx);
+        self.awake_tick(&ctx);
         if !self.tunnels.is_empty() || self.sessions.iter().any(|s| s.is_live()) {
             ctx.request_repaint_after(std::time::Duration::from_millis(500));
         }
@@ -112,7 +113,7 @@ impl App {
             Some(i) if i < self.sessions.len() => self.pane_view(ui, i, covered),
             _ => {
                 self.active = None;
-                if self.section == Section::Snippets && self.snippet_edit.is_some() {
+                if self.section == Section::Snippets && self.snippet_edit.is_some() && self.gather.is_none() {
                     self.snippet_editor(ui);
                 }
                 if self.section == Section::Hosts {
@@ -125,6 +126,7 @@ impl App {
                             Section::Files => self.files_view(ui),
                             Section::Keychain => self.keychain_view(ui),
                             Section::Forwarding => self.forwarding_view(ui),
+                            Section::Snippets if self.gather.is_some() => self.gather_view(ui),
                             Section::Snippets => self.snippets_view(ui),
                             Section::KnownHosts => self.known_view(ui),
                             Section::History => self.history_view(ui),
@@ -136,6 +138,8 @@ impl App {
         }
         self.host_editor(&ctx);
         self.workspace_editor(&ctx);
+        self.tresor_wished(&ctx);
+        self.tresor_ui(&ctx);
         self.palette_ui(&ctx);
         self.confirm_dialog(&ctx);
         self.pending_run_ui(&ctx);
@@ -144,6 +148,7 @@ impl App {
         self.snippet_export_ui(&ctx);
         self.sync_tick(&ctx);
         self.agent_tick(&ctx);
+        self.waking_ui(&ctx);
         self.toast_ui(&ctx);
         self.update_tick(&ctx);
 

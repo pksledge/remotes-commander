@@ -524,10 +524,12 @@ final class TerminalSession: ObservableObject, Identifiable {
 enum SessionError: Error {
     case unsupportedKey(String)
     case hostKeyChanged
+    case hostKeyUnknown
 
     var text: String {
         switch self {
         case .unsupportedKey(let k): return tr("Schlüsseltyp \(k) wird auf iOS noch nicht unterstützt (Ed25519 und RSA gehen).", "Key type \(k) is not supported on iOS yet (Ed25519 and RSA work).")
+        case .hostKeyUnknown: return tr("Der Server ist noch nicht bekannt. Einmal im Terminal verbinden, dann geht es auch hier.", "The server is not known yet. Connect once in the terminal, then it works here too.")
         case .hostKeyChanged: return tr("WARNUNG: Der Server hat sich verändert (anderer Fingerabdruck). Verbindung abgebrochen.", "WARNING: The server has changed (different fingerprint). Connection aborted.")
         }
     }
@@ -538,9 +540,12 @@ enum SessionError: Error {
 final class HostKeyCheck: NIOSSHClientServerAuthenticationDelegate {
     let pattern: String
     let known: String
+    /// In the background nobody sees the new key: there it isn't accepted.
+    let refuseNew: Bool
     let onNew: (String) -> Void
 
-    init(pattern: String, known: String, onNew: @escaping (String) -> Void) {
+    init(pattern: String, known: String, refuseNew: Bool = false, onNew: @escaping (String) -> Void) {
+        self.refuseNew = refuseNew
         self.pattern = pattern
         self.known = known
         self.onNew = onNew
@@ -551,6 +556,8 @@ final class HostKeyCheck: NIOSSHClientServerAuthenticationDelegate {
         switch KnownHosts.check(known, host: pattern, key: line) {
         case .match:
             validationCompletePromise.succeed(())
+        case .unknown where refuseNew:
+            validationCompletePromise.fail(SessionError.hostKeyUnknown)
         case .unknown:
             onNew("\(pattern) \(line)")
             validationCompletePromise.succeed(())

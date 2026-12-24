@@ -16,6 +16,30 @@
 		<string>de</string>
 		<string>en</string>
 	</array>
+	<!-- Die Verweise des Widgets (ios/Widget): remotescommander://open/<id>?t=<kennung>. -->
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.example.remotescommander</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>remotescommander</string>
+			</array>
+		</dict>
+	</array>
+	<!-- So darf die App bei Siri auch heißen: „Wecke Büro-PC mit Remotes“. -->
+	<key>INAlternativeAppNames</key>
+	<array>
+		<dict>
+			<key>INAlternativeAppName</key>
+			<string>Remotes</string>
+		</dict>
+		<dict>
+			<key>INAlternativeAppName</key>
+			<string>Remotes Commander</string>
+		</dict>
+	</array>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>location</string>

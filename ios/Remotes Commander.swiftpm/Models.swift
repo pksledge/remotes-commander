@@ -55,6 +55,10 @@ struct Host: Codable, Identifiable, Hashable {
     /// Schema 7: a TeamViewer session link (https on teamviewer.com), opened instead of
     /// the ID or besides it. It can carry a session's token: never shown in the history.
     var teamviewerLink = ""
+    /// Schema 10: what puts the machine to sleep again (run over SSH after a session it
+    /// was woken for), and the name of the Vaultwarden entry its password is read from.
+    var sleepCommand = ""
+    var vaultItem = ""
 
     init() {}
 
@@ -102,6 +106,8 @@ struct Host: Codable, Identifiable, Hashable {
         address2 = try c.decodeIfPresent(String.self, forKey: .address2) ?? ""
         lastOk = try c.decodeIfPresent(UInt64.self, forKey: .lastOk) ?? 0
         teamviewerLink = try c.decodeIfPresent(String.self, forKey: .teamviewerLink) ?? ""
+        sleepCommand = try c.decodeIfPresent(String.self, forKey: .sleepCommand) ?? ""
+        vaultItem = try c.decodeIfPresent(String.self, forKey: .vaultItem) ?? ""
     }
 
     /// The fields that came with schema 3.
@@ -121,6 +127,16 @@ struct Host: Codable, Identifiable, Hashable {
 
     mutating func takeV7Fields(from other: Host) {
         teamviewerLink = other.teamviewerLink
+    }
+
+    /// The fields that came with schema 10.
+    var hasV10Fields: Bool {
+        !sleepCommand.isEmpty || !vaultItem.isEmpty
+    }
+
+    mutating func takeV10Fields(from other: Host) {
+        sleepCommand = other.sleepCommand
+        vaultItem = other.vaultItem
     }
 
     /// The name `remoteLinks` gives the stored TeamViewer session link.
@@ -602,7 +618,7 @@ struct Vault: Codable {
     }
 
     /// The schema number version 2 writes.
-    static let currentSchema = 9
+    static let currentSchema = 10
 
     /// Time-based like the Windows app, so new entries on different devices don't collide.
     mutating func newId() -> UInt64 {

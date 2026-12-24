@@ -1,6 +1,6 @@
 [package]
 name = "remotes_commander"
-version = "2.5.2"
+version = "2.6.0"
 license = "AGPL-3.0-only"
 edition = "2024"
 
@@ -10,6 +10,11 @@ aes-gcm = "0.11.1"
 arboard = { version = "3.7.0", default-features = false }
 argon2 = "0.6.0"
 base64 = "0.23.1"
+# Vaultwarden (src/vaultwarden.rs): the ways Bitwarden closes entries and keys.
+cbc = { version = "0.2", features = ["alloc"] }
+hmac = "0.13"
+rsa = { version = "0.10.0-rc.18", features = ["sha1"] }
+sha1 = "0.11"
 dirs = "6"
 eframe = { version = "0.37.0", features = ["glow"] }
 flate2 = "1.1.10"

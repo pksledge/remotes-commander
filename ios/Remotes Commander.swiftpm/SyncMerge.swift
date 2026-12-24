@@ -145,7 +145,8 @@ struct SyncConflict: Codable, Equatable, Identifiable {
         "windows_user": tr("Windows-Benutzer", "Windows user"), "rustdesk": "RustDesk", "rustdesk_id": "RustDesk-ID",
         "password": tr("Kennwort", "Password"), "windows_password": tr("Windows-Kennwort", "Windows password"), "rustdesk_password": tr("RustDesk-Kennwort", "RustDesk password"),
         "teamviewer": "TeamViewer", "teamviewer_id": tr("TeamViewer-ID", "TeamViewer ID"), "teamviewer_password": tr("TeamViewer-Kennwort", "TeamViewer password"),
-        "teamviewer_link": tr("TeamViewer-Sitzungslink", "TeamViewer session link"), "vnc": "VNC", "vnc_port": tr("VNC-Port", "VNC port"), "vnc_user": tr("VNC-Benutzer", "VNC user"),
+        "teamviewer_link": tr("TeamViewer-Sitzungslink", "TeamViewer session link"),
+        "sleep_command": tr("Befehl zum Schlafenlegen", "Sleep command"), "vault_item": tr("Vaultwarden-Eintrag", "Vaultwarden entry"), "vnc": "VNC", "vnc_port": tr("VNC-Port", "VNC port"), "vnc_user": tr("VNC-Benutzer", "VNC user"),
         "vnc_password": tr("VNC-Kennwort", "VNC password"), "vnc_view_only": tr("VNC nur ansehen", "VNC view only"), "vnc_scaling": tr("VNC-Skalierung", "VNC scaling"),
         "web": tr("Webseiten", "Web pages"), "notes": tr("Notizen", "Notes"), "favorite": tr("Favorit", "Favorite"), "kind": tr("Art", "Type"), "mac": tr("MAC-Adresse", "MAC address"),
         "smb": tr("Dateifreigabe", "File share"), "smb_share": tr("Freigabe", "Share"), "command": tr("Befehl", "Command"), "host_id": "Host",
@@ -270,7 +271,7 @@ enum SyncMerge {
     /// A value as a conflict may show it: one short line, and nothing that is a
     /// secret or could carry one.
     private static func shown(_ key: String, _ v: Any?) -> String? {
-        if key.contains("password") || ["teamviewer_link", "notes", "command", "startup_command"].contains(key) { return nil }
+        if key.contains("password") || ["teamviewer_link", "notes", "command", "startup_command", "sleep_command"].contains(key) { return nil }
         let text: String
         switch v {
         case nil, is NSNull: text = ""

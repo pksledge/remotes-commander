@@ -5408,7 +5408,7 @@ checksum = "d6f6ff9a378485b298a5286656da665ba74413d36db0979633275d2e708145d4"
 
 [[package]]
 name = "remotes_commander"
-version = "2.5.2"
+version = "2.6.0"
 dependencies = [
  "aes",
  "aes-gcm",
@@ -5416,12 +5416,14 @@ dependencies = [
  "argon2",
  "base64 0.23.1",
  "block2 0.6.2",
+ "cbc",
  "cpal",
  "dirs 6.0.0",
  "ed25519-dalek 2.2.0",
  "eframe",
  "flate2",
  "getrandom 0.4.3",
+ "hmac 0.13.0",
  "hostname",
  "image",
  "keyring",
@@ -5434,9 +5436,11 @@ dependencies = [
  "rd_core",
  "rdp_core",
  "rfd",
+ "rsa",
  "rustls",
  "serde",
  "serde_json",
+ "sha1",
  "sha2 0.11.1",
  "sys-locale",
  "ureq",
@@ -5528,6 +5532,7 @@ dependencies = [
  "pkcs1 0.8.0-rc.4",
  "pkcs8 0.11.0",
  "rand_core 0.10.1",
+ "sha1",
  "signature 3.0.0",
  "spki 0.8.1",
  "zeroize",

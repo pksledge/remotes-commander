@@ -133,12 +133,7 @@ final class SyncEngine: ObservableObject {
             if let c = try? JSONDecoder().decode(SyncConfig.self, from: d) { config = c }
         }
         if config.deviceName.isEmpty { config.deviceName = UIDeviceName.current }
-        if let d = try? Data(contentsOf: baseURL) { base = try? JSONDecoder.snake.decode(Snapshot.self, from: d) }
-        if let d = try? Data(contentsOf: conflictsURL) { conflicts = (try? JSONDecoder().decode([SyncConflict].self, from: d)) ?? [] }
-        if config.enabled {
-            token = Secret.get("token")
-            password = Secret.get("password")
-        }
+        readFiles()
         app.onLocalChange = { [weak self] in self?.localChanged() }
         #if targetEnvironment(simulator)
         // "--vorschau-abgleich-konflikte": the list of differently changed fields as it
@@ -162,6 +157,28 @@ final class SyncEngine: ObservableObject {
             return
         }
         #endif
+        // Started while the device is locked: the host list can't be read, so there is
+        // nothing to compare the server's state with.
+        guard !app.unreadable else {
+            app.onReadable = { [weak self] in
+                self?.readFiles()
+                self?.begin(wasFolder: wasFolder)
+            }
+            return
+        }
+        begin(wasFolder: wasFolder)
+    }
+
+    private func readFiles() {
+        if let d = try? Data(contentsOf: baseURL) { base = try? JSONDecoder.snake.decode(Snapshot.self, from: d) }
+        if let d = try? Data(contentsOf: conflictsURL) { conflicts = (try? JSONDecoder().decode([SyncConflict].self, from: d)) ?? [] }
+        if config.enabled {
+            token = Secret.get("token")
+            password = Secret.get("password")
+        }
+    }
+
+    private func begin(wasFolder: Bool) {
         if config.enabled && token != nil && password != nil {
             syncNow()
             startWatching()
@@ -431,7 +448,7 @@ final class SyncEngine: ObservableObject {
     /// One round: register, read, merge, write. Returns an error text or nil.
     @discardableResult
     private func runOnce() async -> String? {
-        guard let app, password != nil, token != nil else { return tr("Nicht verbunden.", "Not connected.") }
+        guard let app, !app.unreadable, password != nil, token != nil else { return tr("Nicht verbunden.", "Not connected.") }
         running = true
         defer { running = false }
         let startLocal = Snapshot(app.vault)
@@ -506,6 +523,13 @@ final class SyncEngine: ObservableObject {
                     // It doesn't know the numbers of the web pages: they stay as they are here.
                     if r.vault.schema < 9 {
                         snap.keepV9Fields(from: startLocal)
+                    }
+                    if r.vault.schema < 10 {
+                        for i in snap.hosts.indices where !snap.hosts[i].hasV10Fields {
+                            if let mine = startLocal.hosts.first(where: { $0.id == snap.hosts[i].id }) {
+                                snap.hosts[i].takeV10Fields(from: mine)
+                            }
+                        }
                     }
                     // Older writers don't carry the RustDesk server: it isn't gone.
                     if r.vault.schema < 4 {

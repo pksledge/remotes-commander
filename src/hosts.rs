@@ -5,6 +5,7 @@
 use eframe::egui::{self, Align, Align2, FontId, Layout, Margin, Pos2, Rect, RichText, Sense, Stroke, StrokeKind, Vec2};
 
 use crate::app::{App, Confirm};
+use crate::awake::Then;
 use crate::kit::{self, RowMark};
 use crate::model::{self, Host, Protocol};
 use crate::theme;
@@ -83,6 +84,9 @@ enum Act {
     TeamViewerWeb(u64),
     TeamViewerLink(u64),
     Wake(u64),
+    /// Wake it, wait until it answers, then open its first kind of connection.
+    WakeConnect(u64),
+    Sleep(u64),
     Edit(u64),
     Duplicate(u64),
     Delete(u64),
@@ -197,33 +201,38 @@ impl App {
             Act::Select(id) => self.selected = if self.selected == Some(id) && self.vault.details_hidden { None } else { Some(id) },
             Act::Open(id, p, alt) => {
                 self.selected = Some(id);
-                self.open_protocol(ctx, id, p, alt);
+                self.open_or_wake(ctx, id, Then::Open(p, alt));
             }
             Act::OpenWeb(id, n, alt) => {
                 self.selected = Some(id);
-                self.connect_web(ctx, id, n, alt);
+                self.open_or_wake(ctx, id, Then::Web(n, alt));
             }
             Act::Default(id) => {
                 self.selected = Some(id);
                 match self.vault.host(id).and_then(|h| h.protocols().first().copied()) {
-                    Some(p) => self.open_protocol(ctx, id, p, false),
+                    Some(p) => self.open_or_wake(ctx, id, if p == Protocol::Web { Then::Web(0, false) } else { Then::Open(p, false) }),
                     None => self.toast(ctx, t!("Für diesen Host ist noch keine Verbindung eingerichtet", "No connection has been set up for this host yet")),
                 }
             }
-            Act::Files(id, p) => match p {
-                Protocol::RustDesk => self.connect_rustdesk(ctx, id, true, true),
-                Protocol::TeamViewer => self.connect_teamviewer(ctx, id, true, true),
-                _ => self.open_files(ctx, id),
-            },
+            Act::Files(id, p) => self.open_or_wake(ctx, id, Then::Files(p)),
             Act::CheckRustDesk(id) => self.start_rustdesk_check(ctx, id),
             Act::Check(id) => {
-                if let Some(h) = self.vault.host(id).cloned() {
-                    self.check = Some(crate::check::start(ctx, h, self.demo));
-                }
+                self.with_passwords(ctx, &[(id, Protocol::Ssh)], move |app, ctx| {
+                    if let Some(h) = app.host_to_open(id) {
+                        app.check = Some(crate::check::start(ctx, h, app.demo));
+                    }
+                });
             }
             Act::TeamViewerWeb(id) => self.connect_teamviewer_web(ctx, id),
             Act::TeamViewerLink(id) => self.connect_teamviewer_link(ctx, id),
             Act::Wake(id) => self.wake_host(ctx, id),
+            Act::WakeConnect(id) => {
+                self.selected = Some(id);
+                if let Some(then) = self.vault.host(id).and_then(crate::awake::first) {
+                    self.wake_and(ctx, id, then);
+                }
+            }
+            Act::Sleep(id) => self.confirm = Some(Confirm::Sleep(id, false)),
             Act::Edit(id) => {
                 self.selected = Some(id);
                 self.editor = self.vault.host(id).cloned().map(|h| (h, false));
@@ -254,6 +263,27 @@ impl App {
                 }
             }
             Act::New => self.new_host(),
+        }
+    }
+
+    /// Opens it – or, if the list just found the machine silent and knows how to wake it,
+    /// wakes it first.
+    fn open_or_wake(&mut self, ctx: &egui::Context, id: u64, then: Then) {
+        if self.should_wake(id) {
+            return self.wake_and(ctx, id, then);
+        }
+        match then {
+            Then::Open(p, alt) => self.open_protocol(ctx, id, p, alt),
+            Then::Web(n, alt) => self.connect_web(ctx, id, n, alt),
+            Then::Files(p) => self.open_host_files(ctx, id, p),
+        }
+    }
+
+    pub(crate) fn open_host_files(&mut self, ctx: &egui::Context, id: u64, p: Protocol) {
+        match p {
+            Protocol::RustDesk => self.connect_rustdesk(ctx, id, true, true),
+            Protocol::TeamViewer => self.connect_teamviewer(ctx, id, true, true),
+            _ => self.open_files(ctx, id),
         }
     }
 
@@ -594,14 +624,18 @@ impl App {
             self.toast(ctx, t!("Hier ist kein Host zu prüfen", "There is no host to check here"));
             return;
         }
-        let c = ctx.clone();
-        self.check_all = Some(crate::check::Batch::start(hosts, self.demo, std::sync::Arc::new(move || c.request_repaint())));
+        let ssh: Vec<_> = hosts.iter().map(|h| (h.id, Protocol::Ssh)).collect();
+        self.with_passwords(ctx, &ssh, move |app, ctx| {
+            let c = ctx.clone();
+            let hosts = hosts.iter().map(crate::vaultwarden::filled).collect();
+            app.check_all = Some(crate::check::Batch::start(hosts, app.demo, std::sync::Arc::new(move || c.request_repaint())));
+        });
     }
 
     /// The reports of "Alle prüfen" in place of the host list: one row per host with
     /// what its check came to; a click shows the lines.
     fn check_all_list(&mut self, ui: &mut egui::Ui) {
-        use crate::check::{verdict, Mark, Report};
+        use crate::check::{Mark, Report};
         let ctx = ui.ctx().clone();
         let Some(batch) = &self.check_all else { return };
         let counts = batch.counts();
@@ -617,7 +651,7 @@ impl App {
             })
             .collect();
         // While it runs the rows stay where they are; then what needs a look comes first.
-        let rank = |r: &Report| match verdict(&r.lines).mark {
+        let rank = |r: &Report| match r.verdict().mark {
             Mark::Fail => 0,
             Mark::Warn => 1,
             Mark::Ok => 2,
@@ -642,7 +676,9 @@ impl App {
             (kit::State::Unknown, t!("Nichts zu prüfen", "Nothing to check").to_string())
         };
         let parts = [(kit::State::Good, counts.ok), (kit::State::Attention, counts.warn), (kit::State::Broken, counts.fail), (kit::State::Unknown, counts.nothing + counts.running)];
-        kit::situation(ui, state, &sentence, &counts.text(), |ui| {
+        let upkeep = batch.upkeep_text();
+        let summary = if upkeep.is_empty() { counts.text() } else { format!("{}\n{upkeep}", counts.text()) };
+        kit::situation(ui, state, &sentence, &summary, |ui| {
             kit::segment_ring(ui, &parts, &(if done { counts.ok } else { batch.reports.len() - counts.running }).to_string(), 64.0);
         });
         ui.add_space(8.0);
@@ -669,7 +705,7 @@ impl App {
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 2.0;
             for (h, report, shared) in &rows {
-                let v = verdict(&report.lines);
+                let v = report.verdict();
                 if problems_only && report.done && !matches!(v.mark, Mark::Warn | Mark::Fail) {
                     continue;
                 }
@@ -701,7 +737,18 @@ impl App {
                 p.text(Pos2::new(text_x, r.center().y - 11.0), Align2::LEFT_CENTER, name, theme::heavy(16.0), theme::TEXT());
                 p.text(Pos2::new(text_x, r.center().y + 12.0), Align2::LEFT_CENTER, sub, FontId::monospace(13.0), theme::TEXT_DIM());
                 let rest_col = if report.done && v.mark == Mark::Ok { theme::TEXT() } else { state.text() };
-                p.text(Pos2::new(rest_x, r.center().y), Align2::LEFT_CENTER, rest, FontId::proportional(14.5), rest_col);
+                match report.upkeep.as_ref().map(|u| (u.short(), u.wants_attention())).filter(|(t, _)| !t.is_empty()) {
+                    // The connection above, the machine's state below.
+                    Some((state_of, wants)) => {
+                        let below = fit(ui, &state_of, FontId::proportional(13.5), r.right() - 12.0 - rest_x);
+                        let p = ui.painter();
+                        p.text(Pos2::new(rest_x, r.center().y - 11.0), Align2::LEFT_CENTER, rest, FontId::proportional(14.5), theme::TEXT());
+                        p.text(Pos2::new(rest_x, r.center().y + 12.0), Align2::LEFT_CENTER, below, FontId::proportional(13.5), if wants { kit::State::Attention.text() } else { theme::TEXT_DIM() });
+                    }
+                    None => {
+                        p.text(Pos2::new(rest_x, r.center().y), Align2::LEFT_CENTER, rest, FontId::proportional(14.5), rest_col);
+                    }
+                }
                 if resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(t!("Zeigt, was im Einzelnen geprüft wurde", "Shows what was checked in detail")).clicked() {
                     open = if is_open { None } else { Some(h.id) };
                     select = Some((h.id, shared.clone()));
@@ -711,7 +758,7 @@ impl App {
                     ui.horizontal(|ui| {
                         ui.add_space(42.0);
                         ui.vertical(|ui| {
-                            for l in &report.lines {
+                            for l in &report.all() {
                                 check_line(ui, l);
                             }
                             if !report.done {
@@ -967,8 +1014,18 @@ impl App {
                 *act = Some(Act::TeamViewerLink(h.id));
                 ui.close();
             }
-            if !h.mac.trim().is_empty() && ui.button(t!("Aufwecken (Wake-on-LAN)", "Wake (Wake-on-LAN)")).clicked() {
-                *act = Some(Act::Wake(h.id));
+            if !h.mac.trim().is_empty() {
+                if !h.protocols().is_empty() && ui.button(t!("Wecken und verbinden", "Wake and connect")).clicked() {
+                    *act = Some(Act::WakeConnect(h.id));
+                    ui.close();
+                }
+                if ui.button(t!("Aufwecken (Wake-on-LAN)", "Wake (Wake-on-LAN)")).clicked() {
+                    *act = Some(Act::Wake(h.id));
+                    ui.close();
+                }
+            }
+            if crate::awake::can_sleep(h) && ui.button(t!("Schlafen legen", "Put to sleep")).clicked() {
+                *act = Some(Act::Sleep(h.id));
                 ui.close();
             }
             if h.ssh {
@@ -1050,6 +1107,18 @@ impl App {
                         *act = Some(Act::Delete(h.id));
                     }
                 });
+                // Silent, but it can be woken: that is what one wants here.
+                if online == Some(false) && !h.mac.trim().is_empty() && !h.protocols().is_empty() {
+                    ui.add_space(12.0);
+                    if accent_button(ui, t!("Wecken und verbinden", "Wake and connect")).clicked() {
+                        *act = Some(Act::WakeConnect(h.id));
+                    }
+                    let what = match crate::awake::first(h) {
+                        Some(Then::Open(p, _)) => p.name(),
+                        _ => t!("die Weboberfläche", "the web interface"),
+                    };
+                    ui.label(RichText::new(tf!("Weckt den Rechner, wartet auf seine Antwort und öffnet {what}. Eine andere Verbindung unten anklicken geht genauso.", "Wakes the computer, waits for its response and opens {what}. Clicking another connection below works the same way.")).size(13.5).color(theme::TEXT_DIM()));
+                }
                 ui.add_space(14.0);
                 // Each host its own scroll position: shared, a host with a long list left the next
                 // one scrolled down – its heading and first ways out of sight (seen on Windows,
@@ -1101,6 +1170,9 @@ impl App {
                     if !h.mac.trim().is_empty() {
                         extras.push((t!("Aufwecken", "Wake"), Act::Wake(h.id)));
                     }
+                    if crate::awake::can_sleep(h) {
+                        extras.push((t!("Schlafen legen", "Put to sleep"), Act::Sleep(h.id)));
+                    }
                     if !extras.is_empty() {
                         ui.add_space(8.0);
                         ui.horizontal_wrapped(|ui| {
@@ -1116,7 +1188,7 @@ impl App {
                         ui.add_space(16.0);
                         kit::eyebrow(ui, t!("Verbindungsprüfung", "Connection check"));
                         ui.add_space(4.0);
-                        for l in &r.lines {
+                        for l in &r.all() {
                             check_line(ui, l);
                         }
                         if !r.done {

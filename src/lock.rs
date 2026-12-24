@@ -360,6 +360,7 @@ impl App {
     /// saved, the sync lets go of its secrets, and the key of the files is given back.
     /// From here on only Windows Hello opens them again.
     fn close_vault(&mut self) {
+        self.tresor.lock();
         if !self.lock.bound {
             return;
         }

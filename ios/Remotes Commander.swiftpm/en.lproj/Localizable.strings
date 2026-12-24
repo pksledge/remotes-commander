@@ -1,0 +1,13 @@
+"Computer" = "Computer";
+"Wake computer" = "Wake computer";
+"Wakes a computer over the network, the way it is set up in the app." = "Wakes a computer over the network, the way it is set up in the app.";
+"Wake ${host}" = "Wake ${host}";
+"Put computer to sleep" = "Put computer to sleep";
+"Runs the command the computer goes to sleep with. Asks first." = "Runs the command the computer goes to sleep with. Asks first.";
+"Put ${host} to sleep" = "Put ${host} to sleep";
+"Connect to computer" = "Connect to computer";
+"Opens the app and connects; a sleeping computer is woken first." = "Opens the app and connects; a sleeping computer is woken first.";
+"Connect to ${host}" = "Connect to ${host}";
+"Wake" = "Wake";
+"Connect" = "Connect";
+"Sleep" = "Sleep";

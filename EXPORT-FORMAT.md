@@ -147,3 +147,17 @@ come back from the others. Since schema 8 the vault carries marks every device f
 - An app older than schema 8 knows none of this: it keeps putting its keys back and
   writes the vault without the marks. Every newer device restores the marks and takes
   the keys out again at its next sync, and never imports them.
+
+### Sleep command and Vaultwarden entry (schema 10)
+
+Two optional texts of a host, left out while they are empty:
+
+- `sleep_command`: what puts the machine to sleep, run over SSH.
+- `vault_item`: name or id of the entry in the user's own Vaultwarden (or Bitwarden)
+  that holds the password. Only this name is shared. Server, account, the master
+  password and everything read from the vault stay on the device: a password that came
+  from there is never written into `hosts`.
+
+A file with a lower `schema` was written by an app that knows neither: they are missing
+there because the app dropped them, not because someone cleared them. A newer device
+keeps its own values then.

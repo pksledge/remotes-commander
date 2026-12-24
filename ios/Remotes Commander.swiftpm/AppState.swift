@@ -34,6 +34,21 @@ final class AppState: ObservableObject {
 
     private let folder: URL
 
+    /// The one app state, for shortcuts: they run in the app's process, often without a window.
+    static private(set) var current: AppState?
+    /// The data is there but can't be read, because the device is locked (a shortcut may
+    /// start the app then). Nothing is saved or synced until it can: an empty list would
+    /// otherwise replace the real one.
+    private(set) var unreadable = false
+    /// Called once the data could be read after all.
+    var onReadable: (() -> Void)?
+    /// A widget or a shortcut asks for a connection to this host; taken up (`wanted`) once
+    /// the app is unlocked.
+    @Published var asked: UInt64?
+    @Published var wanted: UInt64?
+    /// What Siri was last told (see `tellOutside`).
+    var toldNames: [String] = []
+
     init() {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         folder = base.appendingPathComponent("SSH Commander", isDirectory: true)
@@ -50,6 +65,20 @@ final class AppState: ObservableObject {
         #endif
         tmuxHosts = Set((UserDefaults.standard.stringArray(forKey: "rc.tmuxHosts") ?? []).compactMap { UInt64($0) })
         keepInBackground = UserDefaults.standard.bool(forKey: "rc.keepInBackground")
+        Self.current = self
+        tellOutside()
+        NotificationCenter.default.addObserver(forName: UIApplication.protectedDataDidBecomeAvailableNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.readAgain() }
+        }
+    }
+
+    /// Reads what was unreadable while the device was locked.
+    func readAgain() {
+        guard unreadable else { return }
+        load()
+        guard !unreadable else { return }
+        tellOutside()
+        onReadable?()
     }
 
     // MARK: Staying connected
@@ -97,6 +126,7 @@ final class AppState: ObservableObject {
             isActive = false
             beginBackgroundTime()
         case .active:
+            readAgain()
             endBackgroundTime()
             guard !isActive else { return }
             isActive = true
@@ -131,7 +161,10 @@ final class AppState: ObservableObject {
     private var knownURL: URL { folder.appendingPathComponent("known_hosts") }
 
     func load() {
-        if let data = try? Data(contentsOf: vaultURL), var v = try? JSONDecoder.snake.decode(Vault.self, from: data) {
+        let file = try? Data(contentsOf: vaultURL)
+        unreadable = file == nil && FileManager.default.fileExists(atPath: vaultURL.path)
+        guard !unreadable else { return }
+        if let data = file, var v = try? JSONDecoder.snake.decode(Vault.self, from: data) {
             // Saved by a version before schema 9: the web pages get their numbers, and
             // the workspaces that name exactly one page are tied to it.
             let numbered = v.numberWebPages()
@@ -162,6 +195,8 @@ final class AppState: ObservableObject {
     /// False: not written, the last good state is still on disk.
     @discardableResult
     func saveQuietly() -> Bool {
+        guard !unreadable else { return false }
+        defer { tellOutside() }
         // A page added just now gets its number; a page renamed or moved to another
         // address takes the workspaces that show it along.
         var numbered = vault

@@ -161,6 +161,21 @@ enum ConnectionCheck {
         return (h, u.port ?? (u.scheme?.lowercased() == "http" ? 80 : 443))
     }
 
+    /// The SSH port answered: the maintenance look is worth a try.
+    static func sshAnswered(_ lines: [CheckLine]) -> Bool {
+        lines.contains { $0.mark == .ok && $0.what.hasSuffix(" · SSH") }
+    }
+
+    /// Signs in over SSH and looks after the machine: what it said, and the line about the
+    /// sign-in. A server not known yet stays that: nothing is accepted in passing.
+    @MainActor static func upkeep(_ h: Host, app: AppState) async -> (Upkeep?, CheckLine) {
+        let what = tr("SSH-Anmeldung", "SSH login")
+        let (u, why) = await Upkeep.look(h, app: app)
+        if u != nil { return (u, CheckLine(mark: .ok, what: what, detail: tr("klappt", "works"))) }
+        let changed = why == SessionError.hostKeyChanged.text
+        return (nil, CheckLine(mark: changed ? .fail : .info, what: changed ? what : tr("Wartungsblick", "Maintenance"), detail: why))
+    }
+
     /// Runs the check and hands over each line as it is found.
     static func run(_ h: Host, sshConfig: String, knownHosts: String, line: @MainActor @Sendable (CheckLine) -> Void) async {
         let probes = probes(h)
@@ -197,9 +212,6 @@ enum ConnectionCheck {
             if index == 0 { firstAnswered = answered }
             if taken == nil, answered, index == 0 || !firstAnswered { taken = way }
         }
-        if h.ssh {
-            await line(CheckLine(mark: .info, what: tr("SSH-Anmeldung", "SSH login"), detail: tr("Wird auf dem iPhone und iPad erst beim Verbinden geprüft; „Verbindung prüfen“ am PC oder Mac meldet sich dafür probeweise an", "On iPhone and iPad this is only checked when connecting; “Check connection” on PC or Mac does a trial login for it")))
-        }
         for page in h.web {
             guard let place = webPlace(page.origin) else { continue }
             let result = await Reach.knock(place.host, place.port)
@@ -228,6 +240,7 @@ struct CheckSheet: View {
     @Environment(\.dismiss) private var dismiss
     let host: Host
     @State private var lines: [CheckLine] = []
+    @State private var upkeep: Upkeep?
     @State private var running = false
     @State private var round = 0
 
@@ -236,17 +249,17 @@ struct CheckSheet: View {
             HausListe {
                 if !lines.isEmpty || running {
                     HausKopf {
-                        let v = CheckVerdict.of(lines)
+                        let v = CheckVerdict.of(lines).with(upkeep)
                         HausLage(zustand: running ? .grau : v.mark.zustand,
                                  satz: running ? tr("Prüft …", "Checking …")
                                      : v.mark == .fail ? tr("Etwas antwortet nicht", "Something does not answer")
                                      : v.mark == .warn ? tr("Erreichbar, mit einem Hinweis", "Reachable, with a note")
                                      : v.mark == .ok ? tr("Alles erreichbar", "Everything is reachable") : tr("Nichts mit eigenem Port zu prüfen", "Nothing with its own port to check"),
-                                 punkte: running || v.mark == .info || v.mark == .ok ? [] : [v.text])
+                                 punkte: running || v.mark == .info ? [] : (v.mark == .ok || CheckVerdict.of(lines).mark == .ok ? [] : [v.text]) + [upkeep?.short ?? ""].filter { !$0.isEmpty })
                     }
                 }
                 Section {
-                    ForEach(lines) { l in
+                    ForEach(lines + (upkeep?.lines ?? [])) { l in
                         CheckLineRow(line: l)
                     }
                     if running {
@@ -258,7 +271,7 @@ struct CheckSheet: View {
                         Text(tr("Für diesen Host ist nichts eingerichtet, das sich prüfen ließe.", "Nothing that could be checked is set up for this host.")).foregroundStyle(Haus.leise)
                     }
                 } footer: {
-                    HausFuss(tr("Geprüft wird von diesem Gerät aus, mit dem Netz, in dem es gerade ist. Angemeldet wird dabei nirgends.", "The check runs from this device, on the network it is currently on. It does not sign in anywhere."))
+                    HausFuss(tr("Geprüft wird von diesem Gerät aus, mit dem Netz, in dem es gerade ist. Über SSH wird nur nachgesehen: Speicher, Updates und Neustart. Verändert wird nichts.", "The check runs from this device, on the network it is currently on. Over SSH it only looks: storage, updates and restart. Nothing is changed."))
                 }
             }
             .navigationTitle(tr("\(host.displayName) · Prüfung", "\(host.displayName) · Check"))
@@ -273,8 +286,15 @@ struct CheckSheet: View {
             }
             .task(id: round) {
                 lines = []
+                upkeep = nil
                 running = true
                 await ConnectionCheck.run(host, sshConfig: app.sshConfig, knownHosts: app.knownHosts) { lines.append($0) }
+                if host.ssh, ConnectionCheck.sshAnswered(lines) {
+                    let (u, line) = await ConnectionCheck.upkeep(host, app: app)
+                    guard !Task.isCancelled else { return }
+                    lines.append(line)
+                    upkeep = u
+                }
                 running = false
             }
         }

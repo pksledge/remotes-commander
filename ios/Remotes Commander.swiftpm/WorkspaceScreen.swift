@@ -511,6 +511,13 @@ struct WorkspaceScreen: View {
         return out
     }
 
+    /// The password from Vaultwarden, if the side needs one; without it the side asks itself.
+    private func withPassword(_ h: Host, _ way: Way) async -> Host {
+        let (one, why) = await Tresor.shared.filled(h, way, app: app)
+        if let why { await TopNote.tell(h.displayName, why) }
+        return one ?? h
+    }
+
     private func open(_ p: WorkspacePane, shown: inout Set<UUID>) async -> LivePane {
             switch p.content(in: app.vault.hosts) {
             case .terminal(let first):
@@ -518,7 +525,7 @@ struct WorkspaceScreen: View {
                     shown.insert(s.id)
                     return .terminal(s)
                 }
-                let h = await Reach.route(first, kind: .ssh, sshConfig: app.sshConfig).host
+                let h = await Reach.route(await withPassword(first, .ssh), kind: .ssh, sshConfig: app.sshConfig).host
                 let s = app.openSession(for: h)
                 shown.insert(s.id)
                 return .terminal(s)
@@ -529,7 +536,7 @@ struct WorkspaceScreen: View {
                 app.noteConnection(h, target: page.origin, kind: "Web")
                 return .web(WebTarget(title: "\(h.displayName) · \(page.displayName)", login: page))
             case .vnc(let first):
-                let h = await Reach.route(first, kind: .vnc, sshConfig: app.sshConfig).host
+                let h = await Reach.route(await withPassword(first, .vnc), kind: .vnc, sshConfig: app.sshConfig).host
                 let typed = h.address.trimmingCharacters(in: .whitespaces)
                 let addr = SSHConfig.resolve(typed, in: app.sshConfig).hostName ?? typed
                 guard !addr.isEmpty else { return .missing(tr("Für VNC fehlt die Adresse am Host.", "The host has no address for VNC.")) }
@@ -537,7 +544,7 @@ struct WorkspaceScreen: View {
                 return .vnc(VNCTarget(title: "\(h.displayName) · VNC", host: addr, port: h.vncPort == 0 ? 5900 : h.vncPort,
                                       user: h.vncUser, password: h.vncPassword, viewOnly: h.vncViewOnly))
             case .rdp(let first):
-                let h = await Reach.route(first, kind: .rdp, sshConfig: app.sshConfig).host
+                let h = await Reach.route(await withPassword(first, .rdp), kind: .rdp, sshConfig: app.sshConfig).host
                 let made = RdpTarget.make(for: h, sshConfig: app.sshConfig)
                 guard let t = made.target else { return .missing(made.missing ?? tr("Für Remotedesktop fehlt eine Angabe am Host.", "The host is missing details for Remote Desktop.")) }
                 app.noteConnection(h, target: t.host, kind: Way.rdp.name)
@@ -645,7 +652,7 @@ extension AppState {
                 host(4, tr("Webserver", "Web server"), "203.0.113.10", "deploy", tr("Produktion", "Production"), "web, nginx"),
                 host(5, tr("Datenbank", "Database"), "203.0.113.20", "admin", tr("Produktion", "Production"), "postgres"),
                 host(6, tr("Büro-PC", "Office PC"), "192.0.2.40", "user", tr("Zuhause", "Home"), "windows") { h in
-                    h.ssh = false; h.rdp = true; h.smb = true; h.powershell = true; h.favorite = true; h.mac = "02:00:00:00:00:40" },
+                    h.kind = "windows"; h.rdp = true; h.smb = true; h.powershell = true; h.favorite = true; h.mac = "02:00:00:00:00:40"; h.sleepCommand = tr("schtasks /run /tn \"Schlafen\"", "schtasks /run /tn \"Sleep\"") },
                 host(7, "Raspberry Pi", "192.0.2.30", "pi", tr("Zuhause", "Home"), "iot") { h in h.vnc = true },
                 host(8, "Router", "192.0.2.1", "", tr("Zuhause", "Home"), "netz") { h in
                     h.ssh = false; var p = WebLogin(); p.label = "Router"; p.url = "https://192.0.2.1/"; h.web = [p] },

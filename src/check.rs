@@ -5,7 +5,9 @@
 //! app will take.
 //!
 //! Nothing is changed by a check: the SSH step signs in with the host's key in batch
-//! mode and leaves at once; it never accepts a new or changed host key.
+//! mode and leaves at once; it never accepts a new or changed host key. Where that
+//! sign-in works, the maintenance look follows ([`crate::upkeep`]): free storage, pending
+//! updates and a needed restart, only read.
 //!
 //! "Alle prüfen" runs the same check for many hosts at once ([`Batch`]) and sums each
 //! report up in one line ([`verdict`]): in order, something to look at, or not reachable.
@@ -41,8 +43,30 @@ pub struct Line {
 #[derive(Clone, Debug, Default)]
 pub struct Report {
     pub host_id: u64,
+    /// The connection check itself.
     pub lines: Vec<Line>,
+    /// The maintenance look; None where the host can't be asked over SSH.
+    pub upkeep: Option<crate::upkeep::Upkeep>,
     pub done: bool,
+}
+
+impl Report {
+    /// Every line of the report: the connection's, then the maintenance look's.
+    pub fn all(&self) -> Vec<Line> {
+        let mut v = self.lines.clone();
+        v.extend(self.upkeep.iter().flat_map(|u| u.lines()));
+        v
+    }
+
+    /// What it comes to: the connection in a line – and worth a look, too, when the
+    /// connection is fine but the machine wants a hand.
+    pub fn verdict(&self) -> Verdict {
+        let mut v = verdict(&self.lines);
+        if v.mark == Mark::Ok && self.upkeep.as_ref().is_some_and(|u| u.wants_attention()) {
+            v.mark = Mark::Warn;
+        }
+        v
+    }
 }
 
 /// One port to knock on.
@@ -211,8 +235,9 @@ pub fn start(ctx: &eframe::egui::Context, host: Host, demo: bool) -> Arc<Mutex<R
             for l in demo_lines(&host) {
                 push(l.mark, l.what, l.detail);
             }
-        } else {
-            run(&host, &push);
+            out.lock().unwrap().upkeep = host.ssh.then(|| crate::upkeep::Upkeep::demo(1, &host));
+        } else if run(&host, &push) {
+            look_after(&host, &out);
         }
         out.lock().unwrap().done = true;
         ctx.request_repaint();
@@ -220,7 +245,22 @@ pub fn start(ctx: &eframe::egui::Context, host: Host, demo: bool) -> Arc<Mutex<R
     report
 }
 
-fn run(h: &Host, push: &dyn Fn(Mark, String, String)) {
+/// The maintenance look, after a check that got in over SSH.
+fn look_after(h: &Host, out: &Mutex<Report>) {
+    let found = crate::upkeep::look(h);
+    let mut r = out.lock().unwrap();
+    match found {
+        Ok(u) => r.upkeep = Some(u),
+        // No fault of the connection: a router or a NAS without a shell, say.
+        Err(why) => r.lines.push(Line { mark: Mark::Info, what: t!("Wartungsblick", "Maintenance").into(), detail: why }),
+    }
+}
+
+/// Checks the host line by line. Returns whether a sign-in over SSH works without
+/// anybody typing: with a key, or with the stored password.
+fn run(h: &Host, push: &dyn Fn(Mark, String, String)) -> bool {
+    let mut gets_in = false;
+    let lets_in = |code: Option<i32>, err: &str| code == Some(0) || (!h.password.is_empty() && err.to_lowercase().contains("permission denied"));
     let probes = probes(h);
     let via_jump = !h.jump_host.trim().is_empty();
     let password = !h.password.is_empty() || h.identity_file.trim() == "-";
@@ -234,6 +274,7 @@ fn run(h: &Host, push: &dyn Fn(Mark, String, String)) {
             push(Mark::Info, label.to_string(), tf!("{address} – über den Sprung-Host {}: von hier aus nicht direkt prüfbar", "{address} – via the jump host {}: cannot be checked directly from here", h.jump_host.trim()));
             if let Some(n) = probes.iter().position(|p| p.ssh) {
                 let (code, err) = ssh_try(h, &address);
+                gets_in |= lets_in(code, &err);
                 let (m, t) = ssh_verdict(code, &err, password);
                 push(m, tf!("{label} · SSH-Anmeldung", "{label} · SSH login"), t);
                 // Through a jump host the app always goes to the first address.
@@ -289,6 +330,7 @@ fn run(h: &Host, push: &dyn Fn(Mark, String, String)) {
                     }
                     if p.ssh {
                         let (code, err) = ssh_try(h, &address);
+                        gets_in |= lets_in(code, &err);
                         let (m, t) = ssh_verdict(code, &err, password);
                         push(m, tf!("{label} · SSH-Anmeldung", "{label} · SSH login"), t);
                     }
@@ -318,6 +360,7 @@ fn run(h: &Host, push: &dyn Fn(Mark, String, String)) {
     if let Some(l) = teamviewer_line(h, installed) {
         push(l.mark, l.what, l.detail);
     }
+    gets_in
 }
 
 /// "Weg der App": where a connection goes. One line when every kind of connection set
@@ -403,13 +446,19 @@ impl Batch {
                 let next = queue.lock().unwrap().pop_front();
                 let Some((index, host, out)) = next else { break };
                 if demo {
-                    out.lock().unwrap().lines = demo_batch_lines(index, &host);
+                    let lines = demo_batch_lines(index, &host);
+                    let fine = host.ssh && lines.iter().all(|l| l.mark != Mark::Fail) && index % 5 != 1;
+                    let mut r = out.lock().unwrap();
+                    r.lines = lines;
+                    r.upkeep = fine.then(|| crate::upkeep::Upkeep::demo(index, &host));
                 } else {
                     let push = |mark: Mark, what: String, detail: String| {
                         out.lock().unwrap().lines.push(Line { mark, what, detail });
                         wake();
                     };
-                    run(&host, &push);
+                    if run(&host, &push) {
+                        look_after(&host, &out);
+                    }
                 }
                 out.lock().unwrap().done = true;
                 wake();
@@ -432,7 +481,7 @@ impl Batch {
                 c.running += 1;
                 continue;
             }
-            match verdict(&r.lines).mark {
+            match r.verdict().mark {
                 Mark::Ok => c.ok += 1,
                 Mark::Warn => c.warn += 1,
                 Mark::Fail => c.fail += 1,
@@ -440,6 +489,29 @@ impl Batch {
             }
         }
         c
+    }
+
+    /// What the maintenance looks add up to: "Neustart nötig: 2 · 15 Updates auf 3
+    /// Hosts · wenig Platz: 1". Empty when nobody wants anything.
+    pub fn upkeep_text(&self) -> String {
+        let all: Vec<crate::upkeep::Upkeep> = self.reports.iter().filter_map(|r| r.lock().unwrap().upkeep.clone()).collect();
+        let mut parts = Vec::new();
+        let restart = all.iter().filter(|u| u.reboot == Some(true)).count();
+        if restart > 0 {
+            parts.push(tf!("Neustart nötig: {restart}", "Restart needed: {restart}"));
+        }
+        let waiting: Vec<u32> = all.iter().filter_map(|u| u.updates).filter(|n| *n > 0).collect();
+        match (waiting.iter().sum::<u32>(), waiting.len()) {
+            (0, _) => {}
+            (1, _) => parts.push(t!("1 Update", "1 update").into()),
+            (n, 1) => parts.push(tf!("{n} Updates auf 1 Host", "{n} updates on 1 host")),
+            (n, hosts) => parts.push(tf!("{n} Updates auf {hosts} Hosts", "{n} updates on {hosts} hosts")),
+        }
+        let full = all.iter().filter(|u| u.disks.iter().any(|d| d.tight())).count();
+        if full > 0 {
+            parts.push(tf!("wenig Platz: {full}", "low storage: {full}"));
+        }
+        parts.join(" · ")
     }
 }
 
@@ -630,16 +702,17 @@ pub fn print_all(hosts: Vec<Host>, demo: bool) -> bool {
     let width = names.iter().map(|n| n.1.chars().count()).max().unwrap_or(0).min(32);
     for (r, (_, name, address)) in batch.reports.iter().zip(&names) {
         let r = r.lock().unwrap();
-        let v = verdict(&r.lines);
+        let v = r.verdict();
         let tag = match v.mark {
             Mark::Ok => "[ OK ]",
             Mark::Warn => "[HINW]",
             Mark::Fail => "[FEHL]",
             Mark::Info => "[ -- ]",
         };
-        println!("{tag} {name:<width$}  {address}  –  {}", v.text);
+        let upkeep = r.upkeep.as_ref().map(|u| format!("  |  {}", u.short())).unwrap_or_default();
+        println!("{tag} {name:<width$}  {address}  –  {}{upkeep}", v.text);
         if matches!(v.mark, Mark::Warn | Mark::Fail) {
-            for l in r.lines.iter().filter(|l| l.mark != Mark::Ok) {
+            for l in r.all().iter().filter(|l| l.mark != Mark::Ok) {
                 let sign = match l.mark {
                     Mark::Fail => "✗",
                     Mark::Warn => "!",
@@ -651,6 +724,10 @@ pub fn print_all(hosts: Vec<Host>, demo: bool) -> bool {
     }
     let c = batch.counts();
     println!("{} Hosts: {}", names.len(), c.text());
+    let upkeep = batch.upkeep_text();
+    if !upkeep.is_empty() {
+        println!("{upkeep}");
+    }
     c.fail == 0
 }
 
@@ -750,7 +827,9 @@ mod batch_tests {
             std::thread::sleep(Duration::from_millis(5));
         }
         let c = batch.counts();
-        assert_eq!((c.ok, c.warn, c.fail, c.running), (6, 2, 2, 0), "{c:?}");
+        // Two with an unknown host key, one whose machine wants a restart, one nearly full.
+        assert_eq!((c.ok, c.warn, c.fail, c.running), (4, 4, 2, 0), "{c:?}");
+        assert_eq!(batch.upkeep_text(), "Neustart nötig: 1 · 17 Updates auf 3 Hosts · wenig Platz: 1");
     }
 }
 
@@ -849,18 +928,33 @@ mod tests {
     /// What the check reports as "Weg der App" is where a connection of that kind goes.
     #[test]
     fn the_report_names_the_way_of_each_kind_of_connection() {
+        // A test running alongside may be handed one of the two ports on the other
+        // address, which then answers there as well: try other ports.
+        for _ in 0..10 {
+            if one_way_each() {
+                return;
+            }
+        }
+        panic!("the ports were taken again every time");
+    }
+
+    /// False: somebody else listens on one of the ports.
+    fn one_way_each() -> bool {
         // The two addresses: this machine under IPv4 and under IPv6.
-        let Ok(four) = std::net::TcpListener::bind("127.0.0.1:0") else { return };
-        let Ok(six) = std::net::TcpListener::bind("[::1]:0") else { return };
+        let Ok(four) = std::net::TcpListener::bind("127.0.0.1:0") else { return true };
+        let Ok(six) = std::net::TcpListener::bind("[::1]:0") else { return true };
         let (vnc, rdp) = (four.local_addr().unwrap().port(), six.local_addr().unwrap().port());
         if std::net::TcpListener::bind(("::1", vnc)).is_err() || std::net::TcpListener::bind(("127.0.0.1", rdp)).is_err() {
             // (Bound just now and dropped again: nobody else listens there.)
-            return;
+            return false;
         }
         let h = Host { ssh: false, rdp: true, rdp_port: rdp, vnc: true, vnc_port: vnc, address: "127.0.0.1".into(), address2: "::1".into(), ..Default::default() };
         let lines = Mutex::new(Vec::new());
         run(&h, &|m, w, d| lines.lock().unwrap().push(Line { mark: m, what: w, detail: d }));
         let lines = lines.into_inner().unwrap();
+        if lines.iter().any(|l| l.what == "Weg der App") {
+            return false;
+        }
         let way = |kind: &str| lines.iter().find(|l| l.what == format!("Weg der App · {kind}")).map(|l| (l.mark, l.detail.clone()));
         assert_eq!(way("Remote Desktop"), Some((Mark::Info, "Zweite Adresse: ::1".into())), "{lines:#?}");
         assert_eq!(way("VNC"), Some((Mark::Info, "Erste Adresse: 127.0.0.1".into())), "{lines:#?}");
@@ -876,6 +970,7 @@ mod tests {
         // Each silent port is only the way the other kind doesn't take: worth a look, no failure.
         let v = verdict(&lines);
         assert_eq!(v.mark, Mark::Warn, "{v:?}");
+        true
     }
 
     #[test]

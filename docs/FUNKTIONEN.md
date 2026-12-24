@@ -1,6 +1,6 @@
 # Remotes! Commander 2 – Funktionen
 
-Diese Beschreibung gibt den Stand des Quelltexts wieder (Desktop-App 2.5.2,
+Diese Beschreibung gibt den Stand des Quelltexts wieder (Desktop-App 2.6.0,
 Sync-Server 1.5.2). Sie beschreibt, was der Code tut – nicht, was geplant ist.
 
 ## Inhalt
@@ -100,7 +100,7 @@ verbinden.
 
 ### Was zu einem Host gehört
 
-![Host-Editor, Seite SSH (macOS)](bilder/macos-editor-ssh.png)
+![Host-Editor, Seite Allgemein (macOS)](bilder/macos-editor-ssh.png)
 
 Der Host-Editor hat eine Seite je Verbindungsart, jede mit eigenem Schalter. Auf der
 Seite *Allgemein* stehen:
@@ -144,6 +144,19 @@ Die Ansicht *Mehrfach eingetragen* zeigt Einträge, die auf denselben Rechner ze
 Ist eine MAC-Adresse eingetragen, weckt *Aufwecken* den Rechner. Die Desktop-App sendet
 dazu selbst ein „Magic Packet“ als UDP-Broadcast. Das erreicht nur Rechner im selben
 Netzsegment, und der Rechner muss das Wecken über das Netz erlauben.
+
+![Wecken und verbinden (macOS)](bilder/macos-wecken.png)
+
+**Wecken und verbinden:** Antwortet ein Rechner mit MAC-Adresse nicht, weckt ihn ein
+Klick auf die Verbindung. Die App wartet bis zu drei Minuten auf seine Antwort und öffnet
+die Verbindung dann von selbst.
+
+**Schlafen legen:** Am Host lässt sich ein Befehl eintragen, der ihn schlafen legt; er
+läuft per SSH. Ist die letzte Verbindung zu einem so geweckten Rechner zu, fragt die App,
+ob er wieder schlafen soll. Üblich sind `systemctl suspend` (Linux) und
+`pmset sleepnow` (Mac). Windows überhört diese Bitte aus einer SSH-Sitzung: Dort legt man
+in der Aufgabenplanung eine Aufgabe an, die den Rechner schlafen legt, und startet sie mit
+`schtasks /run /tn "Name der Aufgabe"`.
 
 ### Arbeitsbereiche
 
@@ -347,10 +360,15 @@ Host.
 
 Ein **Snippet** ist ein gespeicherter Befehl mit Name und Kategorie.
 
-- **Ausführen:** im offenen Terminal, oder **auf mehreren Hosts zugleich** – jeder
-  gewählte Host bekommt einen eigenen Tab, der Befehl läuft nach der Anmeldung, die
-  Sitzung bleibt danach offen. Die zuletzt gewählten Ziel-Hosts merkt sich die App je
-  Befehl.
+- **Ausführen:** im offenen Terminal, oder **auf mehreren Hosts zugleich**. Die zuletzt
+  gewählten Ziel-Hosts merkt sich die App je Befehl. Dafür gibt es zwei Wege:
+  - **Ergebnisliste:** Der Befehl läuft auf allen gewählten Hosts im Hintergrund, auf
+    höchstens acht zugleich. Je Host steht eine Zeile da – gelungen oder nicht und die
+    letzte Zeile der Ausgabe; ein Klick zeigt die ganze Ausgabe. Nach 15 Minuten wird
+    abgebrochen.
+  - **Tabs:** Jeder Host bekommt einen eigenen Tab, der Befehl läuft nach der Anmeldung,
+    die Sitzung bleibt offen. Das schlägt die App für Befehle vor, die ein Terminal
+    brauchen (etwa `top` oder eine Frage nach dem Kennwort).
 - **Platzhalter:** `{{Name}}` im Befehl wird vor dem Ausführen abgefragt.
 - Bearbeiten, duplizieren, kopieren, löschen; Suche über alle Kategorien.
 - Die eingebaute **Bibliothek** enthält gängige Befehle für Linux-Server in Kategorien
@@ -494,6 +512,14 @@ gleichzeitig aus und fasst jeden Bericht in einer Zeile zusammen: in Ordnung, et
 anzusehen, oder nicht erreichbar. „Nur Auffälliges“ blendet die unauffälligen Hosts aus;
 ein Klick zeigt die Einzelheiten.
 
+### Wartungsblick
+
+„Verbindung prüfen“ und „Alle prüfen“ sagen bei Rechnern mit SSH-Anmeldung zusätzlich,
+wie voll die Laufwerke sind, wie viele Updates warten und ob ein Neustart nötig ist. Das
+geht mit Linux, macOS und Windows. Die App liest nur, was das System schon weiß: Sie holt
+keine Paketlisten, spielt nichts ein und braucht keine Administratorrechte. Sind die
+Paketlisten alt, steht das dabei – die Zahl der Updates ist nur so frisch wie sie.
+
 Ohne Fenster: `remotes_commander --pruefe-alle` gibt eine Zeile je Host aus und endet mit
 Rückgabewert 1, wenn etwas nicht in Ordnung ist.
 
@@ -628,7 +654,7 @@ Zugangsschlüssel unterwegs lesbar ist.
 - Der Server meldet Änderungen sofort (die Geräte warten auf neue Stände); nach Fehlern
   wird mit wachsender Pause neu versucht.
 - Felder, die eine ältere App nicht kennt, kann sie beim Abgleich nicht löschen.
-- Das Datenformat trägt eine Schemanummer (im Code derzeit 9).
+- Das Datenformat trägt eine Schemanummer (im Code derzeit 10).
 
 ### Einrichten
 
@@ -666,6 +692,42 @@ Schlägt der Schutz fehl (Schlüsselbund gesperrt oder verweigert), wird nichts
 geschrieben; der letzte geschützte Stand bleibt, und die App meldet den Fehler. Eine
 geschützte Datei, die dieser Rechner nicht öffnen kann, wird beiseitegelegt statt
 überschrieben.
+
+### Zwei Apps auf demselben Datenordner
+
+Zwei Apps auf demselben Ordner würden sich gegenseitig die Hosts überschreiben. Deshalb
+hält die erste eine Sperre des Systems; ein zweiter Start holt ihr Fenster nach vorn.
+Antwortet sie nicht, fragt der Startbildschirm, wie es weitergehen soll.
+
+### Kennwörter aus Vaultwarden
+
+![Vaultwarden in den Einstellungen (macOS)](bilder/macos-tresor-einstellungen.png)
+
+Statt ein Kennwort in der App zu speichern, kann ein Host einen **Eintrag in Vaultwarden**
+(oder Bitwarden) nennen. Die App holt das Kennwort beim Verbinden. Der Host
+behält nur den Namen des Eintrags, und nur der wird abgeglichen. (Für das
+Remotedesktop-Steuerelement von Windows liegt das Kennwort als Anmeldeinformation bereit,
+bis man sich von Windows abmeldet.)
+
+Diese Anbindung ist neu in 2.6.0. Geprüft ist sie an einem aktuellen Vaultwarden-Server
+(Dezember 2026), mit Konten im bisherigen und im neuen Schlüsselformat; am Dienst von
+Bitwarden selbst nicht.
+
+- **Einrichten:** Adresse des Servers und E-Mail-Adresse des Kontos in den Einstellungen,
+  je Gerät. Die Adresse muss mit `https://` beginnen.
+- **Entsperren** mit dem Master-Kennwort, bei zweistufiger Anmeldung mit dem Code der
+  Authenticator-App. Andere zweite Faktoren (Passkey, E-Mail, Duo) gehen nicht.
+- **„Auf diesem Gerät merken“** ist aus. Eingeschaltet liegt das Master-Kennwort im
+  Kennwortspeicher des Geräts (unter Windows in der geschützten Datei), und das Gerät
+  braucht keinen Code mehr.
+- Das Kennwort gilt für SSH (ohne Schlüssel), Remotedesktop, PowerShell und VNC, wo am
+  Host keines gespeichert ist; auf iPhone und iPad auch für die Dateifreigabe. Der
+  Benutzername kommt weiter vom Host.
+- Genommen wird das Kennwort des Eintrags, bei einer sicheren Notiz das versteckte Feld.
+  Tragen mehrere Einträge denselben Namen, sagt die App das und nimmt keinen.
+- Entschlüsselt wird auf dem Gerät. Die Einträge liegen nur im Arbeitsspeicher: am PC und
+  Mac, bis die App gesperrt oder beendet wird; auf iPhone und iPad, bis iOS die App
+  beendet oder man „Sperren“ wählt.
 
 ### Windows: Windows Hello
 
@@ -805,6 +867,11 @@ verteilt, trägt dort die eigenen ein.
 - Hosts aus `.ssh/config` automatisch übernehmen, oder jetzt übernehmen
 - Verlauf führen, Verlauf leeren
 
+**Vaultwarden**
+
+- Server und E-Mail-Adresse, entsperren, sperren, Einträge neu laden, gemerktes Kennwort
+  vergessen (siehe [oben](#kennwörter-aus-vaultwarden))
+
 **Daten und Sicherheit**
 
 - Speicherort der Daten, Ordner öffnen
@@ -889,6 +956,13 @@ die App: zusammenführen bzw. ersetzen, oder beide behalten.
 - **Wake-on-LAN** über einen „Weckhost“: Ein iPhone kann selbst keinen Broadcast ins
   Heimnetz schicken. Die App meldet sich deshalb per SSH an einem Rechner im Heimnetz an
   und lässt ihn das Weckpaket senden (dort wird `python3` gebraucht).
+- **Wecken und verbinden** und **Schlafen legen** wie am Desktop.
+- **Widgets:** die Favoriten auf dem Startbildschirm (mittel und groß) oder ein einzelner
+  Rechner (klein, auch auf dem Sperrbildschirm). Antippen verbindet. Die Namen der
+  gezeigten Rechner sind dort auch bei gesperrter App zu lesen.
+- **Kurzbefehle und Siri:** Rechner aufwecken, verbinden und schlafen legen – die Aktionen stehen in der
+  App „Kurzbefehle“. Ein eigener Kurzbefehl mit festem Rechner („Büro-PC wecken“) lässt
+  sich mit diesem Namen über Siri starten.
 - **Im Hintergrund offen halten** (optional): iOS beendet Apps kurz nachdem sie den
   Bildschirm verlassen. Mit dem Schalter hält die App SSH-Verbindungen offen, indem sie
   Standortaktualisierungen anfordert, solange eine Sitzung läuft. Der Standort selbst
@@ -1004,6 +1078,11 @@ Gesichert werden muss nur der Ordner `data/`.
 | Eigenes Web-Zertifikat merken | ✓ | – | – | ✓ |
 | Fremde Programmfenster im Tab | ✓ | – | – | – |
 | Wake-on-LAN | selbst (Broadcast) | selbst (Broadcast) | selbst (Broadcast) | über einen Weckhost per SSH |
+| Wecken und verbinden, schlafen legen | ✓ | ✓ | ✓ | ✓ |
+| Wartungsblick | ✓ | ✓ | ✓ | ✓ |
+| Ein Befehl auf mehreren Hosts, Ergebnisliste | ✓ | ✓ | ✓ | ✓ |
+| Kennwörter aus Vaultwarden | ✓ | ✓ | ✓ | ✓ |
+| Widgets, Kurzbefehle | – | – | – | ✓ |
 | Portweiterleitung | ✓ | ✓ | ✓ | nur angezeigt |
 | SSH-Agent einschalten | ✓ | – | – | – |
 | Snippets exportieren | ✓ | ✓ | ✓ | – (nur Import) |

@@ -107,6 +107,13 @@ impl App {
     /// Opens a workspace: each side takes an open tab of that connection if there is
     /// one, otherwise the connection is opened as from the host list.
     pub(crate) fn open_workspace(&mut self, ctx: &egui::Context, id: u64) {
+        let Some(ws) = self.vault.workspaces.iter().find(|w| w.id == id) else { return };
+        // Both sides are opened in one go: what they need is fetched before.
+        let sides: Vec<_> = [&ws.left, &ws.right].iter().filter_map(|p| Some((p.host_id, Protocol::from_key(&p.kind)?))).collect();
+        self.with_passwords(ctx, &sides, move |app, ctx| app.open_workspace_now(ctx, id));
+    }
+
+    fn open_workspace_now(&mut self, ctx: &egui::Context, id: u64) {
         let Some(ws) = self.vault.workspaces.iter().find(|w| w.id == id).cloned() else { return };
         let mut tabs: [Option<usize>; 2] = [None, None];
         for (n, pane) in [&ws.left, &ws.right].into_iter().enumerate() {

@@ -1,0 +1,14 @@
+// Titel der Kurzbefehle (Intents.swift). Alles andere übersetzt die App selbst (Language.swift).
+"Computer" = "Rechner";
+"Wake computer" = "Rechner aufwecken";
+"Wakes a computer over the network, the way it is set up in the app." = "Weckt einen Rechner über das Netz, so wie es in der App eingerichtet ist.";
+"Wake ${host}" = "${host} aufwecken";
+"Put computer to sleep" = "Rechner schlafen legen";
+"Runs the command the computer goes to sleep with. Asks first." = "Führt den Befehl aus, mit dem der Rechner schlafen geht. Fragt vorher.";
+"Put ${host} to sleep" = "${host} schlafen legen";
+"Connect to computer" = "Mit Rechner verbinden";
+"Opens the app and connects; a sleeping computer is woken first." = "Öffnet die App und verbindet; ein schlafender Rechner wird vorher geweckt.";
+"Connect to ${host}" = "Mit ${host} verbinden";
+"Wake" = "Aufwecken";
+"Connect" = "Verbinden";
+"Sleep" = "Schlafen legen";

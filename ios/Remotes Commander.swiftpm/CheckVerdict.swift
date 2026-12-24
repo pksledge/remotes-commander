@@ -75,6 +75,13 @@ struct CheckVerdict: Equatable, Sendable {
     }
 }
 
+extension CheckVerdict {
+    /// Worth a look, too, when the connection is fine but the machine wants a hand.
+    func with(_ upkeep: Upkeep?) -> CheckVerdict {
+        mark == .ok && upkeep?.wantsAttention == true ? CheckVerdict(mark: .warn, text: text) : self
+    }
+}
+
 /// How many hosts of "Alle prüfen" are in order, have something to look at, …
 struct CheckCounts: Equatable, Sendable {
     var ok = 0
