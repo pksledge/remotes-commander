@@ -14,8 +14,8 @@ pub struct Session {
     pub host_id: Option<u64>,
     pub program: String,
     pub args: Vec<String>,
-    parser: Arc<Mutex<vt100::Parser>>,
-    writer: Arc<Mutex<Option<Box<dyn Write + Send>>>>,
+    parser: Screen,
+    writer: Input,
     master: Option<Box<dyn MasterPty + Send>>,
     child: Option<Box<dyn Child + Send + Sync>>,
     pub exited: bool,
@@ -46,6 +46,12 @@ pub struct Session {
     /// Extra environment for the program (a stored password for ssh's askpass or
     /// PowerShell), kept so a reconnect has it again.
     env: Vec<(String, String)>,
+    /// To be written anew once the tab's size is known, below this text.
+    before: Option<String>,
+    /// The program waits for a line end to start the login shell.
+    start_shell: bool,
+    /// There is text above the screen to be seen as long as there is room (`look_above`).
+    above: Option<u16>,
 }
 
 /// A plain-language hint for the usual reasons ssh gives up, shown under the
@@ -182,6 +188,209 @@ fn nz(v: u16) -> NonZeroU16 {
     NonZeroU16::new(v.max(1)).unwrap()
 }
 
+/// A terminal's screen, with what has scrolled away.
+pub type Screen = Arc<Mutex<vt100::Parser>>;
+type Input = Arc<Mutex<Option<Box<dyn Write + Send>>>>;
+
+/// An empty screen of that size.
+pub fn new_screen(size: (u16, u16)) -> Screen {
+    Arc::new(Mutex::new(vt100::Parser::new(nz(size.0), nz(size.1), scrollback())))
+}
+
+/// A program running in a pseudo console, and the screen its output is parsed into. A tab
+/// holds one; the batch list holds one per host that nobody sees until it is opened.
+pub struct Running {
+    pub screen: Screen,
+    pub writer: Input,
+    master: Option<Box<dyn MasterPty + Send>>,
+    child: Option<Box<dyn Child + Send + Sync>>,
+    size: (u16, u16),
+}
+
+impl Running {
+    /// Starts the program on an emptied `screen`; `wake` after each piece of output.
+    pub fn open(program: &str, args: &[String], env: &[(String, String)], size: (u16, u16), screen: Screen, wake: impl Fn() + Send + 'static) -> Result<Running, String> {
+        *screen.lock().unwrap() = vt100::Parser::new(nz(size.0), nz(size.1), scrollback());
+        // The pseudo console and the program are created on a helper thread,
+        // away from the window's own thread.
+        let (program, args, env) = (program.to_string(), args.to_vec(), env.to_vec());
+        let made = std::thread::spawn(move || {
+            let pair = native_pty_system()
+                .openpty(PtySize { rows: size.0, cols: size.1, pixel_width: 0, pixel_height: 0 })
+                .map_err(|e| tf!("Terminal konnte nicht geöffnet werden: {e}", "Terminal could not be opened: {e}"))?;
+            let mut cmd = CommandBuilder::new(&program);
+            cmd.args(&args);
+            if let Some(home) = dirs::home_dir() {
+                cmd.cwd(home);
+            }
+            cmd.env("TERM", "xterm-256color");
+            for (k, v) in &env {
+                cmd.env(k, v);
+            }
+            let child = pair
+                .slave
+                .spawn_command(cmd)
+                .map_err(|e| tf!("{program} konnte nicht gestartet werden: {e}", "{program} could not be started: {e}"))?;
+            drop(pair.slave);
+            Ok::<_, String>((pair.master, child))
+        })
+        .join()
+        .unwrap_or_else(|_| Err(t!("Das Terminal konnte nicht gestartet werden", "The terminal could not be started").into()));
+        let (master, child) = made?;
+        let reader = master.try_clone_reader();
+        let writer = Arc::new(Mutex::new(master.take_writer().ok()));
+        if let Ok(mut reader) = reader {
+            let parser = screen.clone();
+            let writer = writer.clone();
+            std::thread::spawn(move || {
+                let mut buf = [0u8; 16 * 1024];
+                loop {
+                    match reader.read(&mut buf) {
+                        Ok(0) | Err(_) => break,
+                        Ok(n) => {
+                            let bytes = &buf[..n];
+                            if std::env::var_os("SSHC_TRACE").is_some() {
+                                eprintln!("[pty {n}] {:?}", String::from_utf8_lossy(bytes));
+                            }
+                            let mut p = parser.lock().unwrap();
+                            p.process(bytes);
+                            // Answer "where is the cursor?"; the Windows console waits for it.
+                            if bytes.windows(4).any(|w| w == b"\x1b[6n") {
+                                let (r, c) = p.screen().cursor_position();
+                                if let Some(w) = writer.lock().unwrap().as_mut() {
+                                    // One single write: the console doesn't recognise a reply split in pieces.
+                                    let reply = format!("\x1b[{};{}R", r + 1, c + 1);
+                                    let res = w.write_all(reply.as_bytes()).and_then(|_| w.flush());
+                                    if std::env::var_os("SSHC_TRACE").is_some() {
+                                        eprintln!("[dsr reply {r},{c}] {res:?}");
+                                    }
+                                }
+                            }
+                            drop(p);
+                            wake();
+                        }
+                    }
+                }
+                wake();
+            });
+        }
+        Ok(Running { screen, writer, master: Some(master), child: Some(child), size })
+    }
+
+    /// Its exit code once it has ended.
+    pub fn ended(&mut self) -> Option<u32> {
+        let child = self.child.as_mut()?;
+        child.try_wait().ok().flatten().map(|s| s.exit_code())
+    }
+}
+
+impl Drop for Running {
+    /// Unless a tab has taken it over, the program goes with it.
+    fn drop(&mut self) {
+        if let Some(mut c) = self.child.take() {
+            let _ = c.kill();
+            *self.writer.lock().unwrap() = None;
+        }
+    }
+}
+
+/// Everything written to the screen up to the cursor, the part scrolled away included.
+/// A line broken at the right edge is one line again.
+pub fn all_text(p: &mut vt100::Parser) -> String {
+    joined(&all_rows(p).0)
+}
+
+/// The rows up to the cursor, each with whether it goes on in the next one; and how many of
+/// them have scrolled away.
+fn all_rows(p: &mut vt100::Parser) -> (Vec<(String, bool)>, usize) {
+    let s = p.screen_mut();
+    let (rows, cols) = (usize::from(s.size().0.get()), s.size().1.get());
+    let (row, col) = (usize::from(s.cursor_position().0), usize::from(s.cursor_position().1));
+    let (view, len) = (s.scrollback(), s.scrollback_len());
+    let mut lines: Vec<(String, bool)> = Vec::new();
+    let mut at = 0;
+    while at < len {
+        s.set_scrollback(len - at);
+        let n = rows.min(len - at);
+        let part: Vec<String> = s.rows(0, cols).take(n).collect();
+        lines.extend(part.into_iter().enumerate().map(|(i, t)| (t, s.row_wrapped(i as u16))));
+        at += n;
+    }
+    s.set_scrollback(0);
+    let mut now: Vec<String> = s.rows(0, cols).collect();
+    let last = now.iter().rposition(|t| !t.is_empty()).unwrap_or(0).max(row);
+    now.truncate(last + 1);
+    // The blanks before the cursor belong to a question ("Password: ").
+    if last == row {
+        let blanks = col.saturating_sub(now[row].chars().count());
+        now[row].push_str(&" ".repeat(blanks));
+    }
+    lines.extend(now.into_iter().enumerate().map(|(i, t)| (t, s.row_wrapped(i as u16))));
+    s.set_scrollback(view);
+    (lines, len)
+}
+
+fn joined(rows: &[(String, bool)]) -> String {
+    let mut out = String::new();
+    for (i, (t, goes_on)) in rows.iter().enumerate() {
+        out.push_str(t);
+        if !goes_on && i + 1 < rows.len() {
+            out.push('\n');
+        }
+    }
+    out
+}
+
+/// The line the cursor stands in, and whether the cursor is behind something in it.
+pub fn open_line(p: &mut vt100::Parser) -> Option<String> {
+    let s = p.screen();
+    let (row, col) = s.cursor_position();
+    let text = s.rows(0, s.size().1.get()).nth(usize::from(row)).unwrap_or_default();
+    (col > 0 && !text.trim().is_empty()).then(|| text.trim().to_string())
+}
+
+/// Writes the screen anew in another size, no line cut off at the new right edge. `before`
+/// comes above it, out of the screen: a Windows computer clears that when it signs in, and
+/// draws by position. `console`: so does the Windows console on this side; it only knows of
+/// what is on the screen, so the rest stays above too. True if there is something above.
+fn write_anew(p: &mut vt100::Parser, before: &str, (rows, cols): (u16, u16), console: bool) -> bool {
+    // What fills the whole screen draws itself anew.
+    if p.screen().alternate_screen() {
+        p.screen_mut().set_size(nz(rows), nz(cols));
+        return false;
+    }
+    let modes = p.screen().input_mode_formatted();
+    let (had, gone) = all_rows(p);
+    let (gone, had) = had.split_at(if console { gone } else { 0 });
+    let above: Vec<String> = [before.trim_end().to_string(), joined(gone)].into_iter().filter(|t| !t.is_empty()).collect();
+    *p = vt100::Parser::new(nz(rows), nz(cols), scrollback());
+    let mut write = |t: &str| p.process(t.replace('\n', "\r\n").as_bytes());
+    if !above.is_empty() {
+        write(&above.join("\n"));
+        write(&"\n".repeat(rows.into()));
+        write("\x1b[H");
+    }
+    write(&joined(had));
+    write(&modes);
+    !above.is_empty()
+}
+
+/// Moves the view up as far as the cursor stays in it, so that what is above the screen can
+/// be read together with it. `lowest`: how far down the cursor has been. False when that is
+/// over: no room any more, or the screen was cleared or handed to a program.
+fn look_above(p: &mut vt100::Parser, lowest: &mut u16) -> bool {
+    let s = p.screen_mut();
+    if s.hide_cursor() && !s.alternate_screen() {
+        // The Windows console is drawing: the cursor is anywhere.
+        return true;
+    }
+    let row = s.cursor_position().0;
+    *lowest = row.max(*lowest);
+    let room = if s.alternate_screen() || row + 3 < *lowest { 0 } else { s.size().0.get() - 1 - row };
+    s.set_scrollback(room.into());
+    room > 0
+}
+
 impl Session {
     pub fn spawn(
         ctx: &egui::Context,
@@ -190,36 +399,7 @@ impl Session {
         program: String,
         args: Vec<String>,
     ) -> Session {
-        let size = (24u16, 80u16);
-        let parser = Arc::new(Mutex::new(vt100::Parser::new(nz(size.0), nz(size.1), scrollback())));
-        let mut s = Session {
-            title,
-            host_id,
-            program,
-            args,
-            parser,
-            writer: Arc::new(Mutex::new(None)),
-            master: None,
-            child: None,
-            exited: false,
-            error: None,
-            size,
-            scroll_accum: 0.0,
-            bar_grab: None,
-            sel: None,
-            mouse_held: None,
-            mouse_cell: None,
-            opened: std::time::Instant::now(),
-            ok_noted: false,
-            embed: None,
-            vnc: None,
-            rustdesk: None,
-            rdp: None,
-            web: None,
-            env: Vec::new(),
-        };
-        s.start(ctx);
-        s
+        Session::spawn_env(ctx, title, host_id, program, args, Vec::new())
     }
 
     /// Like `spawn`, with extra environment variables for the program.
@@ -295,38 +475,17 @@ impl Session {
             rdp: None,
             web: None,
             env: Vec::new(),
+            before: None,
+            start_shell: false,
+            above: None,
         }
     }
 
     /// A tab that shows another program's window (Remote Desktop) instead of a terminal.
     pub fn window(title: String, host_id: Option<u64>, embed: crate::embed::Embedded) -> Session {
-        let size = (24u16, 80u16);
-        Session {
-            title,
-            host_id,
-            program: String::new(),
-            args: Vec::new(),
-            parser: Arc::new(Mutex::new(vt100::Parser::new(nz(size.0), nz(size.1), 0))),
-            writer: Arc::new(Mutex::new(None)),
-            master: None,
-            child: None,
-            exited: false,
-            error: None,
-            size,
-            scroll_accum: 0.0,
-            bar_grab: None,
-            sel: None,
-            mouse_held: None,
-            mouse_cell: None,
-            opened: std::time::Instant::now(),
-            ok_noted: false,
-            embed: Some(embed),
-            vnc: None,
-            rustdesk: None,
-            rdp: None,
-            web: None,
-            env: Vec::new(),
-        }
+        let mut s = Session::window_like(title, host_id);
+        s.embed = Some(embed);
+        s
     }
 
     /// Display-only session with fixed text, used for the screenshot preview.
@@ -344,117 +503,50 @@ impl Session {
             let len = p.screen().scrollback_len();
             p.screen_mut().set_scrollback(if earlier > 0 { len / 2 } else { 0 });
         }
-        Session {
-            title,
-            host_id: None,
-            program: String::new(),
-            args: Vec::new(),
-            parser,
-            writer: Arc::new(Mutex::new(None)),
-            master: None,
-            child: None,
-            exited: false,
-            error: None,
-            size: (30, 110),
-            scroll_accum: 0.0,
-            bar_grab: None,
-            sel: None,
-            mouse_held: None,
-            mouse_cell: None,
-            opened: std::time::Instant::now(),
-            ok_noted: false,
-            embed: None,
-            vnc: None,
-            rustdesk: None,
-            rdp: None,
-            web: None,
-            env: Vec::new(),
-        }
+        let mut s = Session::window_like(title, None);
+        s.parser = parser;
+        s.size = (30, 110);
+        s
+    }
+
+    /// Goes on with a program that has been running without a tab (`gather`). `args` are
+    /// for connecting again later. `finished`: its command is through and a line end starts
+    /// the login shell (`model::run_then_wait`).
+    pub fn adopt(title: String, host_id: Option<u64>, program: String, args: Vec<String>, env: Vec<(String, String)>, running: Running, finished: bool) -> Session {
+        let mut s = Session::window_like(title, host_id);
+        (s.program, s.args, s.env) = (program, args, env);
+        crate::askpass::hold(&s.env);
+        s.before = Some(String::new());
+        s.start_shell = finished;
+        s.hold(running);
+        s
+    }
+
+    /// Shows `text` above everything this session writes.
+    pub fn put_before(&mut self, text: String) {
+        self.before = Some(text);
+    }
+
+    pub fn screen(&self) -> &Screen {
+        &self.parser
+    }
+
+    fn hold(&mut self, mut r: Running) {
+        self.parser = r.screen.clone();
+        self.writer = r.writer.clone();
+        self.master = r.master.take();
+        self.child = r.child.take();
+        self.size = r.size;
     }
 
     pub fn start(&mut self, ctx: &egui::Context) {
         self.exited = false;
         self.error = None;
-        {
-            let mut p = self.parser.lock().unwrap();
-            *p = vt100::Parser::new(nz(self.size.0), nz(self.size.1), scrollback());
-        }
-        // The pseudo console and the program are created on a helper thread,
-        // away from the window's own thread.
-        let (program, args, size, env) = (self.program.clone(), self.args.clone(), self.size, self.env.clone());
-        let made = std::thread::spawn(move || {
-            let pair = native_pty_system()
-                .openpty(PtySize { rows: size.0, cols: size.1, pixel_width: 0, pixel_height: 0 })
-                .map_err(|e| tf!("Terminal konnte nicht geöffnet werden: {e}", "Terminal could not be opened: {e}"))?;
-            let mut cmd = CommandBuilder::new(&program);
-            cmd.args(&args);
-            if let Some(home) = dirs::home_dir() {
-                cmd.cwd(home);
-            }
-            cmd.env("TERM", "xterm-256color");
-            for (k, v) in &env {
-                cmd.env(k, v);
-            }
-            let child = pair
-                .slave
-                .spawn_command(cmd)
-                .map_err(|e| tf!("{program} konnte nicht gestartet werden: {e}", "{program} could not be started: {e}"))?;
-            drop(pair.slave);
-            Ok::<_, String>((pair.master, child))
-        })
-        .join()
-        .unwrap_or_else(|_| Err(t!("Das Terminal konnte nicht gestartet werden", "The terminal could not be started").into()));
-        let (master, child) = match made {
-            Ok(m) => m,
-            Err(e) => {
-                self.fail(e);
-                return;
-            }
-        };
-        struct Pair {
-            master: Box<dyn MasterPty + Send>,
-        }
-        let pair = Pair { master };
-        let reader = pair.master.try_clone_reader();
-        self.writer = Arc::new(Mutex::new(pair.master.take_writer().ok()));
-        self.master = Some(pair.master);
-        self.child = Some(child);
-
-        if let Ok(mut reader) = reader {
-            let parser = self.parser.clone();
-            let writer = self.writer.clone();
-            let ctx = ctx.clone();
-            std::thread::spawn(move || {
-                let mut buf = [0u8; 16 * 1024];
-                loop {
-                    match reader.read(&mut buf) {
-                        Ok(0) | Err(_) => break,
-                        Ok(n) => {
-                            let bytes = &buf[..n];
-                            if std::env::var_os("SSHC_TRACE").is_some() {
-                                eprintln!("[pty {n}] {:?}", String::from_utf8_lossy(bytes));
-                            }
-                            let mut p = parser.lock().unwrap();
-                            p.process(bytes);
-                            // Answer "where is the cursor?"; the Windows console waits for it.
-                            if bytes.windows(4).any(|w| w == b"\x1b[6n") {
-                                let (r, c) = p.screen().cursor_position();
-                                if let Some(w) = writer.lock().unwrap().as_mut() {
-                                    // One single write: the console doesn't recognise a reply split in pieces.
-                                    let reply = format!("\x1b[{};{}R", r + 1, c + 1);
-                                    let res = w.write_all(reply.as_bytes()).and_then(|_| w.flush());
-                                    if std::env::var_os("SSHC_TRACE").is_some() {
-                                        eprintln!("[dsr reply {r},{c}] {res:?}");
-                                    }
-                                }
-                            }
-                            drop(p);
-                            ctx.request_repaint();
-                        }
-                    }
-                }
-                ctx.request_repaint();
-            });
+        crate::askpass::begin(&self.env);
+        let ctx = ctx.clone();
+        match Running::open(&self.program, &self.args, &self.env, self.size, self.parser.clone(), move || ctx.request_repaint()) {
+            Ok(r) => self.hold(r),
+            Err(e) => self.fail(e),
         }
     }
 
@@ -565,17 +657,26 @@ impl Session {
         }
     }
 
-    fn resize(&mut self, rows: u16, cols: u16) {
-        if (rows, cols) == self.size || rows < 2 || cols < 10 {
+    pub(crate) fn resize(&mut self, rows: u16, cols: u16) {
+        if rows < 2 || cols < 10 || ((rows, cols) == self.size && self.before.is_none()) {
             return;
         }
         self.size = (rows, cols);
-        self.parser.lock().unwrap().screen_mut().set_size(nz(rows), nz(cols));
+        {
+            let mut p = self.parser.lock().unwrap();
+            match self.before.take() {
+                Some(text) => self.above = write_anew(&mut p, &text, (rows, cols), cfg!(windows)).then_some(0),
+                None => p.screen_mut().set_size(nz(rows), nz(cols)),
+            }
+        }
         if let Some(m) = &self.master {
             let res = m.resize(PtySize { rows, cols, pixel_width: 0, pixel_height: 0 });
             if std::env::var_os("SSHC_TRACE").is_some() {
                 eprintln!("[resize {rows}x{cols}] {res:?}");
             }
+        }
+        if std::mem::take(&mut self.start_shell) {
+            self.write(b"\r");
         }
     }
 
@@ -690,6 +791,7 @@ impl Session {
             if let (true, Some(g), Some(pos)) = (held, BarGeometry::of(bar, rows as usize, len, p.screen().scrollback()), bar_response.interact_pointer_pos()) {
                 let grab = *self.bar_grab.get_or_insert(if g.thumb.contains(pos) { pos.y - g.thumb.top() } else { g.thumb.height() / 2.0 });
                 p.screen_mut().set_scrollback(g.offset_at(pos.y - grab));
+                self.above = None;
             }
             if !held {
                 self.bar_grab = None;
@@ -707,17 +809,20 @@ impl Session {
                     let mut p = self.parser.lock().unwrap();
                     let cur = p.screen().scrollback() as i64;
                     p.screen_mut().set_scrollback((cur + lines).max(0) as usize);
+                    self.above = None;
                 }
             }
         }
 
         let painter = ui.painter_at(rect);
         painter.rect_filled(rect, 0.0, theme::TERM_BG());
-        let parser = self.parser.lock().unwrap();
+        let mut parser = self.parser.lock().unwrap();
+        self.above = self.above.and_then(|mut lowest| look_above(&mut parser, &mut lowest).then_some(lowest));
         let screen = parser.screen();
         let (srows, scols) = screen.size();
         let (srows, scols) = (srows.get(), scols.get());
-        let scrolled = screen.scrollback() > 0;
+        let above = if self.above.is_some() { screen.scrollback() as u16 } else { 0 };
+        let scrolled = screen.scrollback() > 0 && self.above.is_none();
         for r in 0..srows {
             let y = origin.y + r as f32 * ch;
             let mut run = String::new();
@@ -807,6 +912,7 @@ impl Session {
 
         if !screen.hide_cursor() && !scrolled && !self.exited {
             let (cr, cc) = screen.cursor_position();
+            let cr = cr + above;
             let crect = Rect::from_min_size(
                 Pos2::new(origin.x + cc as f32 * cw, origin.y + cr as f32 * ch),
                 Vec2::new(cw, ch),
@@ -972,6 +1078,7 @@ impl Session {
 
 impl Drop for Session {
     fn drop(&mut self) {
+        crate::askpass::end(&self.env);
         self.kill();
     }
 }
@@ -1315,5 +1422,66 @@ mod scrollback_tests {
         assert_eq!(scrollback_rows(Some(0)), SCROLLBACK_MAX);
         assert_eq!(scrollback_rows(Some(800)), 800);
         assert_eq!(scrollback_rows(Some(1_000_000)), SCROLLBACK_MAX);
+    }
+}
+
+#[cfg(test)]
+mod carry_tests {
+    use super::*;
+
+    fn screen(rows: u16, cols: u16) -> vt100::Parser {
+        vt100::Parser::new(nz(rows), nz(cols), 1000)
+    }
+
+    /// Text and blanks survive any change of the width, scrolled away or not.
+    #[test]
+    fn a_new_size_cuts_nothing_off() {
+        let lines: Vec<String> = (0..50).map(|n| format!("{n} {} ende{n}", "x".repeat(130))).collect();
+        let mut p = screen(20, 120);
+        p.process(lines.join("\r\n").as_bytes());
+        p.process(b"\r\n\r\nPassword: ");
+        let text = format!("{}\n\nPassword: ", lines.join("\n"));
+        assert_eq!(all_text(&mut p), text);
+        for size in [(10, 40), (30, 100), (60, 200)] {
+            assert!(!write_anew(&mut p, "", size, false));
+            assert_eq!(all_text(&mut p), text, "{size:?}");
+        }
+        assert_eq!(open_line(&mut p).as_deref(), Some("Password:"));
+        // With the Windows console: what was on its screen is on the new one, from the top,
+        // so that it draws over the same; the rest is above.
+        let mut p = screen(20, 160);
+        p.process((0..50).map(|n| format!("zeile {n}")).collect::<Vec<_>>().join("\r\n").as_bytes());
+        assert!(write_anew(&mut p, "", (30, 100), true));
+        assert!(p.screen().contents().starts_with("zeile 30\n") && p.screen().cursor_position().0 == 19);
+        assert_eq!(all_text(&mut p).lines().filter(|l| l.starts_with("zeile ")).count(), 50);
+        assert!(look_above(&mut p, &mut 0) && p.screen().contents().starts_with("zeile 20\n"));
+    }
+
+    /// A Windows computer clears the screen when it signs in: the old text stays, and is
+    /// seen above the new prompt until there is no room for it.
+    #[test]
+    fn what_was_before_outlives_a_cleared_screen() {
+        let mut p = screen(24, 80);
+        write_anew(&mut p, "alt eins\nalt zwei\n", (8, 40), false);
+        p.process(b"\x1b[2J\x1b[H\x1b[?25hC:\\>");
+        assert_eq!(all_text(&mut p), "alt eins\nalt zwei\nC:\\>");
+        let mut lowest = 0;
+        assert!(look_above(&mut p, &mut lowest));
+        assert_eq!(p.screen().contents(), "alt eins\nalt zwei\nC:\\>");
+        for n in 0..6 {
+            p.process(format!("\r\n{n}").as_bytes());
+            assert!(look_above(&mut p, &mut lowest));
+            assert!(p.screen().contents().ends_with(&n.to_string()), "the cursor stays in view");
+        }
+        p.process(b"\r\n6");
+        assert!(!look_above(&mut p, &mut lowest) && p.screen().scrollback() == 0);
+        // Cleared by hand: the old text doesn't come back into view.
+        let mut p = screen(24, 80);
+        write_anew(&mut p, "alt", (8, 40), false);
+        p.process(b"1\r\n2\r\n3\r\n4\r\n5");
+        assert!(look_above(&mut p, &mut { 0 }));
+        let mut lowest = 4;
+        p.process(b"\x1b[2J\x1b[H$ ");
+        assert!(!look_above(&mut p, &mut lowest) && !p.screen().contents().contains("alt"));
     }
 }

@@ -192,6 +192,17 @@ enum TopNote {
         return c
     }
 
+    /// The same once nothing is opening or closing any more: a question shown over a screen
+    /// that is just opening gets stuck half way and hears no tap.
+    @MainActor static func settledTop() async -> UIViewController? {
+        for _ in 0..<50 {
+            guard let c = top else { return nil }
+            if !c.isBeingPresented, !c.isBeingDismissed, c.transitionCoordinator == nil { return c }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        return top
+    }
+
     /// A sheet, a remote screen or a question is open: another one can't be shown over it.
     static var covered: Bool { top?.presentingViewController != nil }
 

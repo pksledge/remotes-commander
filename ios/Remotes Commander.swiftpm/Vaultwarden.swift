@@ -35,8 +35,18 @@ enum Vaultwarden {
         case pbkdf2(rounds: Int)
         case argon2id(rounds: Int, mib: Int, lanes: Int)
 
+        /// Less work than is usual today: under 100,000 rounds, or for Argon2 under 16 MiB
+        /// (under 46 MiB with a single round).
+        var weak: Bool {
+            switch self {
+            case .pbkdf2(let rounds): return rounds < 100_000
+            case .argon2id(let rounds, let mib, _): return rounds < 2 ? mib < 46 : mib < 16
+            }
+        }
+
         /// A server could otherwise ask for a key made in one round, or for all memory.
-        init(_ v: Any?) throws {
+        /// `weakOk`: the person has allowed a weakly protected vault in the settings.
+        init(_ v: Any?, weakOk: Bool) throws {
             func n(_ k: String, _ standard: Int) -> Int { (get(v, k) as? Int) ?? standard }
             let bad = Trouble(tr("Der Server nennt unzulässige Werte für den Schlüssel.", "The server names inadmissible values for the key."))
             switch n("kdf", 0) {
@@ -49,6 +59,15 @@ enum Vaultwarden {
                 guard (1...20).contains(rounds), (15...1024).contains(mib), (1...16).contains(lanes) else { throw bad }
                 self = .argon2id(rounds: rounds, mib: mib, lanes: lanes)
             default: throw bad
+            }
+            if weak && !weakOk {
+                let how: String
+                switch self {
+                case .pbkdf2(let rounds): how = tr("PBKDF2 mit \(rounds) Runden", "PBKDF2 with \(rounds) rounds")
+                case .argon2id(let rounds, let mib, _): how = tr("Argon2 mit \(mib) MiB, Runden: \(rounds)", "Argon2 with \(mib) MiB, rounds: \(rounds)")
+                }
+                throw Trouble(tr("Dieser Tresor ist nur schwach geschützt (\(how)). Es wurde nichts angemeldet. Im Web-Tresor unter Kontoeinstellungen › Sicherheit › Schlüssel lässt sich das erhöhen; zulassen unter Einstellungen › Sicherheit und Freigaben.",
+                                 "This vault is only weakly protected (\(how)). Nothing was signed in. It can be raised in the web vault under Account settings › Security › Keys; allow it under Settings › Security and sharing."))
             }
         }
 
@@ -298,6 +317,8 @@ enum Vaultwarden {
         var code: String?
         /// What the server gave this device after an earlier code: no new one is needed.
         var trusted: String?
+        /// A vault that is only weakly protected is opened as well (Safety.weakVaultOk).
+        var weakOk = false
     }
 
     /// An open vault: the entries and what reads them anew.
@@ -403,7 +424,7 @@ enum Vaultwarden {
         var (status, v) = try await ask(base, "/identity/accounts/prelogin", json: ["email": email])
         if status == 404 { (status, v) = try await ask(base, "/api/accounts/prelogin", json: ["email": email]) }
         guard status == 200, v is [String: Any] else { throw Trouble(refusal(status, v)) }
-        let master = try Kdf(v).masterKey(s.password, email: email)
+        let master = try Kdf(v, weakOk: s.weakOk).masterKey(s.password, email: email)
         try Task.checkCancellation()
         var form = [("grant_type", "password"), ("username", email), ("password", passwordHash(master, s.password)), ("scope", "api offline_access"),
                     ("client_id", "mobile"), ("deviceType", "1"), ("deviceIdentifier", s.device), ("deviceName", "Remotes! Commander")]

@@ -26,8 +26,9 @@ enum WakeRelay {
         said.hasPrefix("Weckpaket") || said.hasPrefix("Wake packet")
     }
 
-    /// Wakes `target` through `relay`; returns what to tell the person.
-    @MainActor static func wake(_ target: Host, via relay: Host, app: AppState) async -> String {
+    /// Wakes `target` through `relay`; returns what to tell the person. `quiet`: nobody is
+    /// there to be asked whether a new wake host is the right one (a shortcut).
+    @MainActor static func wake(_ target: Host, via relay: Host, app: AppState, quiet: Bool = false) async -> String {
         guard let mac = WakePlan.macHex(target.mac) else {
             return tr("Die MAC-Adresse „\(target.mac)“ ist nicht lesbar (erwartet z. B. 00:11:22:33:44:55).", "The MAC address “\(target.mac)” is not readable (expected e.g. 00:11:22:33:44:55).")
         }
@@ -56,11 +57,21 @@ enum WakeRelay {
                 continue
             }
             let pattern = KnownHosts.pattern(host: t.host, port: t.port)
-            let known = app.knownHosts
-            let learn: @Sendable (String) -> Void = { line in
-                Task { @MainActor in app.learnHostKey(line) }
+            var outcome = Outcome.timedOut
+            // Once more after a new wake host was confirmed. The time limit is that of each
+            // sign-in; it does not run while the person looks the fingerprint up.
+            for _ in 0..<2 {
+                let check = HostKeyCheck(pattern: pattern, known: app.knownHosts, ask: !quiet || app.vault.safety.acceptsNewServers)
+                outcome = await run(command, host: t.host, port: t.port, user: t.user, key: t.key, password: password, check: check)
+                guard var q = check.question else { break }
+                if quiet && q.otherKind { break }
+                q.name = relay.displayName
+                do { _ = try await NewServer.settle(q) } catch {
+                    outcome = .failed(error.localizedDescription)
+                    break
+                }
             }
-            switch await run(command, host: t.host, port: t.port, user: t.user, key: t.key, password: password, pattern: pattern, known: known, learn: learn) {
+            switch outcome {
             case .output(let out):
                 if out.contains(WakePlan.done) {
                     return tr("Weckpaket für \(target.displayName) (\(WakePlan.pretty(mac))) über \(relay.displayName) gesendet. Ein Rechner braucht meist 10 bis 30 Sekunden, bis er antwortet.", "Wake packet for \(target.displayName) (\(WakePlan.pretty(mac))) sent via \(relay.displayName). A computer usually takes 10 to 30 seconds to respond.")
@@ -88,7 +99,7 @@ enum WakeRelay {
         guard let id = relayId, let relay = app.vault.host(id), relay.id != h.id else {
             return (false, before + tr("Es ist kein Weckhost gewählt (Einstellungen › Aufwecken).", "No wake host is chosen (Settings › Wake)."))
         }
-        let said = await wake(h, via: relay, app: app)
+        let said = await wake(h, via: relay, app: app, quiet: true)
         return (wasSent(said), before + said)
     }
 
@@ -162,16 +173,14 @@ enum WakeRelay {
 
     /// Signs in, runs the command, returns its output – or gives up after
     /// `signInSeconds` without waiting for the sign-in, which does not hear "cancel".
-    /// The host key is checked as the terminal does: known → go on, new → remember,
-    /// changed → refuse.
+    /// The host key is checked as the terminal does: known → go on, new → ask, changed → refuse.
     private nonisolated static func run(_ command: String, host: String, port: Int, user: String, key: StoredKey?, password: String?,
-                                        pattern: String, known: String, learn: @escaping @Sendable (String) -> Void) async -> Outcome {
+                                        check: HostKeyCheck) async -> Outcome {
         await withCheckedContinuation { (done: CheckedContinuation<Outcome, Never>) in
             let once = OnceFlag()
             let finish: @Sendable (Outcome) -> Void = { o in if once.first() { done.resume(returning: o) } }
             Task {
                 do {
-                    let check = HostKeyCheck(pattern: pattern, known: known, onNew: learn)
                     let auth = try TerminalSession.authMethod(user: user, key: key, password: password)
                     let client = try await SSHClient.connect(host: host, port: port, authenticationMethod: auth, hostKeyValidator: .custom(check), reconnect: .never)
                     // A missing python3 says so on stderr, which Citadel reports as an error.

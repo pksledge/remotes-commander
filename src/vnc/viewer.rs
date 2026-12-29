@@ -24,6 +24,8 @@ pub struct Viewer {
     /// The server's pointer, once it sent one: hotspot, size and picture (None while
     /// hidden). Until then the local pointer shows.
     pointer: Option<RemotePointer>,
+    /// Which way the clipboard goes.
+    pub clipboard: crate::safety::VncClipboard,
 }
 
 struct RemotePointer {
@@ -39,7 +41,7 @@ const MAX_CLICKS_PER_FRAME: i32 = 10;
 
 impl Viewer {
     pub fn new(shared: Arc<Shared>, scaling: String) -> Self {
-        Viewer { shared, tex: None, tex_size: [0, 0], scaling, last_mask: 0, held: keysym::Held::default(), scroll: Vec2::ZERO, pointer: None }
+        Viewer { shared, tex: None, tex_size: [0, 0], scaling, last_mask: 0, held: keysym::Held::default(), scroll: Vec2::ZERO, pointer: None, clipboard: crate::safety::VncClipboard::In }
     }
 
     /// The desktop name, for the tab title.
@@ -261,7 +263,9 @@ impl Viewer {
                 }
                 egui::Event::Paste(text) => {
                     // Our clipboard first, so the server pastes what was copied here.
-                    self.shared.send(Input::Cut(text));
+                    if self.clipboard != crate::safety::VncClipboard::Off {
+                        self.shared.send(Input::Cut(text));
+                    }
                     self.sync_modifiers(keysym::Held::from_modifiers(now));
                     self.tap('v' as u32);
                 }

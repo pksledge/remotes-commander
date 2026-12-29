@@ -320,6 +320,8 @@ pub struct Events {
     pub fatal: Option<i32>,
     pub logon_error: Option<i32>,
     pub warning: Option<i32>,
+    /// Windows is asking whether to trust the computer (its certificate).
+    pub question: bool,
 }
 
 type Shared = std::sync::Arc<std::sync::Mutex<Events>>;
@@ -415,13 +417,19 @@ unsafe extern "system" fn sink_invoke(
         match id {
             2 => e.connected = true,
             3 => e.login_complete = true,
-            4 => e.disconnected = Some(first().unwrap_or(0)),
+            4 => {
+                e.disconnected = Some(first().unwrap_or(0));
+                e.question = false;
+            }
             10 => e.fatal = first(),
             11 => e.warning = first(),
+            18 => e.question = true,
+            19 => e.question = false,
             22 => e.logon_error = first(),
             _ => {}
         }
-        if matches!(id, 2 | 3 | 4 | 10 | 11 | 22) || std::env::var_os("VM_DEBUG").is_some() {
+        // 18 and 19: Windows' question about the computer's certificate came up and is answered.
+        if matches!(id, 2 | 3 | 4 | 10 | 11 | 18 | 19 | 22) || std::env::var_os("VM_DEBUG").is_some() {
             crate::embed::log_line(&format!("RDP-Ereignis {id} ({:?})", first()));
         }
     }
@@ -484,6 +492,7 @@ pub fn reason_text(code: i32) -> Option<&'static str> {
         1 | 2 => t!("Die Sitzung wurde beendet.", "The session has ended."),
         3 => t!("Der entfernte Rechner hat die Sitzung beendet.", "The remote computer ended the session."),
         260 | 520 => t!("Der Name des Rechners wurde nicht gefunden (DNS).", "The computer's name was not found (DNS)."),
+        263 => t!("Nicht verbunden: Dem Zertifikat des Rechners wurde nicht vertraut.", "Not connected: the computer's certificate was not trusted."),
         264 | 516 | 772 | 1028 => t!("Der Rechner antwortet nicht auf dem Remotedesktop-Port. Ist Remotedesktop dort eingeschaltet und die Adresse richtig?", "The computer does not respond on the Remote Desktop port. Is Remote Desktop enabled there and the address correct?"),
         262 | 518 | 774 => t!("Zu wenig Arbeitsspeicher.", "Not enough memory."),
         1030 | 2056 | 3334 => t!("Sicherheitsfehler beim Aufbau der Verbindung (Verschlüsselung).", "Security error while establishing the connection (encryption)."),
@@ -859,6 +868,29 @@ impl EmbeddedSession {
         crate::embed::log_line(&format!("RDP {text}"));
     }
 
+    /// True while Windows asks whether to trust the computer – and sees to it that the
+    /// question is on the screen: Windows shows such a dialog only once no message waits
+    /// for the program, which never happens while something in our window keeps moving.
+    /// The main window is blocked by then, so an unseen question looks like a hang.
+    pub fn question_shown(&self, top: isize) -> bool {
+        if !self.events.lock().map(|e| e.question).unwrap_or(false) {
+            return false;
+        }
+        unsafe {
+            let main = HWND(top as *mut c_void);
+            let dialog = GetLastActivePopup(main);
+            if dialog != main && !dialog.is_invalid() && !IsWindowVisible(dialog).as_bool() {
+                let mut class = [0u16; 16];
+                let n = GetClassNameW(dialog, &mut class).max(0) as usize;
+                if String::from_utf16_lossy(&class[..n]) == "#32770" {
+                    let _ = ShowWindow(dialog, SW_SHOW);
+                    crate::embed::log_line("RDP Zertifikatsfrage sichtbar gemacht");
+                }
+            }
+        }
+        true
+    }
+
     pub fn connect(&mut self) -> bool {
         self.last_reason = None;
         *self.events.lock().unwrap() = Events::default();
@@ -1096,6 +1128,12 @@ pub struct RdpSettings {
     pub tcp_connect_timeout: u32,
 }
 
+/// AuthenticationLevel 2: a computer that can't prove who it is (its certificate isn't
+/// trusted here) gets the password only after the person said yes in Windows' own
+/// question. (NLA's handshake runs before the question; that order is Windows' own.)
+/// 0 would connect without a word, 1 refuses every self-signed certificate.
+const ASK_WHEN_UNPROVEN: u32 = 2;
+
 impl Default for RdpSettings {
     fn default() -> Self {
         Self {
@@ -1136,7 +1174,7 @@ impl Default for RdpSettings {
             compression: true,
             auto_reconnect: true,
             max_reconnect_attempts: 3,
-            authentication_level: 0,
+            authentication_level: ASK_WHEN_UNPROVEN,
             public_mode: false,
             restricted_admin: false,
             remote_guard: false,
@@ -1194,5 +1232,26 @@ impl RdpSettings {
             8 | 15 | 16 | 24 => self.color_depth,
             _ => 32,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A computer that can't prove who it is gets no password without the person's yes.
+    /// (The control does not give the value back; that it works shows in its event 18.)
+    #[test]
+    fn an_unproven_computer_is_asked_about() {
+        assert_eq!(RdpSettings::default().authentication_level, 2);
+        assert_eq!(RdpSettings::for_test(RdpSettings::default()).authentication_level, 2);
+    }
+
+    /// "No" to the question ends the tab with a reason a person understands, and does not
+    /// open the sign-in form again (which would lead straight back to the same computer).
+    #[test]
+    fn no_to_the_question_is_no_refused_sign_in() {
+        assert!(reason_text(263).is_some_and(|t| t.contains("vertraut") || t.contains("trusted")));
+        assert!(!is_sign_in_reason(263));
     }
 }

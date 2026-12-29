@@ -25,7 +25,6 @@ struct SettingsView: View {
     @EnvironmentObject var app: AppState
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var path: [AppSection] = []
-    @EnvironmentObject var lock: AppLock
     @State private var showCreate = false
     @State private var showPicker = false
     @State private var importItem: ImportItem?
@@ -113,16 +112,7 @@ struct SettingsView: View {
                          : tr("iOS hält eine App im Hintergrund nach etwa einer halben Minute an und schließt dann ihre Verbindungen. Remotes! Commander verbindet sich beim Zurückkehren von selbst neu. Laufende Befehle sichert „In tmux ausführen“ im Menü der Sitzung.", "iOS suspends an app in the background after about half a minute and then closes its connections. Remotes! Commander reconnects on its own when you return. “Run in tmux” in the session's menu keeps running commands safe."))
                 }
 
-                Section {
-                    Toggle(tr("Mit \(lock.methodName) schützen", "Protect with \(lock.methodName)"), isOn: $lock.enabled)
-                        .disabled(!lock.available)
-                } header: {
-                    Text(tr("Sicherheit", "Security"))
-                } footer: {
-                    HausFuss(lock.available
-                         ? tr("Fragt beim Öffnen und jedes Mal, wenn Sie zur App zurückkehren. Im App-Umschalter ist dann nichts zu sehen.", "Asks when the app opens and every time you return to it. Nothing is visible in the app switcher then.")
-                         : tr("Auf diesem Gerät ist weder Face ID/Touch ID noch ein Gerätecode eingerichtet.", "Neither Face ID/Touch ID nor a passcode is set up on this device."))
-                }
+                SafetySection()
 
                 Section {
                     Button {
@@ -293,15 +283,25 @@ struct ReadBackupSheet: View {
     @EnvironmentObject var app: AppState
     @Environment(\.dismiss) private var dismiss
     let data: Data
+    /// Already opened (the simulator preview).
+    var ready: BackupContents?
     var onDone: (String) -> Void
     @State private var pw = ""
     @State private var replace = false
     @State private var busy = false
     @State private var error: String?
+    /// Opened and looked through, waiting for the yes.
+    @State private var opened: BackupContents?
+    @State private var plan: ImportPlan?
+    /// The SSH entries that are asked about and wanted (ImportPlan.asked).
+    @State private var taken: Set<Int> = []
 
     var body: some View {
         NavigationStack {
             HausFormular {
+                if let plan {
+                    ImportReview(plan: plan, replace: replace, whole: !app.vault.safety.importOverviewOff, taken: $taken)
+                } else {
                 Section {
                     SecureField(tr("Passwort des Backups", "Backup password"), text: $pw, prompt: Text(verbatim: "")).beschriftet(tr("Passwort des Backups", "Backup password"))
                         .onSubmit(read)
@@ -319,14 +319,18 @@ struct ReadBackupSheet: View {
                 if let error {
                     Text(error).foregroundStyle(Haus.rotText)
                 }
+                }
             }
-            .navigationTitle(tr("Backup einlesen", "Import backup"))
+            .onAppear { if let ready, opened == nil { show(ready) } }
+            .navigationTitle(plan == nil ? tr("Backup einlesen", "Import backup") : tr("Übersicht", "Overview"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button(tr("Abbrechen", "Cancel")) { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     if busy {
                         ProgressView()
+                    } else if opened != nil {
+                        Button(tr("Übernehmen", "Import"), action: take)
                     } else {
                         Button(tr("Einlesen", "Import"), action: read).disabled(pw.isEmpty)
                     }
@@ -343,13 +347,26 @@ struct ReadBackupSheet: View {
         Task {
             do {
                 let contents = try await Task.detached { try Backup.decrypt(file, password: password) }.value
-                let summary = app.apply(contents, replace: replace)
-                dismiss()
-                onDone(tr("Backup eingelesen. ", "Backup imported. ") + summary)
+                busy = false
+                show(contents)
             } catch {
                 self.error = error.localizedDescription
                 busy = false
             }
         }
+    }
+
+    /// Shown first, unless that was switched off and nothing needs a yes of its own.
+    private func show(_ contents: BackupContents) {
+        let p = app.plan(contents, replace: replace)
+        opened = contents
+        if app.vault.safety.importOverviewOff && p.asked.isEmpty { take() } else { plan = p }
+    }
+
+    private func take() {
+        guard let contents = opened else { return }
+        let summary = app.apply(contents, replace: replace, taken: taken)
+        dismiss()
+        onDone(tr("Backup eingelesen. ", "Backup imported. ") + summary)
     }
 }

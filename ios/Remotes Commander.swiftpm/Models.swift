@@ -59,6 +59,11 @@ struct Host: Codable, Identifiable, Hashable {
     /// was woken for), and the name of the Vaultwarden entry its password is read from.
     var sleepCommand = ""
     var vaultItem = ""
+    /// Schema 11: what a Remote Desktop session may use of the device it runs on. nil: a
+    /// host from before, everything as it was. And the way the clipboard goes over VNC:
+    /// "" = as in the settings, "off", "in", "both".
+    var rdpShare: RdpShare?
+    var vncClipboard = ""
 
     init() {}
 
@@ -108,6 +113,8 @@ struct Host: Codable, Identifiable, Hashable {
         teamviewerLink = try c.decodeIfPresent(String.self, forKey: .teamviewerLink) ?? ""
         sleepCommand = try c.decodeIfPresent(String.self, forKey: .sleepCommand) ?? ""
         vaultItem = try c.decodeIfPresent(String.self, forKey: .vaultItem) ?? ""
+        rdpShare = try c.decodeIfPresent(RdpShare.self, forKey: .rdpShare)
+        vncClipboard = try c.decodeIfPresent(String.self, forKey: .vncClipboard) ?? ""
     }
 
     /// The fields that came with schema 3.
@@ -137,6 +144,16 @@ struct Host: Codable, Identifiable, Hashable {
     mutating func takeV10Fields(from other: Host) {
         sleepCommand = other.sleepCommand
         vaultItem = other.vaultItem
+    }
+
+    /// The fields that came with schema 11.
+    var hasV11Fields: Bool {
+        rdpShare != nil || !vncClipboard.isEmpty
+    }
+
+    mutating func takeV11Fields(from other: Host) {
+        rdpShare = other.rdpShare
+        vncClipboard = other.vncClipboard
     }
 
     /// The name `remoteLinks` gives the stored TeamViewer session link.
@@ -594,6 +611,8 @@ struct Vault: Codable {
     /// Schema 8: marks on SSH keys that every device follows – retired keys and keys
     /// that belong to one device (KeyMarks.swift). Synced.
     var keyMarks: [KeyMark] = []
+    /// "Sicherheit und Freigaben" (Safety.swift): this device's own choices, not synced.
+    var safety = Safety()
 
     init() {}
 
@@ -615,10 +634,11 @@ struct Vault: Codable {
         rustdeskServer = try c.decodeIfPresent([String: String].self, forKey: .rustdeskServer) ?? [:]
         snippetTargets = try c.decodeIfPresent([String: [UInt64]].self, forKey: .snippetTargets) ?? [:]
         keyMarks = try c.decodeIfPresent([KeyMark].self, forKey: .keyMarks) ?? []
+        safety = try c.decodeIfPresent(Safety.self, forKey: .safety) ?? Safety()
     }
 
     /// The schema number version 2 writes.
-    static let currentSchema = 10
+    static let currentSchema = 11
 
     /// Time-based like the Windows app, so new entries on different devices don't collide.
     mutating func newId() -> UInt64 {

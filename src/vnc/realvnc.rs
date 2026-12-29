@@ -7,6 +7,7 @@
 //! with the classic VNC password scheme (DES with the fixed VNC key, as documented
 //! in TightVNC and libvncserver; see `settings::obscure`).
 
+use crate::safety::VncClipboard;
 use crate::vnc::settings::{VncSettings, obscure};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
@@ -50,8 +51,8 @@ pub fn config_text(host: &str, s: &VncSettings) -> String {
         ("Shared", b(s.shared).into()),
         ("SendKeyEvents", b(!s.view_only).into()),
         ("SendPointerEvents", b(!s.view_only).into()),
-        ("ClientCutText", b(s.clipboard).into()),
-        ("ServerCutText", b(s.clipboard).into()),
+        ("ClientCutText", b(s.clipboard == VncClipboard::Both).into()),
+        ("ServerCutText", b(s.clipboard != VncClipboard::Off).into()),
     ];
     if !s.username.trim().is_empty() {
         lines.push(("UserName", s.username.trim().to_string()));

@@ -14,6 +14,7 @@ use rd_core::remote::{self, Button, ControlKey, Controller, DisplayInfo, LoginOu
 use rd_core::rendezvous::PEER_HELLO_WAIT;
 use rd_core::files;
 use rd_core::{Config, RelayLink};
+use crate::safety::Unproven;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::mpsc::{channel, Receiver, Sender};
 
@@ -58,6 +59,8 @@ enum Ev {
     Step(String),
     Failed(String),
     NeedPassword(Box<RelayLink>, (String, String), bool),
+    /// Who answers could not be checked, or the link is open: the person decides.
+    Unproven(Box<RelayLink>, (String, String), String),
     Need2fa(Box<Pending2fa>, bool),
     LoggedIn(PeerInfo, Controller, Receiver<RemoteEvent>),
     FilesReady(Sender<files::Command>, Receiver<files::Event>),
@@ -65,6 +68,8 @@ enum Ev {
 
 pub enum Status {
     Connecting(String),
+    /// Goes on only when the person says so.
+    Unproven,
     Password { wrong: bool },
     /// The peer wants its second factor (the code from the authenticator app).
     TwoFactor { wrong: bool },
@@ -99,6 +104,8 @@ pub struct RdTab {
     ctx: egui::Context,
     live: Option<Live>,
     pending: Option<(Box<RelayLink>, (String, String))>,
+    /// Waiting for the person's word on an unchecked peer, with the stored password.
+    unproven: Option<(Box<RelayLink>, (String, String), String)>,
     pending_2fa: Option<Box<Pending2fa>>,
     password: String,
     code: String,
@@ -143,6 +150,7 @@ impl RdTab {
             ctx: ctx.clone(),
             live: None,
             pending: None,
+            unproven: None,
             pending_2fa: None,
             password: String::new(),
             code: String::new(),
@@ -154,6 +162,7 @@ impl RdTab {
             fs: None,
         };
         let ctx = ctx.clone();
+        let unproven = crate::safety::now().unproven(!cfg.key().is_empty());
         std::thread::spawn(move || {
             let mut log = |line: String| {
                 let _ = tx.send(Ev::Step(line));
@@ -169,6 +178,13 @@ impl RdTab {
                 Ok((link, hello)) => match hello.login_challenge {
                     None => {
                         let _ = tx.send(Ev::Failed(t!("Die Gegenstelle hat keine Anmeldung angeboten", "The remote side offered no login").into()));
+                    }
+                    // Before any password goes out: is it who it says, and does nobody listen?
+                    Some(_) if !(hello.verified && hello.encrypted) && unproven == Unproven::Abort => {
+                        let _ = tx.send(Ev::Failed(t!("Abgebrochen: Die Gegenstelle ließ sich nicht prüfen, die Verbindung wäre unverschlüsselt. Bitte den Schlüssel unter Einstellungen › RustDesk prüfen. Was in diesem Fall geschieht, legen Sie unter „Sicherheit und Freigaben“ fest.", "Stopped: the remote side could not be verified, the connection would be unencrypted. Please check the key under Settings › RustDesk. What happens in this case is set under “Security and sharing”.").into()));
+                    }
+                    Some(ch) if !(hello.verified && hello.encrypted) && unproven == Unproven::Ask => {
+                        let _ = tx.send(Ev::Unproven(Box::new(link), ch, password));
                     }
                     Some(ch) if password.is_empty() => {
                         let _ = tx.send(Ev::NeedPassword(Box::new(link), ch, false));
@@ -202,6 +218,10 @@ impl RdTab {
                 Ev::NeedPassword(link, ch, wrong) => {
                     self.pending = Some((link, ch));
                     self.status = Status::Password { wrong };
+                }
+                Ev::Unproven(link, ch, password) => {
+                    self.unproven = Some((link, ch, password));
+                    self.status = Status::Unproven;
                 }
                 Ev::Need2fa(p, wrong) => {
                     self.pending_2fa = Some(p);
@@ -308,6 +328,18 @@ impl RdTab {
         }
     }
 
+    /// The person goes on although the peer could not be checked.
+    fn go_on_unproven(&mut self) {
+        let Some((link, ch, password)) = self.unproven.take() else { return };
+        self.pending = Some((link, ch));
+        if password.is_empty() {
+            self.status = Status::Password { wrong: false };
+        } else {
+            self.password = password;
+            self.submit_password();
+        }
+    }
+
     fn submit_password(&mut self) {
         let Some((link, ch)) = self.pending.take() else { return };
         let password = std::mem::take(&mut self.password);
@@ -350,6 +382,7 @@ impl RdTab {
                             (Some(State::Good), tf!("Verbunden mit {name} ({})", "Connected to {name} ({})", l.info.platform))
                         }
                         (Status::Connecting(s), _) => (None, s.clone()),
+                        (Status::Unproven, _) => (Some(State::Attention), t!("Gegenstelle nicht geprüft", "Remote side not verified").into()),
                         (Status::Password { .. }, _) => (Some(State::Attention), t!("Passwort nötig", "Password required").into()),
                         (Status::TwoFactor { .. }, _) => (Some(State::Attention), t!("Zwei-Faktor-Code nötig", "Two-factor code required").into()),
                         (Status::Failed(m), _) => (Some(State::Broken), tf!("Fehler: {m}", "Error: {m}")),
@@ -400,6 +433,26 @@ impl RdTab {
                 });
             });
         egui::CentralPanel::default().frame(egui::Frame::new().fill(Color32::BLACK)).show(ui, |ui| {
+            if matches!(self.status, Status::Unproven) {
+                ui.vertical_centered(|ui| {
+                    ui.add_space(ui.available_height() * 0.25);
+                    ui.set_max_width(520.0);
+                    ui.label(RichText::new(t!("Trotzdem anmelden?", "Sign in anyway?")).font(crate::theme::heavy(18.0)).color(crate::theme::TERM_FG()));
+                    ui.label(RichText::new(tf!("Ob hinter {} wirklich Ihr Rechner steht, ließ sich nicht prüfen. Die Verbindung ist nicht verschlüsselt: Kennwort und Bild könnten unterwegs mitgelesen werden.", "It could not be verified that {} really is your computer. The connection is not encrypted: password and picture could be read along the way.", self.peer)).color(crate::theme::TERM_DIM()));
+                    ui.add_space(10.0);
+                    ui.horizontal(|ui| {
+                        ui.add_space(110.0);
+                        if ui.button(t!("Trotzdem anmelden", "Sign in anyway")).clicked() {
+                            self.go_on_unproven();
+                        }
+                        if ui.add(crate::widgets::accent_btn(t!("Abbrechen", "Cancel"))).clicked() {
+                            self.unproven = None;
+                            self.status = Status::Failed(t!("Abgebrochen: Gegenstelle nicht geprüft", "Stopped: remote side not verified").into());
+                        }
+                    });
+                });
+                return;
+            }
             if let Status::Password { wrong } = self.status {
                 ui.vertical_centered(|ui| {
                     ui.add_space(ui.available_height() * 0.25);

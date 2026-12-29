@@ -39,8 +39,58 @@ pub fn platform() -> &'static str {
     }
 }
 
+/// The public version has no Zentrale of its own: it only says that GitHub has a newer
+/// release, and loads nothing.
+pub const HINT_ONLY: bool = HINT_REPO.is_some();
+const HINT_REPO: Option<&str> = Some("https://github.com/pksledge/remotes-commander");
+
+/// Asks GitHub for the latest release: its number and page. Sent along is only the name
+/// of the program.
+fn latest_release(repo: &str, current: &str) -> Result<State, String> {
+    let url = format!("https://api.github.com/repos/{}/releases/latest", repo.trim_start_matches("https://github.com/"));
+    let mut resp = agent().get(&url).header("User-Agent", "Remotes-Commander").header("Accept", "application/vnd.github+json").call().map_err(|e| format!("{url}: {e}"))?;
+    let mut body = Vec::new();
+    resp.body_mut().as_reader().take(1 << 20).read_to_end(&mut body).map_err(|e| format!("{url}: {e}"))?;
+    read_release(&serde_json::from_slice(&body).map_err(|e| e.to_string())?, repo, current).ok_or_else(|| "GitHub: Antwort unvollständig".into())
+}
+
+fn read_release(v: &serde_json::Value, repo: &str, current: &str) -> Option<State> {
+    let version = v["tag_name"].as_str()?.trim_start_matches('v').to_string();
+    // Nothing but a number, and only a page of this project.
+    if version.is_empty() || version.len() > 30 || !version.chars().all(|c| c.is_ascii_alphanumeric() || ".-".contains(c)) {
+        return None;
+    }
+    Some(if later(&version, current) { State::Hint { page: format!("{repo}/releases/tag/v{version}"), version } } else { State::Current })
+}
+
+/// The background check for GitHub's releases, once a day, as long as it is wanted.
+fn watch_releases(repo: &'static str, current: &'static str, ctx: eframe::egui::Context) -> Receiver<State> {
+    let (tx, rx) = channel();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(20));
+        let mut last: Option<std::time::Instant> = None;
+        loop {
+            // Switched on again later: asked soon after, not only the next day.
+            if !crate::safety::now().update_hint_off && last.is_none_or(|t| t.elapsed() > Duration::from_secs(24 * 3600)) {
+                last = Some(std::time::Instant::now());
+                let state = latest_release(repo, current).unwrap_or_else(State::Failed);
+                let stop = matches!(state, State::Hint { .. });
+                if tx.send(state).is_err() {
+                    return;
+                }
+                ctx.request_repaint();
+                if stop {
+                    return;
+                }
+            }
+            std::thread::sleep(Duration::from_secs(60));
+        }
+    });
+    rx
+}
+
 pub fn enabled() -> bool {
-    std::env::var("RC_UPDATE_URL").is_ok_and(|v| !v.trim().is_empty())
+    !std::env::var("RC_UPDATE").is_ok_and(|v| v == "0")
 }
 
 fn base() -> String {
@@ -140,6 +190,13 @@ pub fn sum_for(sums: &str, name: &str) -> Option<String> {
     })
 }
 
+/// The signed list says which version it is for: it lists a file named after it
+/// (`FASSUNG-1.2.3.txt`, written by `veroeffentlichen.sh`). Without that an old, truly
+/// signed version could be handed out as a new one.
+pub fn names_version(sums: &str, version: &str) -> bool {
+    sum_for(sums, &format!("FASSUNG-{version}.txt")).is_some()
+}
+
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
@@ -178,6 +235,9 @@ pub fn fetch(offer: &Offer, file: &File) -> Result<PathBuf, String> {
     if !signature_ok(&sums, &String::from_utf8_lossy(&sig)) {
         return Err(t!("Die Signatur der Prüfsummen stimmt nicht – nichts eingespielt", "The signature of the checksums is invalid – nothing installed").into());
     }
+    if !names_version(&String::from_utf8_lossy(&sums), &offer.version) {
+        return Err(tf!("Die signierten Prüfsummen gehören nicht zur Fassung {} – nichts eingespielt", "The signed checksums do not belong to version {} – nothing installed", offer.version));
+    }
     let want = sum_for(&String::from_utf8_lossy(&sums), &file.name).ok_or_else(|| tf!("{} steht nicht in den signierten Prüfsummen", "{} is not in the signed checksums", file.name))?;
     if !file.sha256.is_empty() && file.sha256 != want {
         return Err(t!("Die Update-Zentrale nennt eine andere Prüfsumme als die signierte – nichts eingespielt", "The update center reports a different checksum than the signed one – nothing installed").into());
@@ -208,6 +268,9 @@ pub enum State {
 
 /// Asks in the background: shortly after the start, then once a day.
 pub fn watch(current: &'static str, ctx: eframe::egui::Context) -> Receiver<State> {
+    if let Some(repo) = HINT_REPO.filter(|_| std::env::var_os("RC_UPDATE_URL").is_none()) {
+        return watch_releases(repo, current, ctx);
+    }
     let (tx, rx) = channel();
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_secs(20));
@@ -462,6 +525,31 @@ mod tests {
         assert_eq!(sum_for("aa  A.exe\nbb  B.deb\n", "B.deb").as_deref(), Some("bb"));
         assert_eq!(sum_for("aa *A.exe\n", "A.exe").as_deref(), Some("aa"));
         assert_eq!(sum_for("aa  A.exe\n", "C"), None);
+    }
+
+    #[test]
+    fn the_signed_list_says_which_version_it_is_for() {
+        let sums = "aa  FASSUNG-2.6.1.txt\nbb  Remotes-Commander-Setup.exe\n";
+        assert!(names_version(sums, "2.6.1"));
+        assert!(!names_version(sums, "2.7.0"), "an old list handed out as a new version");
+        assert!(!names_version("bb  Remotes-Commander-Setup.exe\n", "2.6.1"));
+    }
+
+    /// The public version asks its own project (the export rewrites names, not this one).
+    #[test]
+    fn the_hint_goes_to_the_project_itself() {
+        let owner: String = ["pks", "ledge"].concat();
+        assert!(HINT_REPO.is_none_or(|r| r == format!("https://github.com/{owner}/remotes-commander")));
+    }
+
+    #[test]
+    fn a_release_on_github_becomes_a_hint_to_its_own_page() {
+        let repo = "https://github.com/x/y";
+        let read = |tag: &str| read_release(&serde_json::json!({ "tag_name": tag, "html_url": "https://example.org/anderswo" }), repo, "2.6.1");
+        assert_eq!(read("v2.7.0"), Some(State::Hint { version: "2.7.0".into(), page: "https://github.com/x/y/releases/tag/v2.7.0".into() }));
+        assert_eq!(read("v2.6.1"), Some(State::Current));
+        assert_eq!(read("v3/../../z"), None);
+        assert_eq!(read_release(&serde_json::json!({}), repo, "2.6.1"), None);
     }
 
     #[test]

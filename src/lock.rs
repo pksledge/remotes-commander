@@ -135,7 +135,9 @@ impl Lock {
                 let _ = std::fs::create_dir_all(dir);
             }
             if let Ok(t) = serde_json::to_string_pretty(&self.security) {
-                let _ = std::fs::write(p, t);
+                if let Err(e) = std::fs::write(p, t) {
+                    let _ = crate::protect::failed(e.to_string());
+                }
             }
         }
     }
@@ -365,9 +367,9 @@ impl App {
             return;
         }
         if self.dirty && !self.demo {
-            self.dirty = false;
             self.vault.number_web_pages();
-            self.vault.save();
+            // Not written: it stays marked as changed, is said, and is tried again after unlocking.
+            self.dirty = !self.vault.save();
         }
         self.sync_lock();
         crate::protect::lock();
@@ -382,6 +384,7 @@ impl App {
             if let Some(v) = Vault::load() {
                 self.vault = v;
                 self.dirty = false;
+                self.sweep_rdp_passwords();
             }
         }
         self.sync_unlock();

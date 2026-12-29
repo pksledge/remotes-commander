@@ -58,11 +58,25 @@ impl Kdf {
         match get(v, "kdf").as_u64().unwrap_or(0) {
             0 => {
                 let rounds = n("kdfIterations", 600_000);
-                if (5_000..=10_000_000).contains(&rounds) { Ok(Kdf::Pbkdf2 { rounds }) } else { Err(bad()) }
+                if !(5_000..=10_000_000).contains(&rounds) {
+                    Err(bad())
+                } else if rounds < 100_000 && !crate::safety::now().weak_vault_ok {
+                    Err(tf!("Das Konto schützt sein Master-Kennwort nur mit {rounds} Runden. Bitte im Web-Tresor unter Einstellungen › Sicherheit › Schlüssel mindestens 600.000 einstellen. Zulassen lässt es sich unter „Sicherheit und Freigaben“.", "The account protects its master password with only {rounds} rounds. Please set at least 600,000 in the web vault under Settings › Security › Keys. It can be allowed under “Security and sharing”."))
+                } else {
+                    Ok(Kdf::Pbkdf2 { rounds })
+                }
             }
             1 => {
                 let (rounds, mib, lanes) = (n("kdfIterations", 3), n("kdfMemory", 64), n("kdfParallelism", 4));
-                if (1..=20).contains(&rounds) && (15..=1024).contains(&mib) && (1..=16).contains(&lanes) { Ok(Kdf::Argon2id { rounds, mib, lanes }) } else { Err(bad()) }
+                // The same limits as on iPhone and iPad: a single pass needs more memory.
+                let weak = mib < if rounds < 2 { 46 } else { 16 };
+                if !((1..=20).contains(&rounds) && (15..=1024).contains(&mib) && (1..=16).contains(&lanes)) {
+                    Err(bad())
+                } else if weak && !crate::safety::now().weak_vault_ok {
+                    Err(tf!("Das Konto schützt sein Master-Kennwort nur schwach (Argon2 mit {mib} MiB, Runden: {rounds}). Bitte im Web-Tresor unter Einstellungen › Sicherheit › Schlüssel erhöhen. Zulassen lässt es sich unter „Sicherheit und Freigaben“.", "The account protects its master password only weakly (Argon2 with {mib} MiB, rounds: {rounds}). Please raise it in the web vault under Settings › Security › Keys. It can be allowed under “Security and sharing”."))
+                } else {
+                    Ok(Kdf::Argon2id { rounds, mib, lanes })
+                }
             }
             _ => Err(bad()),
         }
@@ -613,6 +627,9 @@ pub(crate) mod tests {
         assert_eq!(k(serde_json::json!({"kdf": 0, "kdfIterations": 600000})), Ok(Kdf::Pbkdf2 { rounds: 600_000 }));
         assert_eq!(k(serde_json::json!({"Kdf": 1, "KdfIterations": 3, "KdfMemory": 64, "KdfParallelism": 4})), Ok(Kdf::Argon2id { rounds: 3, mib: 64, lanes: 4 }));
         assert!(k(serde_json::json!({"kdf": 0, "kdfIterations": 1})).is_err());
+        assert!(k(serde_json::json!({"kdf": 0, "kdfIterations": 50000})).unwrap_err().contains("50000"), "weak: only when the person allows it");
+        assert!(k(serde_json::json!({"kdf": 1, "kdfIterations": 1, "kdfMemory": 32, "kdfParallelism": 4})).unwrap_err().contains("32 MiB"));
+        assert!(k(serde_json::json!({"kdf": 1, "kdfIterations": 2, "kdfMemory": 19, "kdfParallelism": 1})).is_ok());
         assert!(k(serde_json::json!({"kdf": 1, "kdfIterations": 3, "kdfMemory": 900000, "kdfParallelism": 4})).is_err());
         assert!(k(serde_json::json!({"kdf": 7})).is_err());
     }
@@ -813,7 +830,7 @@ pub(crate) mod tests {
 
     #[test]
     fn signing_in_from_the_first_code_to_the_password() {
-        let account = Account { server: server("richtig & lang", Kdf::Pbkdf2 { rounds: 5_000 }, 0), email: " A@Example.org ".into(), device: "d".into(), kept: false };
+        let account = Account { server: server("richtig & lang", Kdf::Pbkdf2 { rounds: 100_000 }, 0), email: " A@Example.org ".into(), device: "d".into(), kept: false };
         let s = |password: &str, code: Option<&str>, trusted: Option<&str>| SignIn { account: account.clone(), password: password.into(), code: code.map(str::to_string), trusted: trusted.map(str::to_string) };
         assert!(matches!(sign_in(&s("falsch", None, None)).err(), Some(Refused::Failed(t)) if t.contains("Falsch")));
         assert_eq!(sign_in(&s("richtig & lang", None, None)).err(), Some(Refused::Code(false)));

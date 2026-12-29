@@ -2,7 +2,10 @@
 # (make-windows-quer.sh): Rust mit dem Ziel x86_64-pc-windows-gnu und MinGW-w64.
 # Der RustDesk-Bilddecoder libvpx wird hier mit MinGW gebaut – eine mit vcpkg gebaute
 # vpx.lib (MSVC, siehe vendor/rd_core/MECHANICS.md) ist für Microsofts Linker und passt nicht.
-FROM rust:1-bookworm
+# Rust ist festgelegt: Mit 1.101.0 (kam am 29.12.2026 über „rust:1“ herein) stürzt das fertige
+# Programm unter Windows beim Start ab, beim Zugriff auf den Speicher eines Threads. Vor einem
+# Wechsel der Fassung das Programm unter Windows starten – übersetzen tut es auch so.
+FROM rust:1.100.1-bookworm
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends mingw-w64 nasm git ca-certificates \
     && rm -rf /var/lib/apt/lists/*

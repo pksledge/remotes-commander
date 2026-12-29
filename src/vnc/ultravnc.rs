@@ -59,7 +59,12 @@ pub fn launch(host: &str, s: &VncSettings) -> Result<Child, String> {
     let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos();
     let file = std::env::temp_dir().join(format!("rc-ultravnc-{}-{stamp:x}.vnc", std::process::id()));
     std::fs::write(&file, config_text(host, s)).map_err(|e| tf!("Verbindungsdatei: {e}", "Connection file: {e}"))?;
-    let child = Command::new(&exe)
+    let mut cmd = Command::new(&exe);
+    // It knows both directions or none.
+    if s.clipboard != crate::safety::VncClipboard::Both {
+        cmd.arg("-disableclipboard");
+    }
+    let child = cmd
         .arg("-config")
         .arg(&file)
         .spawn()

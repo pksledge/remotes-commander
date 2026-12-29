@@ -81,7 +81,8 @@ final class GatherModel: ObservableObject {
         }
         let since = Date()
         states[h.id] = .running(since)
-        let o = await SSHRun.run(command, on: h, app: app, limit: Self.limit)
+        var o = await SSHRun.run(command, on: h, app: app, limit: Self.limit)
+        o.out = Self.withoutAptNote(o.out)
         var why = o.trouble
         if Task.isCancelled { why = tr("abgebrochen", "stopped") }
         if why == nil, let code = o.code, code != 0 {
@@ -89,6 +90,31 @@ final class GatherModel: ObservableObject {
             why = tr("mit Fehler \(code) beendet\(last)", "ended with error \(code)\(last)")
         }
         states[h.id] = .done(out: o.out.trimmingCharacters(in: .newlines), cut: o.cut, trouble: why, seconds: Int(Date().timeIntervalSince(since)))
+    }
+
+    /// `apt` tells every script that its output may change some day. That note stood in place
+    /// of the line that says what was done: only it goes, with the blank lines around it.
+    /// (The same as `without_apt_note` in src/gather.rs.)
+    nonisolated static func withoutAptNote(_ text: String) -> String {
+        let empty = { (l: Substring) in l.allSatisfy(\.isWhitespace) }
+        let isNote = { (l: Substring) in
+            let t = l.trimmingCharacters(in: .whitespaces)
+            return t.hasPrefix("WARNING: ") && t.hasSuffix("does not have a stable CLI interface. Use with caution in scripts.")
+        }
+        let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
+        guard lines.contains(where: isNote) else { return text }
+        var kept: [Substring] = []
+        var afterNote = false
+        for l in lines {
+            if isNote(l) {
+                while let k = kept.last, empty(k) { kept.removeLast() }
+                afterNote = true
+            } else if !(afterNote && empty(l)) {
+                afterNote = false
+                kept.append(l)
+            }
+        }
+        return kept.joined(separator: "\n")
     }
 
     /// The preview's answers: made up, nothing touches the network.

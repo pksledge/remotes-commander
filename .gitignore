@@ -2,6 +2,7 @@
 /target/
 /installer/target/
 /server/target/
+/vendor/*/target/
 
 # Generated: installers (rebuild with make-installer.cmd) and screenshots
 /dist/

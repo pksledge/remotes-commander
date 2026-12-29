@@ -170,7 +170,7 @@ final class SyncEngine: ObservableObject {
     }
 
     private func readFiles() {
-        if let d = try? Data(contentsOf: baseURL) { base = try? JSONDecoder.snake.decode(Snapshot.self, from: d) }
+        if let d = try? app?.store.read(.syncBase) { base = try? JSONDecoder.snake.decode(Snapshot.self, from: d) }
         if let d = try? Data(contentsOf: conflictsURL) { conflicts = (try? JSONDecoder().decode([SyncConflict].self, from: d)) ?? [] }
         if config.enabled {
             token = Secret.get("token")
@@ -190,8 +190,6 @@ final class SyncEngine: ObservableObject {
             isError = true
         }
     }
-
-    private var baseURL: URL { folder.appendingPathComponent("sync_base.json") }
 
     private var conflictsURL: URL { folder.appendingPathComponent("sync_conflicts.json") }
 
@@ -224,9 +222,9 @@ final class SyncEngine: ObservableObject {
 
     private func saveBase() {
         if let b = base, let d = try? JSONEncoder.snake.encode(b) {
-            try? d.write(to: baseURL, options: [.atomic, .completeFileProtection])
+            try? app?.store.write(.syncBase, d)
         } else {
-            try? FileManager.default.removeItem(at: baseURL)
+            app?.store.drop(.syncBase)
         }
     }
 
@@ -531,6 +529,9 @@ final class SyncEngine: ObservableObject {
                             }
                         }
                     }
+                    if r.vault.schema < 11 {
+                        snap.keepV11Fields(from: startLocal)
+                    }
                     // Older writers don't carry the RustDesk server: it isn't gone.
                     if r.vault.schema < 4 {
                         snap.rustdeskServer = base?.rustdeskServer ?? startLocal.rustdeskServer
@@ -583,6 +584,7 @@ final class SyncEngine: ObservableObject {
                     info.writer = me.id
                     var vault = app.vault
                     vault.schema = Vault.currentSchema
+                    vault.safety = Safety() // each device has its own
                     merged.apply(to: &vault)
                     var contents = BackupContents()
                     contents.created = t

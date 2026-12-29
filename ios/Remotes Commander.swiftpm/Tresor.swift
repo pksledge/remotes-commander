@@ -229,7 +229,8 @@ final class Tresor: ObservableObject {
     fileprivate func signIn(_ password: String, code: String?, keep: Bool) async throws {
         if account.device.isEmpty { account.device = UUID().uuidString.lowercased() }
         let (o, trusted) = try await Vaultwarden.signIn(.init(server: account.server, email: account.email, device: account.device, password: password,
-                                                             code: code, trusted: Store.get("geraet")))
+                                                             code: code, trusted: Store.get("geraet"),
+                                                             weakOk: AppState.current?.vault.safety.weakVaultOk ?? false))
         try Task.checkCancellation()
         opened = o
         readAt = Date()

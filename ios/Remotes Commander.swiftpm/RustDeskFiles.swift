@@ -31,14 +31,26 @@ actor RustDeskFiles: RemoteFiles {
     }
 
     /// Signs in to the peer and waits for its home folder (which it sends on its own).
-    static func connect(rendezvous: String, relay: String, key: String, peer: String, password: String, name: String) async throws -> RustDeskFiles {
+    static func connect(rendezvous: String, relay: String, key: String, peer: String, password: String, name: String, unproven: Unproven = .allow) async throws -> RustDeskFiles {
         guard let link = RustDeskLink.files(rendezvous: rendezvous, relay: relay, key: key, peer: peer, password: password, name: name) else {
             throw Failure(kind: .refused, text: tr("Dateien gehen über RustDesk nur mit RustDesks eigener Bibliothek – diese Fassung der App hat den eigenen Kern.", "Files via RustDesk only work with RustDesk's own library – this version of the app has its own core."))
         }
         // Signing in.
-        let until = Date().addingTimeInterval(60)
+        var until = Date().addingTimeInterval(60)
         while true {
             let (s, text) = link.status()
+            // The other end could not be checked: nothing was signed in yet (RustDeskProof.swift).
+            if link.waitsUnproven, s != .failed, s != .closed {
+                var go = unproven == .allow
+                if unproven == .ask { go = await RustDeskProof.ask(peer) }
+                guard go else {
+                    link.close()
+                    throw Failure(kind: .refused, text: RustDeskProof.refusal)
+                }
+                link.goOn()
+                until = Date().addingTimeInterval(60)
+                continue
+            }
             switch s {
             case .connected:
                 break

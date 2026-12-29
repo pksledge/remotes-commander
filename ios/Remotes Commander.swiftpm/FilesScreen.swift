@@ -265,17 +265,13 @@ final class FileBrowser: ObservableObject {
         let password = typedPassword ?? (host.password.isEmpty ? nil : host.password)
         guard t.key != nil || password != nil else { throw NeedsPassword() }
         let pattern = KnownHosts.pattern(host: t.host, port: t.port)
-        let known = app?.knownHosts ?? ""
-        // Lives as long as the connection, so it must not keep the browser alive.
-        let learned: @Sendable (String) -> Void = { [weak self] line in
-            guard let self else { return }
-            Task { @MainActor in self.learn(line) }
-        }
+        let name = host.displayName
         return Task { () async throws -> any RemoteFiles in
             let auth = try TerminalSession.authMethod(user: t.user, key: t.key, password: password)
-            // The same check as the terminal's: known → go on, new → remember, changed → refuse.
-            let check = HostKeyCheck(pattern: pattern, known: known, onNew: learned)
-            return try await SFTPConnection.connect(host: t.host, port: t.port, auth: auth, hostKey: .custom(check))
+            // The same check as the terminal's: known → go on, new → ask, changed → refuse.
+            return try await NewServer.connect(name, pattern: pattern) { check in
+                try await SFTPConnection.connect(host: t.host, port: t.port, auth: auth, hostKey: .custom(check))
+            }
         }
     }
 
@@ -309,15 +305,10 @@ final class FileBrowser: ObservableObject {
         guard !password.isEmpty else { throw NeedsPassword() }
         let (rendezvous, relay, key) = (t.server["custom-rendezvous-server"] ?? "", t.server["relay-server"] ?? "", t.server["key"] ?? "")
         let (peer, name) = (t.peer, UIDevice.current.name)
+        let unproven = (app?.vault.safety ?? Safety()).unproven(keySet: !key.isEmpty)
         return Task { () async throws -> any RemoteFiles in
-            try await RustDeskFiles.connect(rendezvous: rendezvous, relay: relay, key: key, peer: peer, password: password, name: name)
+            try await RustDeskFiles.connect(rendezvous: rendezvous, relay: relay, key: key, peer: peer, password: password, name: name, unproven: unproven)
         }
-    }
-
-    private func learn(_ line: String) {
-        // A terminal opened at the same moment may have learned it already.
-        guard let app, !app.knownHosts.contains(line) else { return }
-        app.learnHostKey(line)
     }
 
     /// Runs something on the connection. If the connection turns out to be gone
@@ -352,6 +343,7 @@ final class FileBrowser: ObservableObject {
     func shutdown() {
         guard !closed else { return }
         closed = true
+        if kind == .sftp { connecting?.cancel() } // a question about a new server goes with it
         job?.cancel()
         if waiting != nil { answer(.stop) }
         let c = connection

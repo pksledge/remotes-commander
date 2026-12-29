@@ -5,41 +5,10 @@
 
 use crate::app::{App, windows_shell_path};
 use crate::model::{self, Host, Protocol, TeamViewerWay};
+use crate::safety::VncClipboard;
 use crate::term::Session;
 use eframe::egui;
 use std::process::Command;
-
-/// What ssh's askpass gets: our own program answers password prompts with the stored
-/// password (`answer_askpass` in main). Empty when nothing is stored, so ssh asks as usual.
-pub fn askpass_env(password: &str) -> Vec<(String, String)> {
-    if password.is_empty() {
-        return Vec::new();
-    }
-    let Ok(me) = std::env::current_exe() else { return Vec::new() };
-    vec![
-        ("SSH_ASKPASS".into(), me.to_string_lossy().into_owned()),
-        ("SSH_ASKPASS_REQUIRE".into(), "force".into()),
-        ("RC_ASKPASS".into(), "1".into()),
-        (model::POWERSHELL_SECRET_ENV.into(), password.to_string()),
-    ]
-}
-
-/// Run as ssh's askpass: a password or passphrase prompt gets the stored password, the
-/// first-contact question about a new host key gets "yes" (what accepting it in the
-/// terminal does); anything else, like a changed host key, gets no answer.
-pub fn answer_askpass(prompt: &str) -> Option<String> {
-    let p = prompt.to_lowercase();
-    if p.contains("changed") || p.contains("warning") {
-        return None;
-    }
-    if p.contains("(yes/no") || p.contains("authenticity of host") {
-        return Some("yes".into());
-    }
-    if p.contains("password") || p.contains("passphrase") || p.contains("kennwort") {
-        return std::env::var(model::POWERSHELL_SECRET_ENV).ok();
-    }
-    None
-}
 
 /// Checks a RustDesk host (on rd_core): are the ID and relay servers from the installed RustDesk's settings
 /// up, and can the peer be reached through them? Stops at the peer's password question, so
@@ -58,7 +27,13 @@ pub fn copy_secret(secret: &str, seconds: u64) {
             use arboard::SetExtWindows;
             c.set().exclude_from_history().exclude_from_cloud().text(text.to_string())
         }
-        #[cfg(not(windows))]
+        // The Mac's mark for "not into a clipboard history", which the usual ones follow.
+        #[cfg(target_os = "macos")]
+        {
+            use arboard::SetExtApple;
+            c.set().exclude_from_history().text(text.to_string())
+        }
+        #[cfg(not(any(windows, target_os = "macos")))]
         {
             c.set_text(text.to_string())
         }
@@ -362,21 +337,10 @@ impl App {
         if self.not_in_preview(ctx) {
             return;
         }
-        let (w, h) = Self::tab_pixels(ctx);
-        let embed = cfg!(windows) && !fullscreen;
-        let file = std::env::temp_dir().join(format!("remotes-commander-{}.rdp", host.id));
-        if let Err(e) = std::fs::write(&file, host.rdp_file(!embed, w, h)) {
-            self.toast(ctx, tf!("Verbindungsdatei konnte nicht geschrieben werden: {e}", "Connection file could not be written: {e}"));
+        if self.refuse_odd(ctx, &host) {
             return;
         }
-        if !host.windows_password.is_empty() {
-            // A password from Vaultwarden stays only until the person signs out of Windows.
-            let own = self.vault.host(host_id).is_some_and(|h| !h.windows_password.is_empty());
-            if let Err(e) = store_rdp_password(&host, own) {
-                self.toast(ctx, tf!("Kennwort konnte nicht hinterlegt werden: {e}", "Couldn't store the password: {e}"));
-            }
-        }
-        let file_arg = file.to_string_lossy().into_owned();
+        let embed = cfg!(windows) && !fullscreen;
         let how = if fullscreen { t!("RDP (Vollbild)", "RDP (full screen)") } else { "RDP" };
         self.vault.log(host.display_name(), host.address.trim(), how);
         self.dirty = true;
@@ -384,7 +348,6 @@ impl App {
         // program – in the tab, or for full screen in a window of its own over the whole
         // screen (the tab stays and takes the session back when full screen ends).
         if control && crate::rdp_native::wanted() {
-            let _ = std::fs::remove_file(&file);
             let title = tf!("{} · Remotedesktop", "{} · Remote Desktop", host.display_name());
             let mut tab = crate::rdp_tab::RdpTab::new_native(&host);
             if fullscreen {
@@ -401,6 +364,27 @@ impl App {
             self.open_session(Session::rdp(title, Some(host.id), crate::rdp_tab::RdpTab::new(&host)));
             return;
         }
+        // Another program does it (mstsc, the Mac's Windows App): it takes the connection
+        // from a file and the password from Windows' store.
+        let (w, h) = Self::tab_pixels(ctx);
+        let file = std::env::temp_dir().join(format!("{RDP_FILE}{}.rdp", host.id));
+        if let Err(e) = std::fs::write(&file, host.rdp_file(!embed, w, h)) {
+            self.toast(ctx, tf!("Verbindungsdatei konnte nicht geschrieben werden: {e}", "Connection file could not be written: {e}"));
+            return;
+        }
+        if !host.windows_password.is_empty() {
+            // A password from Vaultwarden never stays longer than until signing out of Windows.
+            let own = self.vault.host(host_id).is_some_and(|h| !h.windows_password.is_empty());
+            if let Err(e) = store_rdp_password(&host, own && self.vault.safety.rdp_password_stays) {
+                self.toast(ctx, tf!("Kennwort konnte nicht hinterlegt werden: {e}", "Couldn't store the password: {e}"));
+            }
+        }
+        let file_arg = file.to_string_lossy().into_owned();
+        // Read at the start; after that nobody needs it.
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_secs(20));
+            let _ = std::fs::remove_file(file);
+        });
         if embed {
             match crate::embed::Embedded::launch(&windows_shell_path("mstsc.exe"), &[file_arg], "TscShellContainerClass") {
                 Ok(e) => {
@@ -421,7 +405,32 @@ impl App {
         }
     }
 
-    /// RustDesk: `--connect` (or `--file-transfer`) with the ID and a stored password.
+    /// Windows: passwords for mstsc that earlier versions put into Windows' store for good
+    /// go, beside the window – unless the person wants them to stay.
+    pub(crate) fn sweep_rdp_passwords(&self) {
+        #[cfg(windows)]
+        if !self.demo && !self.vault.safety.rdp_password_stays {
+            let hosts: Vec<Host> = self.vault.hosts.iter().filter(|h| h.rdp && !h.windows_password.is_empty()).cloned().collect();
+            std::thread::spawn(move || {
+                let n = sweep_rdp_passwords(&hosts);
+                if n > 0 {
+                    crate::startlog::note(&format!("Remotedesktop-Kennwörter aus der Windows-Anmeldeinformationsverwaltung entfernt: {n}"));
+                }
+            });
+        }
+    }
+
+    /// A host whose address or user is no plain name is not handed to another program.
+    pub(crate) fn refuse_odd(&mut self, ctx: &egui::Context, host: &Host) -> bool {
+        let why = crate::safety::trouble_with(&host.address, &[&host.username, &host.windows_user], &host.jump_host);
+        if let Some(why) = &why {
+            self.toast(ctx, format!("{}: {why}", host.display_name()));
+        }
+        why.is_some()
+    }
+
+    /// RustDesk: `--connect` (or `--file-transfer`) with the ID; a stored password goes
+    /// through the clipboard.
     /// RustDesk hands the request to an instance already running, so the tab finds the
     /// window by the ID in its title ("<ID> - RustDesk").
     pub(crate) fn connect_rustdesk(&mut self, ctx: &egui::Context, host_id: u64, own_window: bool, files: bool) {
@@ -453,6 +462,9 @@ impl App {
             self.toast(ctx, why);
             return;
         }
+        if self.refuse_odd(ctx, &host) {
+            return;
+        }
         let args = host.rustdesk_args(files);
         let what = if files { "RustDesk-Dateien" } else { "RustDesk" };
         // One RustDesk window per connection, so each lands in a tab of its own.
@@ -461,6 +473,13 @@ impl App {
         }
         self.vault.log(host.display_name(), &target, what);
         self.dirty = true;
+        if !host.rustdesk_password.is_empty() {
+            copy_secret(&host.rustdesk_password, SECRET_SECONDS);
+            self.toast = Some((
+                tf!("{what} startet – das Kennwort liegt {SECRET_SECONDS} Sekunden in der Zwischenablage (im Kennwortfeld einfügen)", "{what} is starting – the password is on the clipboard for {SECRET_SECONDS} seconds (paste it into the password field)"),
+                ctx.input(|i| i.time) + 10.0,
+            ));
+        }
         // RustDesk's session windows are of the class "RustdeskMultiWindow" (1.3/1.4);
         // older versions used Flutter's plain window class.
         self.launch_program(ctx, &host, &program, &args, own_window, "RustdeskMultiWindow|FLUTTER_RUNNER_WIN32_WINDOW", &target, what);
@@ -667,6 +686,9 @@ impl App {
         if self.not_in_preview(ctx) {
             return;
         }
+        if self.refuse_odd(ctx, &host) {
+            return;
+        }
         let settings = host.vnc_settings();
         self.vault.log(host.display_name(), host.address.trim(), "VNC");
         self.dirty = true;
@@ -697,8 +719,9 @@ impl App {
             }
         }
         let shared = crate::vnc::rfb::spawn(host.address.trim().to_string(), settings);
-        let scaling = host.vnc_settings().scaling;
-        let viewer = crate::vnc::viewer::Viewer::new(shared, scaling);
+        let set = host.vnc_settings();
+        let mut viewer = crate::vnc::viewer::Viewer::new(shared, set.scaling);
+        viewer.clipboard = set.clipboard;
         let title = format!("{} · VNC", host.display_name());
         self.open_session(Session::vnc(title, Some(host.id), viewer));
     }
@@ -706,7 +729,7 @@ impl App {
 
 impl App {
     /// A VNC tab: a slim bar (state, keys the local system would catch, RealVNC) and the
-    /// remote screen. The clipboard goes both ways while the tab is shown.
+    /// remote screen. The clipboard goes the ways the person allows.
     pub(crate) fn vnc_view(&mut self, ui: &mut egui::Ui, i: usize) {
         use crate::vnc::rfb::{Input, Status};
         use eframe::egui::{Align, Layout, Margin, RichText};
@@ -758,22 +781,32 @@ impl App {
                     });
                 });
             });
-        egui::CentralPanel::default().frame(egui::Frame::new().fill(egui::Color32::BLACK)).show(ui, |ui| {
+        let screen = egui::CentralPanel::default().frame(egui::Frame::new().fill(egui::Color32::BLACK)).show(ui, |ui| {
             if let Some(v) = self.sessions[i].vnc.as_mut() {
                 v.ui(ui);
             }
-        });
-        // Clipboard: the remote side's text lands here, and ours goes over when it changes.
-        if let Some(text) = shared.clipboard.lock().unwrap().take() {
+        }).response.rect;
+        // Clipboard: the remote side's text lands here; ours goes over by itself only where
+        // both directions are wanted – looked at when the tab or the window comes to the
+        // front or is clicked into, never by the clock.
+        let clip = self.sessions[i].vnc.as_ref().map_or(VncClipboard::Off, |v| v.clipboard);
+        if let Some(text) = shared.clipboard.lock().unwrap().take().filter(|_| clip != VncClipboard::Off) {
             self.vnc_clip = text.clone();
             ctx.copy_text(text);
         }
-        if matches!(status, Status::Connected) && ctx.input(|i| i.time) - self.vnc_clip_checked > 1.0 {
-            self.vnc_clip_checked = ctx.input(|i| i.time);
-            if let Ok(text) = arboard::Clipboard::new().and_then(|mut c| c.get_text()) {
-                if text != self.vnc_clip {
-                    self.vnc_clip = text.clone();
-                    shared.send(Input::Cut(text));
+        if clip == VncClipboard::Both && matches!(status, Status::Connected) {
+            let frame = ctx.cumulative_frame_nr();
+            let to_front = self.vnc_shown.0 != i || frame > self.vnc_shown.1 + 1;
+            self.vnc_shown = (i, frame);
+            let looked = ctx.input(|n| {
+                n.events.iter().any(|e| matches!(e, egui::Event::WindowFocused(true))) || (n.pointer.any_pressed() && n.pointer.interact_pos().is_some_and(|p| screen.contains(p)))
+            });
+            if to_front || looked {
+                if let Ok(text) = arboard::Clipboard::new().and_then(|mut c| c.get_text()) {
+                    if text != self.vnc_clip {
+                        self.vnc_clip = text.clone();
+                        shared.send(Input::Cut(text));
+                    }
                 }
             }
         }
@@ -809,9 +842,29 @@ impl App {
     }
 }
 
+/// The connection files for mstsc in the temporary folder start with this.
+const RDP_FILE: &str = "remotes-commander-";
+
+/// Connection files an earlier version or an app that ended early left behind.
+pub fn sweep_rdp_files() {
+    let Ok(rd) = std::fs::read_dir(std::env::temp_dir()) else { return };
+    for e in rd.flatten() {
+        let name = e.file_name().to_string_lossy().into_owned();
+        let number = name.strip_prefix(RDP_FILE).and_then(|n| n.strip_suffix(".rdp"));
+        if number.is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit())) {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
+}
+
+/// Marks the passwords this app put into Windows' store as its own.
+#[cfg(windows)]
+const OURS: &str = "Remotes! Commander";
+
 /// Puts the stored Windows password where mstsc finds it: a generic credential named
 /// TERMSRV/<address> (what `cmdkey /generic:TERMSRV/...` makes), without the password
-/// ever being on a command line.
+/// ever being on a command line. It is gone when the person signs out of Windows,
+/// unless `stays`.
 #[cfg(windows)]
 fn store_rdp_password(host: &Host, stays: bool) -> Result<(), String> {
     use windows::Win32::Security::Credentials::*;
@@ -819,10 +872,12 @@ fn store_rdp_password(host: &Host, stays: bool) -> Result<(), String> {
     let wide = |s: &str| -> Vec<u16> { s.encode_utf16().chain(std::iter::once(0)).collect() };
     let mut target = wide(&format!("TERMSRV/{}", host.address.trim()));
     let mut user = wide(host.windows_login());
+    let mut ours = wide(OURS);
     let blob: Vec<u8> = host.windows_password.encode_utf16().flat_map(|c| c.to_le_bytes()).collect();
     let cred = CREDENTIALW {
         Type: CRED_TYPE_GENERIC,
         TargetName: PWSTR(target.as_mut_ptr()),
+        Comment: PWSTR(ours.as_mut_ptr()),
         CredentialBlobSize: blob.len() as u32,
         CredentialBlob: blob.as_ptr() as *mut u8,
         Persist: if stays { CRED_PERSIST_LOCAL_MACHINE } else { CRED_PERSIST_SESSION },
@@ -837,10 +892,46 @@ fn store_rdp_password(_host: &Host, _stays: bool) -> Result<(), String> {
     Ok(())
 }
 
+/// Takes the passwords of these hosts out of Windows' store that an earlier version left
+/// there for good. Only what this app put there: marked as its own, or – the older ones
+/// carry no mark – with exactly the user and the password the host has here. Anything
+/// else under that name is somebody else's and stays. Returns how many went.
+#[cfg(windows)]
+fn sweep_rdp_passwords(hosts: &[Host]) -> usize {
+    use windows::Win32::Security::Credentials::*;
+    use windows::core::PCWSTR;
+    let mut gone = 0;
+    for h in hosts.iter().filter(|h| !h.windows_password.is_empty()) {
+        let blob: Vec<u8> = h.windows_password.encode_utf16().flat_map(|c| c.to_le_bytes()).collect();
+        let real = crate::reach::real_address(&h.address);
+        let mut names = vec![h.address.trim().to_string(), h.address2.trim().to_string(), real];
+        names.sort();
+        names.dedup();
+        for name in names.iter().filter(|n| !n.is_empty()) {
+            let target: Vec<u16> = format!("TERMSRV/{name}").encode_utf16().chain(std::iter::once(0)).collect();
+            let mut found: *mut CREDENTIALW = std::ptr::null_mut();
+            // SAFETY: Windows hands out one credential, read here and given back with CredFree.
+            unsafe {
+                if CredReadW(PCWSTR(target.as_ptr()), CRED_TYPE_GENERIC, None, &mut found).is_err() || found.is_null() {
+                    continue;
+                }
+                let c = &*found;
+                let text = |p: windows::core::PWSTR| if p.is_null() { String::new() } else { p.to_string().unwrap_or_default() };
+                let held = if c.CredentialBlob.is_null() { &[][..] } else { std::slice::from_raw_parts(c.CredentialBlob, c.CredentialBlobSize as usize) };
+                let ours = text(c.Comment) == OURS || (text(c.UserName).eq_ignore_ascii_case(h.windows_login()) && held == blob);
+                let stays = c.Persist != CRED_PERSIST_SESSION;
+                CredFree(found as *const _);
+                if ours && stays && CredDeleteW(PCWSTR(target.as_ptr()), CRED_TYPE_GENERIC, None).is_ok() {
+                    gone += 1;
+                }
+            }
+        }
+    }
+    gone
+}
+
 #[cfg(test)]
 mod tests {
-    use super::answer_askpass;
-
     #[test]
     fn rustdesk_gets_one_window_per_connection() {
         use super::rustdesk_separate_windows as f;
@@ -879,13 +970,5 @@ x = 2
 ")).unwrap().ends_with(&format!("[options]
 {key} = 'N'
 ")));
-    }
-
-    #[test]
-    fn askpass_answers_only_what_it_should() {
-        unsafe { std::env::set_var(crate::model::POWERSHELL_SECRET_ENV, "geheim") };
-        assert_eq!(answer_askpass("user@10.0.0.1's password: ").as_deref(), Some("geheim"));
-        assert_eq!(answer_askpass("Are you sure you want to continue connecting (yes/no/[fingerprint])? ").as_deref(), Some("yes"));
-        assert_eq!(answer_askpass("WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED"), None);
     }
 }

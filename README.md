@@ -10,9 +10,9 @@ Ende-zu-Ende-verschlüsselt zwischen allen Geräten ab.
 
 *A connection manager (SSH, SFTP/SMB, RDP, VNC, RustDesk, TeamViewer, PowerShell
 remoting, web consoles) for Windows, macOS, Linux and iOS/iPadOS, with end-to-end
-encrypted sync through a small self-hosted server. The desktop app (Windows, macOS,
-Linux) speaks German and English – it follows the system language, or pick one under
-Options → Language. The iPhone/iPad app and most of the documentation are in German.*
+encrypted sync through a small self-hosted server. The apps speak German and English
+– they follow the system language, or pick one in the settings. There is a manual in
+English ([PDF](docs/manual-en.pdf)); most of the other documentation is in German.*
 
 **Video** (3:05, deutsch gesprochen, Untertitel deutsch und englisch; Animation, Stimme und Musik mit KI erzeugt) –
 ein Klick auf das Bild öffnet es auf YouTube:
@@ -91,8 +91,8 @@ Das Wichtigste:
   (z. B. Syncthing): Ende-zu-Ende-verschlüsselt, dreifach zusammengeführt, Feld für
   Feld
 - **Schutz der Datendateien** über Windows Hello, den macOS-Schlüsselbund, den
-  Secret Service unter Linux (ersatzweise ein Master-Kennwort) bzw. den Datenschutz von
-  iOS; App-Sperre unter Windows (Windows Hello) und auf iPhone/iPad (Face ID, Touch ID)
+  Secret Service unter Linux (ersatzweise ein Master-Kennwort) bzw. den Schlüsselbund
+  von iOS; App-Sperre unter Windows (Windows Hello) und auf iPhone/iPad (Face ID, Touch ID)
 - **Kennwörter aus Vaultwarden** oder Bitwarden: Der Host nennt nur den Eintrag, das
   Kennwort holt die App beim Verbinden (neu in 2.6.0, geprüft mit Vaultwarden)
 
@@ -122,6 +122,7 @@ Namen unter `example.org`).
 | ![Host-Editor SMB (macOS)](docs/bilder/macos-editor-smb.png) Host-Editor, Dateifreigabe (macOS) | ![Mehrfach eingetragen (macOS)](docs/bilder/macos-doppelt.png) Mehrfach eingetragene Rechner (macOS) |
 | ![Wecken und verbinden (macOS)](docs/bilder/macos-wecken.png) Wecken und verbinden (macOS) | ![Schlafen legen (macOS)](docs/bilder/macos-schlafen.png) Nach der Sitzung wieder schlafen legen (macOS) |
 | ![Ein Befehl, viele Rechner (macOS)](docs/bilder/macos-sammelbefehl.png) Ein Befehl, viele Rechner (macOS) | ![Vaultwarden-Eintrag (macOS)](docs/bilder/macos-tresor-eintrag.png) Kennwort aus Vaultwarden, Eintrag am Host (macOS) |
+| ![Sicherheit und Freigaben (macOS)](docs/bilder/macos-sicherheit.png) Einstellungen, Sicherheit und Freigaben (macOS) | ![Neuer SSH-Server (macOS)](docs/bilder/macos-neuer-server.png) Neuer SSH-Server: Fingerabdruck vergleichen (macOS) |
 
 **Windows**
 
@@ -155,6 +156,7 @@ Namen unter `example.org`).
 | ![Files over SFTP (macOS)](docs/bilder/en/macos-files.png) Files over SFTP (macOS) | ![One command on several hosts (macOS)](docs/bilder/en/macos-snippet-targets.png) One command on several hosts (macOS) |
 | ![Check all hosts (macOS)](docs/bilder/en/macos-check-all.png) Check all hosts (macOS) | ![Sync and backup (macOS)](docs/bilder/en/macos-sync.png) Sync and backup (macOS) |
 | ![Wake and connect (macOS)](docs/bilder/en/macos-wake.png) Wake and connect (macOS) | ![Results of one command (macOS)](docs/bilder/en/macos-one-command.png) Results of one command on several hosts (macOS) |
+| ![Security and sharing (macOS)](docs/bilder/en/macos-security.png) Settings, security and sharing (macOS) | ![New SSH server (macOS)](docs/bilder/en/macos-new-server.png) New SSH server: compare the fingerprint (macOS) |
 
 | | | |
 |---|---|---|
@@ -231,7 +233,9 @@ cargo run --release -- --demo
 | macOS | `~/Library/Application Support/Remotes Commander` |
 | Linux | `~/.config/Remotes Commander` |
 
-Die Datendateien werden nie unverschlüsselt geschrieben. Sichern lässt sich alles über
+Hosts, Kennwörter und Einstellungen werden nur verschlüsselt geschrieben. Lesbar bleiben
+Startprotokoll und Fenstergröße im selben Ordner, die Dateien in `~/.ssh` – und eine
+Hostliste, die man selbst mit `--hostliste` schreiben lässt. Sichern lässt sich alles über
 *Sync › Import / Export › Backup erstellen* (verschlüsselte `.sshc`-Datei).
 
 ### Sync-Server
@@ -270,7 +274,8 @@ kommen Umgebungsvariablen und Aufrufe der Desktop-App:
 | Variable | Wirkung |
 |---|---|
 | `RC_DATA_DIR` | anderer Datenordner (Tests, zweites Profil) |
-| `RC_UPDATE_URL` | Adresse eines eigenen Update-Servers; ohne sie fragt die App nicht nach Updates |
+| `RC_UPDATE_URL` | Adresse eines eigenen Update-Servers; ohne sie weist die App nur auf neue Fassungen bei GitHub hin |
+| `RC_UPDATE=0` | gar nicht nach neuen Fassungen fragen |
 | `RC_RDP=eigen` | unter Windows den eigenen RDP-Kern statt des Windows-Steuerelements |
 | `RC_RDP_TON=0`, `RC_RDP_SCHARF=0` | Ton bzw. scharfes Bild beim eigenen RDP-Kern abschalten (etwa für xrdp) |
 | `RC_RUSTDESK_RELAY=1` | RustDesk immer über das Relay verbinden |
@@ -286,7 +291,11 @@ kommen Umgebungsvariablen und Aufrufe der Desktop-App:
 | `--hostplan plan.json [--anwenden]` | Hostliste nach einem Plan aufräumen (ohne `--anwenden` nur Vorschau) |
 | `--fassung`, `--version` | Fassung ausgeben |
 
-**Updates:** Der Update-Weg prüft eine Ed25519-Signatur über die Prüfsummen jeder
+**Neue Fassungen:** Die Desktop-App fragt einmal am Tag bei GitHub nach der neuesten
+Fassung und zeigt einen Hinweis mit Link; geladen und eingespielt wird nichts. Das lässt
+sich unter *Einstellungen › Sicherheit und Freigaben* abschalten.
+
+**Eigener Update-Server:** Dieser Weg prüft eine Ed25519-Signatur über die Prüfsummen jeder
 Fassung. Die öffentlichen Schlüssel in `src/updates.rs` gehören zu den Fassungen des
 ursprünglichen Autors; wer selbst Fassungen verteilt, erzeugt ein eigenes
 Schlüsselpaar und trägt den eigenen öffentlichen Schlüssel ein (Einzelheiten in
@@ -300,13 +309,18 @@ Schlüsselpaar und trägt den eigenen öffentlichen Schlüssel ein (Einzelheiten
   Platte (siehe [Schutz der gespeicherten Daten](docs/FUNKTIONEN.md#schutz-der-gespeicherten-daten)).
 - Der Abgleich ist Ende-zu-Ende-verschlüsselt; der Server sieht nur die Nummer des
   Stands, die Zeit, das schreibende Gerät und die Liste der Geräte.
-- Ein **geänderter** SSH-Hostschlüssel wird nie von selbst bestätigt; ein geändertes
-  RDP- oder Web-Zertifikat erst nach Zustimmung.
+- Bei einem **neuen** SSH-Server zeigt die App den Fingerabdruck und fragt; ein
+  **geänderter** Hostschlüssel wird nie von selbst bestätigt. Ein geändertes RDP- oder
+  Web-Zertifikat gilt erst nach Zustimmung.
+- Was von selbst geschieht und was vorher gefragt wird, steht gesammelt unter
+  *Einstellungen › Sicherheit und Freigaben* – auch, was Remotedesktop-Rechner von diesem
+  Gerät benutzen dürfen.
 - Anmeldedaten für Weboberflächen werden nur auf genau der gespeicherten Adresse
   eingetragen.
 
 Fehler in der Sicherheit bitte nicht als öffentliches Issue melden, sondern über die
-private Meldefunktion von GitHub (*Security › Report a vulnerability*).
+private Meldefunktion von GitHub (*Security › Report a vulnerability*); Näheres in
+[SECURITY.md](SECURITY.md).
 
 ---
 

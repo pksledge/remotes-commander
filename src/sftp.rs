@@ -73,7 +73,7 @@ impl Files {
             f.local_entries = demo_entries(&[
                 (t!("Fotos", "Photos"), true, 0),
                 ("Backups", true, 0),
-                ("bericht.pdf", false, 482_113),
+                (t!("bericht.pdf", "report.pdf"), false, 482_113),
                 ("nginx.conf", false, 2_311),
                 ("setup.sh", false, 918),
             ]);
@@ -84,7 +84,7 @@ impl Files {
                 ("logs", true, 0),
                 ("docker-compose.yml", false, 1_204),
                 ("backup-2026-11-01.tar.gz", false, 73_400_320),
-                ("notizen.txt", false, 5_120),
+                (t!("notizen.txt", "notes.txt"), false, 5_120),
             ]);
             f.host_id = Some(1);
             f.status = Some((t!("Verbunden · 6 Einträge", "Connected · 6 entries").into(), false));
@@ -161,7 +161,7 @@ fn parent_remote(dir: &str) -> String {
 
 fn sftp_args(h: &Host) -> Vec<String> {
     // With a stored password sftp signs in like the terminal does: ssh asks this program
-    // for it (remote::askpass_env). The switch must stand BEFORE "-b": sftp adds
+    // for it (askpass). The switch must stand BEFORE "-b": sftp adds
     // "BatchMode yes" for a command file, and ssh keeps the first value it is given.
     // Without a stored password nothing may ask (there is no one to answer): keys only.
     let first: &[&str] = if h.password.is_empty() {
@@ -185,6 +185,7 @@ fn sftp_args(h: &Host) -> Vec<String> {
         a.push("-J".into());
         a.push(h.jump_host.trim().to_string());
     }
+    a.push("--".into());
     a.push(h.target());
     a
 }
@@ -282,6 +283,9 @@ impl App {
     /// Runs `ops` on the host, then lists the current folder again.
     fn sftp_run(&mut self, ctx: &egui::Context, ops: Vec<String>, busy: &str, note: Option<String>) {
         let Some(host) = self.files.host_id.and_then(|id| self.host_to_open(id)) else { return };
+        if self.refuse_odd(ctx, &host) {
+            return;
+        }
         if self.files.demo {
             self.files.status = Some((t!("In der Vorschau werden keine Dateien übertragen", "No files are transferred in demo mode").into(), false));
             return;
@@ -297,7 +301,6 @@ impl App {
         script.push_str("pwd\nls -la\n");
         let (tx, rx) = channel();
         let ctx2 = ctx.clone();
-        let askpass = crate::remote::askpass_env(&host.password);
         std::thread::spawn(move || {
             // SFTP is SSH: it takes the way SSH takes – the second address when only
             // that one answers on the SSH port. Found out here, off the window's
@@ -305,8 +308,9 @@ impl App {
             let mut host = host;
             host.address = crate::reach::route_remembered(&host, model::Protocol::Ssh).0;
             let args = sftp_args(&host);
+            let askpass = crate::askpass::env(&host, true);
             let mut cmd = Command::new(model::ssh_program("sftp"));
-            cmd.args(&args).envs(askpass).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+            cmd.args(&args).envs(askpass.clone()).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
             if let Some(home) = dirs::home_dir() {
                 cmd.current_dir(home);
             }
@@ -332,6 +336,7 @@ impl App {
                     }
                 }
             };
+            crate::askpass::end(&askpass);
             let _ = tx.send(outcome);
             ctx2.request_repaint();
         });

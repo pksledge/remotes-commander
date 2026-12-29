@@ -1,7 +1,7 @@
 # Remotes! Commander 2 – Funktionen
 
-Diese Beschreibung gibt den Stand des Quelltexts wieder (Desktop-App 2.6.0,
-Sync-Server 1.5.2). Sie beschreibt, was der Code tut – nicht, was geplant ist.
+Diese Beschreibung gibt den Stand des Quelltexts wieder (Desktop-App 2.6.1,
+Sync-Server 1.5.3). Sie beschreibt, was der Code tut – nicht, was geplant ist.
 
 ## Inhalt
 
@@ -130,7 +130,8 @@ Hosts lassen sich **duplizieren** (die Kopie heißt „… Kopie“, „… Kopi
 Neue Einträge der SSH-Konfiguration des Rechners werden automatisch als Hosts
 übernommen. Ein gelöschter Host wird dabei nicht wieder angelegt. Das lässt sich je
 Gerät abschalten; *Import / Export › Hosts aus der SSH-Konfiguration* übernimmt sie von
-Hand, auch aus einer anderen Datei im ssh-config-Format.
+Hand, auch aus einer anderen Datei im ssh-config-Format. Vorher zeigt die App, welche
+Hosts dazukommen (siehe [Backup einlesen](#backup-einlesen)).
 
 ### Mehrfach eingetragene Rechner
 
@@ -182,19 +183,33 @@ eingebaute OpenSSH). Dadurch gelten Aliasse, Schlüssel und `known_hosts` genaus
 auf der Befehlszeile.
 
 Ist ein Kennwort gespeichert, beantwortet die App die Kennwortabfrage von `ssh` über
-`SSH_ASKPASS` selbst. Das Kennwort steht dabei nie auf der Befehlszeile. Die Frage nach
-einem **neuen** Hostschlüssel wird mit „yes“ beantwortet (wie die Bestätigung im
-Terminal); ein **geänderter** Hostschlüssel wird nie bestätigt.
+`SSH_ASKPASS` selbst. Das Kennwort steht dabei weder auf der Befehlszeile noch in der
+Umgebung von `ssh`, und es geht nur an den Zielrechner: Fragt ein Sprunghost, ein anderer
+Benutzer oder ein Schlüssel nach seiner Passphrase, erscheint die Frage im Fenster.
+
+![Neuer SSH-Server (macOS)](bilder/macos-neuer-server.png)
+
+Beim ersten Kontakt mit einem **neuen** Server zeigt die App seinen Fingerabdruck und
+fragt. Wer das nicht möchte, stellt *Einstellungen › Sicherheit und Freigaben › Neue
+SSH-Server* auf „Still annehmen“. Ein **geänderter** Hostschlüssel wird nie bestätigt.
 
 ### Remotedesktop (RDP)
 
 ![Host-Editor, Remotedesktop (macOS)](bilder/macos-editor-rdp.png)
 
 - **Windows:** Standard ist das Remotedesktop-Steuerelement von Windows, eingebettet
-  in den Tab. Ein gespeichertes Kennwort wird dem Steuerelement übergeben bzw. als
-  Anmeldeinformation `TERMSRV/<adresse>` abgelegt. Ausweg und Vollbild laufen über
-  `mstsc` mit einer Verbindungsdatei (Zwischenablage, Laufwerke, Smartcards und
-  USB-Geräte werden mitgenommen).
+  in den Tab. Ein gespeichertes Kennwort wird dem Steuerelement übergeben. Nur wenn
+  `mstsc` die Verbindung öffnet, legt die App es als Anmeldeinformation
+  `TERMSRV/<adresse>` ab – bis zum Abmelden von Windows, auf Wunsch dauerhaft. Kann der Rechner sich nicht mit
+  einem vertrauten Zertifikat ausweisen, fragt Windows nach, bevor es das Kennwort
+  übergibt; bei „Nein“ endet die Verbindung. Mit „Nicht erneut nach Verbindungen mit
+  diesem Computer fragen“ merkt sich Windows genau dieses Zertifikat. Ausweg und
+  Vollbild laufen über `mstsc` mit einer Verbindungsdatei, die kurz nach dem Start
+  wieder gelöscht wird.
+- **Freigaben:** Zwischenablage, Laufwerke, Geräte, USB-Geräte und Smartcards lassen sich
+  bei jedem Host einzeln ein- und ausschalten. Womit neue Hosts beginnen, steht in den
+  Einstellungen; ab Werk sind Laufwerke, Geräte und USB-Geräte aus. Hosts aus früheren
+  Fassungen behalten ihre Freigaben. Der eigene RDP-Kern teilt nur die Zwischenablage.
 - **macOS und Linux:** ein **eigener RDP-Kern** (`vendor/rdp_core`, auf IronRDP) zeigt
   den Rechner im Tab – Bild, Maus, Tastatur, Zwischenablage (Text) in beide
   Richtungen, die Zeigerformen der Gegenseite. Dazu **Ton** vom entfernten Rechner und
@@ -207,8 +222,11 @@ Terminal); ein **geänderter** Hostschlüssel wird nie bestätigt.
 
 Ein **eingebauter VNC-Betrachter** (RFB) meldet sich mit nichts, mit dem VNC-Kennwort
 oder – bei einem Mac – mit Benutzername und Kennwort des Mac an (Apples
-Anmeldeverfahren). Einstellbar sind Port, „nur zusehen“ und die Skalierung. Die
-Zwischenablage geht in beide Richtungen. Die Bildschirmfreigabe eines Mac übernimmt sie
+Anmeldeverfahren). Einstellbar sind Port, „nur zusehen“, die Skalierung und die
+Zwischenablage: aus, nur von dort hierher (ab Werk) oder in beide Richtungen. In beide
+Richtungen geht Text erst, wenn man in das Bild klickt oder den Tab nach vorn holt. VNC
+überträgt **unverschlüsselt**; außerhalb des eigenen Netzes hilft ein
+[Tunnel](#tunnel-portweiterleitung) über SSH. Die Bildschirmfreigabe eines Mac übernimmt sie
 nicht; dafür tippt der Knopf **„Zwischenablage eintippen“** den Text von hier dort ein.
 Gegenüber einem Mac kommt ⌘ als Command an, der Mauszeiger zeigt die Form des
 entfernten Rechners, das Bild ist auf Retina-Bildschirmen scharf, und das Trackpad
@@ -231,9 +249,13 @@ gespeichert und mit allen Geräten abgeglichen. Ist RustDesk auf einem Rechner
 installiert, werden sie einmal von dort übernommen; andere Geräte brauchen dann kein
 RustDesk.
 
+Lässt sich nicht prüfen, wer am anderen Ende antwortet, ist die Verbindung nicht
+verschlüsselt. Mit eingetragenem Schlüssel bricht die App dann ab, ohne Schlüssel fragt
+sie; einstellbar ist auch „Zulassen“.
+
 Ein installiertes RustDesk wird nur noch für sein eigenes Fenster genommen, oder wenn ein
-Host keine RustDesk-ID hat (Direktzugriff über die Adresse). Die ID wird auf RustDesks
-Regeln geprüft.
+Host keine RustDesk-ID hat (Direktzugriff über die Adresse). Das Kennwort liegt dann in der
+Zwischenablage, nicht auf der Befehlszeile. Die ID wird auf RustDesks Regeln geprüft.
 
 ### TeamViewer
 
@@ -364,11 +386,17 @@ Ein **Snippet** ist ein gespeicherter Befehl mit Name und Kategorie.
   gewählten Ziel-Hosts merkt sich die App je Befehl. Dafür gibt es zwei Wege:
   - **Ergebnisliste:** Der Befehl läuft auf allen gewählten Hosts im Hintergrund, auf
     höchstens acht zugleich. Je Host steht eine Zeile da – gelungen oder nicht und die
-    letzte Zeile der Ausgabe; ein Klick zeigt die ganze Ausgabe. Nach 15 Minuten wird
-    abgebrochen.
+    letzte Zeile der Ausgabe; ein Klick zeigt die ganze Ausgabe. **Terminal öffnen** holt
+    genau diese Sitzung in einen Tab: mit allem, was der Befehl geschrieben hat, und
+    bereit zum Weiterarbeiten. Das geht auch, während er noch läuft; fragt er etwas (etwa
+    `sudo` nach dem Kennwort), steht die Frage in der Zeile. Die Sitzungen bleiben offen,
+    bis die Liste geschlossen wird. Auf Windows-Rechnern läuft der Befehl ohne Terminal
+    und höchstens 15 Minuten; dort öffnet der Knopf unter der Ausgabe eine neue Sitzung.
+    (Am Desktop; am iPhone und iPad zeigt die Liste nur die Ausgaben, höchstens 15 Minuten
+    und sechs Hosts zugleich.)
   - **Tabs:** Jeder Host bekommt einen eigenen Tab, der Befehl läuft nach der Anmeldung,
-    die Sitzung bleibt offen. Das schlägt die App für Befehle vor, die ein Terminal
-    brauchen (etwa `top` oder eine Frage nach dem Kennwort).
+    die Sitzung bleibt offen. Das schlägt die App für Befehle vor, die den ganzen
+    Bildschirm nutzen oder nicht von selbst enden (etwa `top`).
 - **Platzhalter:** `{{Name}}` im Befehl wird vor dem Ausführen abgefragt.
 - Bearbeiten, duplizieren, kopieren, löschen; Suche über alle Kategorien.
 - Die eingebaute **Bibliothek** enthält gängige Befehle für Linux-Server in Kategorien
@@ -578,7 +606,13 @@ auf Wunsch mit den **SSH-Schlüsselpaaren** (auch den privaten) sowie `.ssh/conf
   Port erkannt, Snippets über Name und Befehl.
 - **Ersetzen:** Die jetzigen Daten werden durch die der Datei ersetzt.
 - Schlüssel, SSH-Konfiguration und bekannte Server werden im Ordner `.ssh` ergänzt.
-  Vorhandenes wird nie überschrieben.
+  Vorhandenes wird nie überschrieben. Schlüssel sind nur für den eigenen Benutzer lesbar.
+
+Vor dem Übernehmen zeigt eine **Übersicht**, was dazukommt; jeder Teil lässt sich
+abwählen. Die Übersicht ist in den Einstellungen abschaltbar. Einträge der
+SSH-Konfiguration, die für viele Hosts gelten oder Programme starten können (`Host *`,
+`Match`, `ProxyCommand`, `LocalCommand`, `Include`), werden in jedem Fall einzeln
+bestätigt.
 
 ### Wo die Daten liegen
 
@@ -686,12 +720,17 @@ AES-256-GCM. Woher der Schlüssel kommt, hängt vom System ab:
 | **Windows** | wird von **Windows Hello** freigegeben (PIN, Gesicht, Fingerabdruck) |
 | **macOS** | zufälliger Schlüssel im **Schlüsselbund** des Benutzers |
 | **Linux** | zufälliger Schlüssel im **Secret Service** (Schlüsselbund des Desktops); fehlt er, ein **Master-Kennwort** |
-| **iPhone/iPad** | Datenschutz von iOS für die Datendatei, SSH-Schlüssel im Schlüsselbund des Geräts |
+| **iPhone/iPad** | zufälliger Schlüssel im **Schlüsselbund** des Geräts (nur bei entsperrtem Gerät lesbar; geht nur in ein verschlüsseltes Geräte-Backup mit) |
 
 Schlägt der Schutz fehl (Schlüsselbund gesperrt oder verweigert), wird nichts
 geschrieben; der letzte geschützte Stand bleibt, und die App meldet den Fehler. Eine
 geschützte Datei, die dieser Rechner nicht öffnen kann, wird beiseitegelegt statt
 überschrieben.
+
+Auf iPhone und iPad gibt es die verschlüsselte Datei seit 2.6.1. Beim ersten Start nach
+dem Update stellt die App um und lässt die alte Datei liegen, bis Sie in den
+Einstellungen bestätigen, dass alle Hosts da sind. Bis dahin führt dort auch ein Weg
+zurück.
 
 ### Zwei Apps auf demselben Datenordner
 
@@ -803,20 +842,29 @@ Dateien über Schlüsselbund bzw. Master-Kennwort (siehe oben).
 
 ## Updates
 
-> **In diesem Repository** ist die Update-Prüfung ausgeschaltet: Die Desktop-App fragt
-> nur, wenn `RC_UPDATE_URL` die Adresse eines eigenen Update-Servers nennt. Die
+Die Desktop-App fragt einmal am Tag bei GitHub nach der neuesten Fassung und zeigt oben im
+Fenster einen Hinweis mit Link. Geladen und eingespielt wird nichts, und gesendet wird
+nichts über Sie oder Ihre Hosts. Abschalten lässt sich das unter *Einstellungen ›
+Sicherheit und Freigaben › Hinweis auf neue Fassungen* oder mit `RC_UPDATE=0`.
+
+### Eigener Update-Server
+
+> Wer die App in einem Haus oder Verein selbst verteilt, nennt mit `RC_UPDATE_URL` einen
+> eigenen Update-Server. Dann spielt die App neue Fassungen auch ein. Die
 > öffentlichen Prüfschlüssel in `src/updates.rs` gehören zu den Fassungen des
 > ursprünglichen Autors; wer eigene Fassungen verteilt, erzeugt ein eigenes
 > Ed25519-Schlüsselpaar und trägt dort den eigenen öffentlichen Schlüssel ein.
 
-Mit einem Update-Server fragt die Desktop-App kurz nach dem Start und dann einmal
+Mit einem eigenen Update-Server fragt die Desktop-App kurz nach dem Start und dann einmal
 täglich nach einer neueren Fassung für ihre Plattform.
 
 Nichts wird auf das Wort des Servers hin eingespielt:
 
 1. Die Datei `SHA256SUMS.txt` muss eine **Ed25519-Signatur** tragen, die mit dem
    Release-Schlüssel (oder dessen Reserve) erstellt wurde. Die öffentlichen Schlüssel sind
-   im Programm hinterlegt; signiert wird nicht auf dem Server.
+   im Programm hinterlegt; signiert wird nicht auf dem Server. Die Liste muss eine Datei
+   `FASSUNG-<fassung>.txt` nennen – so lässt sich eine alte, echt signierte Fassung nicht
+   als neue ausgeben.
 2. Das geladene Paket muss die dort eingetragene Prüfsumme haben – und die Angabe des
    Servers muss mit der signierten übereinstimmen.
 3. Eine ältere Fassung wird nie angeboten, was auch immer der Server meldet.
@@ -839,7 +887,8 @@ liefert JSON mit `fassung`, `neuer`, `seite` und `dateien` (je `name`, `groesse`
 sein. Adresse und Prüfschlüssel stehen in `src/updates.rs`; wer eigene Fassungen
 verteilt, trägt dort die eigenen ein.
 
-- `RC_UPDATE_URL` nennt den Update-Server; ohne diese Angabe wird nicht gefragt.
+- `RC_UPDATE_URL` nennt den Update-Server; ohne diese Angabe gibt es nur den Hinweis auf
+  GitHub.
 - `--update-probe [fassung]` fragt, lädt und prüft, ohne etwas einzuspielen.
 
 ---
@@ -872,12 +921,33 @@ verteilt, trägt dort die eigenen ein.
 - Server und E-Mail-Adresse, entsperren, sperren, Einträge neu laden, gemerktes Kennwort
   vergessen (siehe [oben](#kennwörter-aus-vaultwarden))
 
-**Daten und Sicherheit**
+**Sicherheit und Freigaben**
+
+![Sicherheit und Freigaben (macOS)](bilder/macos-sicherheit.png)
+
+Hier steht gesammelt, was von selbst geschieht und was vorher gefragt wird. Die
+Einstellungen gelten für dieses Gerät und werden nicht abgeglichen.
+
+| Einstellung | Auswahl (ab Werk zuerst) |
+|---|---|
+| Neue SSH-Server | Nachfragen · Still annehmen |
+| Remotedesktop: Freigaben für neue Hosts | Zwischenablage und Smartcards an; Laufwerke, Geräte und USB-Geräte aus |
+| Remotedesktop-Kennwort in Windows (nur Windows) | Bis zum Abmelden · Dauerhaft |
+| VNC-Zwischenablage | Nur von dort hierher · Aus · Beide Richtungen |
+| RustDesk ohne geprüften Schlüssel | Abbrechen, wenn ein Schlüssel eingetragen ist, sonst Nachfragen · Zulassen |
+| Übersicht beim Einlesen | An · Aus |
+| SmartScreen in Web-Tabs (nur Windows) | An · Aus |
+| Vaultwarden mit schwachem Schutz zulassen | Aus · An |
+| Hinweis auf neue Fassungen | An · Aus |
+
+Freigaben und VNC-Zwischenablage lassen sich zusätzlich bei jedem Host einstellen. Unter
+Windows folgen Windows Hello, automatische Sperre, Bestätigung vor dem Backup und das
+Master-Kennwort für Remotedesktop.
+
+**Daten**
 
 - Speicherort der Daten, Ordner öffnen
 - verschlüsseltes Backup erstellen und einlesen
-- Windows Hello, automatische Sperre, Bestätigung vor dem Backup, Master-Kennwort für
-  Remotedesktop (nur Windows)
 - welches SSH-Programm benutzt wird
 
 Unten stehen Fassung und Commit, aus dem die Fassung gebaut ist.
@@ -903,8 +973,9 @@ Seitenleiste wie am PC.
 ### Verbindungen
 
 - **SSH-Terminal** (SwiftTerm, SSH über Citadel), mit Prüfung des Hostschlüssels gegen
-  die bekannten Hosts. Eine Verbindung, die iOS im Hintergrund verloren hat, wird
-  erkannt.
+  die bekannten Hosts. Bei einem neuen Server zeigt die App den Fingerabdruck und fragt;
+  auch das ist unter *Sicherheit und Freigaben* einstellbar. Eine Verbindung, die iOS im
+  Hintergrund verloren hat, wird erkannt.
 - **Remotedesktop** eingebaut (derselbe RDP-Kern wie am Mac): Anmeldung mit NLA, Bild,
   Maus, Tastatur, auf Wunsch Ton und scharfes Bild. Das Zertifikat des Rechners wird beim
   ersten Mal gemerkt; ein anderes später wird erst nach Zustimmung angenommen.
@@ -1088,7 +1159,7 @@ Gesichert werden muss nur der Ordner `data/`.
 | Snippets exportieren | ✓ | ✓ | ✓ | – (nur Import) |
 | Abgleich über Server | ✓ | ✓ | ✓ | ✓ |
 | Abgleich über gemeinsamen Ordner | ✓ | ✓ | ✓ | – |
-| Schutz der Daten | Windows Hello (+ Master-Kennwort über Remotedesktop) | Schlüsselbund | Secret Service oder Master-Kennwort | iOS-Datenschutz, Schlüsselbund |
+| Schutz der Daten | Windows Hello (+ Master-Kennwort über Remotedesktop) | Schlüsselbund | Secret Service oder Master-Kennwort | Schlüsselbund, iOS-Datenschutz |
 | App-Sperre | Windows Hello | – | – | Face ID / Touch ID / Code |
 | Updates | Setup, Neustart | App wird ersetzt, Neustart | `pkexec dpkg -i` | TestFlight |
 | Hostplan, Hostliste, `--pruefe-alle` | ✓ | ✓ | ✓ | – |

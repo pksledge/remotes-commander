@@ -498,7 +498,7 @@ mod tests {
             (h.windows_password, h.password) = (String::new(), String::new());
         }
         app.demo = false;
-        app.tresor.account = Some(Account { server: vw::tests::server("richtig", vw::Kdf::Pbkdf2 { rounds: 5_000 }, 0), email: "a@example.org".into(), device: "d".into(), kept: false });
+        app.tresor.account = Some(Account { server: vw::tests::server("richtig", vw::Kdf::Pbkdf2 { rounds: 100_000 }, 0), email: "a@example.org".into(), device: "d".into(), kept: false });
         let seen: Rc<RefCell<Vec<String>>> = Default::default();
         let open = |app: &mut App| {
             let s = seen.clone();

@@ -33,13 +33,20 @@ final class AppState: ObservableObject {
     private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
 
     private let folder: URL
+    /// The files with the hosts, encrypted or as before (VaultStore.swift).
+    let store: VaultStore
 
     /// The one app state, for shortcuts: they run in the app's process, often without a window.
     static private(set) var current: AppState?
-    /// The data is there but can't be read, because the device is locked (a shortcut may
-    /// start the app then). Nothing is saved or synced until it can: an empty list would
-    /// otherwise replace the real one.
-    private(set) var unreadable = false
+    /// The data is there but can't be read: the device is locked (a shortcut may start the
+    /// app then), the key is missing, or the file is damaged. Nothing is saved or synced
+    /// until it can be read: an empty list would otherwise replace the real one.
+    @Published private(set) var trouble: VaultTrouble?
+    var unreadable: Bool { trouble != nil }
+    /// Why the hosts could not be put into the encrypted file; they stay in the plain one.
+    @Published private(set) var sealTrouble: String?
+    /// Something entered could not be written to the disk. Said once, until it works again.
+    private var saveFailing = false
     /// Called once the data could be read after all.
     var onReadable: (() -> Void)?
     /// A widget or a shortcut asks for a connection to this host; taken up (`wanted`) once
@@ -53,6 +60,7 @@ final class AppState: ObservableObject {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         folder = base.appendingPathComponent("SSH Commander", isDirectory: true)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        store = VaultStore(folder: folder)
         load()
         #if targetEnvironment(simulator)
         if ProcessInfo.processInfo.arguments.contains(AppState.workspacePreviewFlag) { loadWorkspacePreview() }
@@ -72,9 +80,13 @@ final class AppState: ObservableObject {
         }
     }
 
-    /// Reads what was unreadable while the device was locked.
+    /// Reads what was unreadable while the device was locked, and writes what could not be
+    /// written then.
     func readAgain() {
-        guard unreadable else { return }
+        guard unreadable else {
+            if saveFailing { saveQuietly() }
+            return
+        }
         load()
         guard !unreadable else { return }
         tellOutside()
@@ -156,31 +168,85 @@ final class AppState: ObservableObject {
 
     // MARK: Files
 
-    private var vaultURL: URL { folder.appendingPathComponent("vault.json") }
     private var configURL: URL { folder.appendingPathComponent("ssh_config") }
     private var knownURL: URL { folder.appendingPathComponent("known_hosts") }
 
     func load() {
-        let file = try? Data(contentsOf: vaultURL)
-        unreadable = file == nil && FileManager.default.fileExists(atPath: vaultURL.path)
-        guard !unreadable else { return }
-        if let data = file, var v = try? JSONDecoder.snake.decode(Vault.self, from: data) {
+        var stored: Data?
+        do {
+            stored = try store.read(.vault)
+        } catch {
+            trouble = error as? VaultTrouble ?? .refused(error.localizedDescription)
+            return
+        }
+        if let data = stored {
+            // A file that makes no sense is not replaced by an empty list either.
+            guard var v = try? JSONDecoder.snake.decode(Vault.self, from: data) else {
+                trouble = .damaged
+                return
+            }
             // Saved by a version before schema 9: the web pages get their numbers, and
             // the workspaces that name exactly one page are tied to it.
             let numbered = v.numberWebPages()
             vault = v
-            if numbered, let data = try? JSONEncoder.snake.encode(v) {
-                try? data.write(to: vaultURL, options: [.atomic, .completeFileProtection])
-            }
+            if numbered, let data = try? JSONEncoder.snake.encode(v) { try? store.write(.vault, data) }
         } else {
             vault = Vault()
             for (name, cmd) in [(tr("Speicherplatz", "Disk space"), "df -h"), (tr("Arbeitsspeicher", "Memory"), "free -h"), (tr("Laufende Container", "Running containers"), "docker ps")] {
                 vault.snippets.append(Snippet(id: vault.newId(), name: name, command: cmd))
             }
         }
+        trouble = nil
         sshConfig = (try? String(contentsOf: configURL, encoding: .utf8)) ?? ""
         knownHosts = (try? String(contentsOf: knownURL, encoding: .utf8)) ?? ""
         keys = Keychain.loadAll()
+        if !store.staysPlain { sealNow() }
+    }
+
+    // MARK: Encrypted or as before
+
+    /// Puts the hosts into the encrypted file, if they aren't there yet.
+    func sealNow() {
+        do {
+            try store.seal()
+            sealTrouble = nil
+        } catch {
+            sealTrouble = (error as? VaultTrouble)?.text ?? error.localizedDescription
+        }
+        objectWillChange.send()
+    }
+
+    /// "Zurück zur alten Speicherung", with everything as it is now. Returns what went wrong.
+    func unsealNow() -> String? {
+        guard !unreadable else { return trouble?.text }
+        defer { objectWillChange.send() }
+        do {
+            try store.goBack(vault: JSONEncoder.snake.encode(vault), base: store.read(.syncBase))
+            return nil
+        } catch {
+            return (error as? VaultTrouble)?.text ?? error.localizedDescription
+        }
+    }
+
+    /// "Ja, alte Datei entfernen": all hosts are there. Returns what went wrong.
+    func forgetPlain() -> String? {
+        defer { objectWillChange.send() }
+        do {
+            try store.forgetPlain()
+            return nil
+        } catch {
+            return (error as? VaultTrouble)?.text ?? error.localizedDescription
+        }
+    }
+
+    /// The data can't be read and the person goes on without it: it is kept under another
+    /// name. Then counts the plain file of before, if it is still there, or a new beginning.
+    func setAside() {
+        do { try store.setAside() } catch {
+            trouble = .refused(error.localizedDescription)
+            return
+        }
+        readAgain()
     }
 
     /// Called after every local change; the sync uses it to share changes.
@@ -201,13 +267,39 @@ final class AppState: ObservableObject {
         // address takes the workspaces that show it along.
         var numbered = vault
         if numbered.numberWebPages() { vault = numbered }
-        var saved = false
-        if let data = try? JSONEncoder.snake.encode(vault) {
-            saved = (try? data.write(to: vaultURL, options: [.atomic, .completeFileProtection])) != nil
+        do {
+            try store.write(.vault, JSONEncoder.snake.encode(vault))
+        } catch {
+            notSaved(error)
+            return false
         }
-        try? sshConfig.write(to: configURL, atomically: true, encoding: .utf8)
-        try? knownHosts.write(to: knownURL, atomically: true, encoding: .utf8)
-        return saved
+        do {
+            try sshConfig.write(to: configURL, atomically: true, encoding: .utf8)
+            try knownHosts.write(to: knownURL, atomically: true, encoding: .utf8)
+        } catch {
+            notSaved(error)
+            return true // the hosts themselves are written
+        }
+        saveFailing = false
+        return true
+    }
+
+    /// Says so once. While the device is locked nothing can be written; that is made up for
+    /// as soon as it is unlocked (`readAgain`), without a word.
+    private func notSaved(_ error: Error) {
+        let first = !saveFailing
+        saveFailing = true
+        guard first, UIApplication.shared.isProtectedDataAvailable else { return }
+        let why = (error as? VaultTrouble)?.text ?? error.localizedDescription
+        Task {
+            // Not over a sheet that is just closing.
+            for _ in 0..<20 {
+                try? await Task.sleep(for: .milliseconds(700))
+                guard saveFailing else { return }
+                if let top = TopNote.top, !(top is UIAlertController) { break }
+            }
+            TopNote.show(tr("Nicht gespeichert", "Not saved"), tr("Die letzte Änderung konnte nicht auf diesem Gerät gesichert werden: \(why) Sie gilt, bis die App beendet wird.", "The last change could not be saved on this device: \(why) It applies until the app is closed."))
+        }
     }
 
     // MARK: Hosts
@@ -347,6 +439,8 @@ final class AppState: ObservableObject {
     }
 
     func learnHostKey(_ line: String) {
+        // Two connections opened at the same moment may both have asked for it.
+        guard !knownHosts.components(separatedBy: "\n").contains(line) else { return }
         if !knownHosts.isEmpty && !knownHosts.hasSuffix("\n") { knownHosts += "\n" }
         knownHosts += line + "\n"
         save()
@@ -357,6 +451,7 @@ final class AppState: ObservableObject {
     func backupContents(withKeys: Bool, withConfig: Bool) -> BackupContents {
         var c = BackupContents()
         c.vault = vault
+        c.vault.safety = Safety() // this device's own choices
         if withKeys {
             c.keys = keys.map { KeyFile(name: $0.name, privateKey: $0.privateKey, publicKey: $0.publicKey) }
         }
@@ -367,8 +462,16 @@ final class AppState: ObservableObject {
         return c
     }
 
-    /// Brings in a backup; returns a short German summary.
-    func apply(_ c: BackupContents, replace: Bool) -> String {
+    /// What the backup would bring in, for looking at it first.
+    func plan(_ c: BackupContents, replace: Bool) -> ImportPlan {
+        ImportPlan(c, vault: vault, keys: keys.map { ($0.name, $0.publicKey) }, sshConfig: sshConfig, knownHosts: knownHosts, replace: replace)
+    }
+
+    /// Brings in a backup; returns a short summary. `taken`: the entries of its SSH
+    /// configuration that were asked about and are wanted; the others stay out.
+    func apply(_ c: BackupContents, replace: Bool, taken: Set<Int> = []) -> String {
+        var c = c
+        c.sshConfig = plan(c, replace: replace).sifted(c.sshConfig, taken: taken)
         let keysAdded = importKeys(c.keys ?? [])
         return applyRest(c, replace: replace, keysAdded: keysAdded)
     }
@@ -418,15 +521,14 @@ final class AppState: ObservableObject {
             var v = c.vault
             let maxId = (v.hosts.map(\.id) + v.snippets.map(\.id) + v.forwards.map(\.id)).max() ?? 0
             v.nextId = max(v.nextId, maxId)
+            v.safety = vault.safety // this device's own choices stay
             summary = tr("Ersetzt: \(v.hosts.count) Hosts, \(v.snippets.count) Snippets", "Replaced: \(v.hosts.count) hosts, \(v.snippets.count) snippets")
             vault = v
         } else {
             var ids: [UInt64: UInt64] = [:]
             var hosts = 0, snippets = 0, rules = 0
             for var h in c.vault.hosts {
-                if let same = vault.hosts.first(where: {
-                    $0.address.lowercased() == h.address.lowercased() && $0.username == h.username && $0.port == h.port
-                }) {
+                if let same = vault.hosts.first(where: { ImportPlan.same($0, h) }) {
                     ids[h.id] = same.id
                 } else {
                     let id = vault.newId()

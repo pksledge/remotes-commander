@@ -79,6 +79,8 @@ pub struct Native {
     held: [bool; 3],
     wheel: f32,
     paste_at: Option<Instant>,
+    /// The clipboard is shared with this machine.
+    pub clipboard: bool,
     /// The certificate this computer remembers and the one the machine showed.
     pub known_cert: String,
     pub shown_cert: String,
@@ -130,6 +132,7 @@ impl Native {
             held: [false; 3],
             wheel: 0.0,
             paste_at: None,
+            clipboard: true,
             known_cert: String::new(),
             shown_cert: String::new(),
             remembered: false,
@@ -262,7 +265,7 @@ impl Native {
             self.known_cert = self.shown_cert.clone();
             self.remembered = true;
         }
-        if let Some(text) = s.take_clipboard() {
+        if let Some(text) = s.take_clipboard().filter(|_| self.clipboard) {
             ctx.copy_text(text);
             self.clip_note = Some((t!("Text von drüben ist in der Zwischenablage", "Text from the remote side is on the clipboard").into(), Instant::now()));
         }
@@ -501,7 +504,9 @@ impl Native {
         });
         // Paste: the text here goes over first, then Ctrl+V a moment later.
         if let Some(text) = send_clip {
-            s.set_clipboard(&text);
+            if self.clipboard {
+                s.set_clipboard(&text);
+            }
             self.paste_at = Some(Instant::now());
             ui.ctx().request_repaint_after(PASTE_DELAY);
         }

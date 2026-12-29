@@ -84,11 +84,12 @@ pub struct App {
     pub(crate) dirty: bool,
     pub(crate) section: Section,
     pub(crate) sessions: Vec<Session>,
-    /// The clipboard text last exchanged with a VNC screen, and when ours was checked.
+    /// The clipboard text last exchanged with a VNC screen.
     pub(crate) vnc_clip: String,
     /// RustDesk checks running (remote::check_rustdesk).
     pub(crate) rustdesk_checks: Vec<std::sync::mpsc::Receiver<String>>,
-    pub(crate) vnc_clip_checked: f64,
+    /// The VNC tab drawn last, and in which frame: how a tab coming to the front shows.
+    pub(crate) vnc_shown: (usize, u64),
     /// Built-in RustDesk sessions in windows of their own (right click): title, session.
     pub(crate) rd_windows: Vec<(egui::ViewportId, String, crate::rustdesk_tab::RdTab)>,
     /// The snippet import dialog, while it is open.
@@ -114,6 +115,10 @@ pub struct App {
     /// The "Snippets exportieren" dialog (src/snippet_export.rs).
     pub(crate) snippet_export: Option<crate::snippet_export::ExportPanel>,
     pub(crate) files: crate::sftp::Files,
+    /// When a save that failed is tried again (egui time).
+    pub(crate) save_again: f64,
+    /// What is typed for ssh's question: the question's number and the text.
+    pub(crate) askpass_text: (u64, String),
     pub(crate) exchange: crate::exchange::Exchange,
     pub(crate) lock: crate::lock::Lock,
     pub(crate) key_pass: Option<KeyPass>,
@@ -267,7 +272,7 @@ impl App {
             sessions: Vec::new(),
             vnc_clip: String::new(),
             rustdesk_checks: Vec::new(),
-            vnc_clip_checked: 0.0,
+            vnc_shown: (usize::MAX, 0),
             rd_windows: Vec::new(),
             snippet_import: None,
             active: None,
@@ -280,6 +285,8 @@ impl App {
             gather: None,
             gather_tabs: None,
             tresor: Default::default(),
+            askpass_text: (0, String::new()),
+            save_again: 0.0,
             duplicates: Vec::new(),
             shown_child: None,
             focus_note: String::new(),
@@ -388,7 +395,22 @@ impl App {
         } else {
             app.reload_keys();
             app.reload_known();
+            crate::remote::sweep_rdp_files();
+            app.sweep_rdp_passwords();
+            #[cfg(unix)]
+            if !app.vault.ssh_rights_closed {
+                if let Some(dir) = model::ssh_dir() {
+                    let keys: Vec<_> = app.keys.iter().map(|k| k.path.clone()).collect();
+                    let n = model::close_ssh_rights(&dir, &keys);
+                    if n > 0 {
+                        crate::startlog::note(&format!("SSH-Schlüssel nur noch für dieses Konto lesbar: {n}"));
+                    }
+                }
+                app.vault.ssh_rights_closed = true;
+                app.dirty = true;
+            }
         }
+        crate::askpass::attach(ctx);
         app
     }
 
@@ -405,7 +427,16 @@ impl App {
             self.exchange_start_export();
             return;
         }
-        if name.starts_with("settings") || name.starts_with("einst") {
+        if name == "neuer-server" {
+            self.askpass_preview();
+            return;
+        }
+        if name == "einlesen" {
+            self.section = Section::Settings;
+            self.overview_preview();
+            return;
+        }
+        if name.starts_with("settings") || name.starts_with("einst") || name == "sicherheit" {
             self.section = Section::Settings;
             return;
         }
@@ -669,7 +700,7 @@ impl App {
     /// Connects and, with `command`, runs it right after logging in (the shell stays open).
     pub(crate) fn connect_with(&mut self, ctx: &egui::Context, host_id: u64, command: Option<&str>) {
         let Some(mut host) = self.host_to_open(host_id) else { return };
-        if self.not_in_preview(ctx) {
+        if self.not_in_preview(ctx) || self.refuse_odd(ctx, &host) {
             return;
         }
         self.take_route(ctx, &mut host, model::Protocol::Ssh);
@@ -677,7 +708,7 @@ impl App {
             Some(c) => host.ssh_args_running(c),
             None => host.ssh_args(),
         };
-        let env = crate::remote::askpass_env(&host.password);
+        let env = crate::askpass::env(&host, true);
         let s = Session::spawn_env(ctx, host.display_name().to_string(), Some(host.id), model::ssh_program("ssh"), args, env);
         self.open_session(s);
         if let Some(h) = self.vault.hosts.iter_mut().find(|h| h.id == host_id) {
@@ -693,6 +724,9 @@ impl App {
         let t = model::parse_quick(&self.quick);
         if t.address.is_empty() || self.not_in_preview(ctx) {
             return;
+        }
+        if let Some(why) = crate::safety::trouble_with(&t.address, &[t.username.as_deref().unwrap_or("")], "") {
+            return self.toast(ctx, why);
         }
         let title = t.title();
         let s = Session::spawn(ctx, title.clone(), None, model::ssh_program("ssh"), t.ssh_args());
@@ -910,6 +944,9 @@ impl App {
     }
 
     pub(crate) fn start_tunnel(&mut self, ctx: &egui::Context, f: &Forward) {
+        if self.vault.host(f.host_id).cloned().is_some_and(|h| self.refuse_odd(ctx, &h)) {
+            return;
+        }
         let Some(mut args) = self.tunnel_args(ctx, f) else {
             self.toast(ctx, t!("Wählen Sie zuerst einen Host für diese Regel", "Choose a host for this rule first"));
             return;

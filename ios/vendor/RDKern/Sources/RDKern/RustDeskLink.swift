@@ -155,6 +155,14 @@ public final class RustDeskLink: @unchecked Sendable {
         return (Status(rawValue: code) ?? .failed, text)
     }
 
+    /// The ID server could not vouch for the peer, and the link is not encrypted. Nothing was
+    /// signed in; the link waits for `goOn()` or `close()`.
+    public var waitsUnproven: Bool { rdk_secured(handle) == 2 }
+
+    public func goOn() {
+        rdk_go_on(handle)
+    }
+
     public func submit(password: String) {
         rdk_password(handle, password)
     }

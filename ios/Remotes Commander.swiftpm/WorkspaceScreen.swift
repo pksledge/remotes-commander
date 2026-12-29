@@ -542,7 +542,7 @@ struct WorkspaceScreen: View {
                 guard !addr.isEmpty else { return .missing(tr("Für VNC fehlt die Adresse am Host.", "The host has no address for VNC.")) }
                 app.noteConnection(h, target: addr, kind: "VNC")
                 return .vnc(VNCTarget(title: "\(h.displayName) · VNC", host: addr, port: h.vncPort == 0 ? 5900 : h.vncPort,
-                                      user: h.vncUser, password: h.vncPassword, viewOnly: h.vncViewOnly))
+                                      user: h.vncUser, password: h.vncPassword, viewOnly: h.vncViewOnly, clipboard: app.vault.safety.vncClipboard(for: h.vncClipboard)))
             case .rdp(let first):
                 let h = await Reach.route(await withPassword(first, .rdp), kind: .rdp, sshConfig: app.sshConfig).host
                 let made = RdpTarget.make(for: h, sshConfig: app.sshConfig)
@@ -580,6 +580,33 @@ extension AppState {
 
 #if targetEnvironment(simulator)
 extension AppState {
+    /// A made-up backup for "--vorschau-einlesen".
+    static var importPreview: BackupContents {
+        var c = BackupContents()
+        for (i, name) in [tr("Webserver", "Web server"), tr("Büro-PC", "Office PC"), "NAS"].enumerated() {
+            var h = Host()
+            h.id = UInt64(i + 1)
+            h.label = name
+            h.address = "192.0.2.\(80 + i)"
+            c.vault.hosts.append(h)
+        }
+        c.vault.snippets = [Snippet(id: 9, name: tr("Dienste", "Services"), command: "systemctl --failed")]
+        c.sshConfig = """
+        Host web
+            HostName 192.0.2.80
+            User admin
+
+        Host *
+            ForwardAgent yes
+
+        Host intern
+            HostName 192.0.2.90
+            ProxyCommand nc -X 5 -x 192.0.2.1:1080 %h %p
+        """
+        c.knownHosts = "192.0.2.80 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMSK0+B4PXfp/xKYl+enhKGjdSllcD4TmypNHXZui8w7"
+        return c
+    }
+
     /// Example data for looking at workspaces in the simulator. Not part of a build
     /// for a device. The addresses are the ones reserved for examples (192.0.2.0/24,
     /// example.org); nothing of the person's own is in here.

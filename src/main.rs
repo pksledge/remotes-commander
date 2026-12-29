@@ -4,6 +4,7 @@
 #[macro_use]
 mod i18n;
 mod app;
+mod askpass;
 mod awake;
 mod check;
 mod cose;
@@ -40,6 +41,7 @@ mod single;
 mod snippet_import;
 mod sshrun;
 mod startlog;
+mod safety;
 mod secrets;
 mod sync;
 mod term;
@@ -665,9 +667,9 @@ fn main() -> eframe::Result {
         .position(|a| a == "--screenshot")
         .and_then(|i| args.get(i + 1))
         .map(PathBuf::from);
-    // Started by ssh as its askpass (remote::askpass_env): answer and leave.
-    if std::env::var_os("RC_ASKPASS").is_some() && shot_path.is_none() {
-        match remote::answer_askpass(args.get(1).map(String::as_str).unwrap_or("")) {
+    // Started by ssh as its askpass: ask the running app, answer and leave.
+    if askpass::is_client() && shot_path.is_none() {
+        match askpass::client(args.get(1).map(String::as_str).unwrap_or("")) {
             Some(a) => {
                 println!("{a}");
                 return Ok(());

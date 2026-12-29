@@ -140,6 +140,7 @@ impl App {
         self.workspace_editor(&ctx);
         self.tresor_wished(&ctx);
         self.tresor_ui(&ctx);
+        self.askpass_ui(&ctx);
         self.palette_ui(&ctx);
         self.confirm_dialog(&ctx);
         self.pending_run_ui(&ctx);
@@ -152,18 +153,22 @@ impl App {
         self.toast_ui(&ctx);
         self.update_tick(&ctx);
 
-        if self.dirty {
-            self.dirty = false;
+        let now = ctx.input(|i| i.time);
+        if self.dirty && now >= self.save_again {
             // A page added just now gets its number; a page renamed or moved to another
             // address takes the workspaces that show it along.
             self.vault.number_web_pages();
-            if !self.demo {
-                self.vault.save();
-                // Not saved (the protection failed): say so, the data on disk is the last good one.
-                if let Some(e) = crate::protect::take_error() {
-                    self.toast = Some((e, ctx.input(|i| i.time) + 20.0));
-                }
+            self.dirty = !self.demo && !self.vault.save();
+            if self.dirty {
+                // Not written: tried again in a while, not in every frame.
+                self.save_again = now + 30.0;
+                ctx.request_repaint_after(std::time::Duration::from_secs(30));
             }
+        }
+        // Something could not be written (hosts, sync, security): the last good state is on
+        // disk, and the person hears about it.
+        if let Some(e) = crate::protect::take_error() {
+            self.toast = Some((e, now + 20.0));
         }
     }
 
@@ -513,9 +518,13 @@ impl App {
                 State::Hint { version, page } => {
                     ui.label(RichText::new(tf!("Remotes! Commander {version} ist erschienen", "Remotes! Commander {version} has been released")).font(crate::theme::heavy(19.0)));
                     ui.add_space(6.0);
-                    ui.label(t!("Für den Mac liegt in dieser Fassung kein Paket in der Update-Zentrale. Die Seite zeigt, was es dort gibt.", "There is no Mac package in the update center for this version. The page shows what is available there."));
+                    ui.label(if crate::updates::HINT_ONLY {
+                        t!("Auf der Seite bei GitHub steht, was sich geändert hat, und dort liegen die Pakete. Geladen wurde nichts. Den Hinweis können Sie unter Einstellungen › Sicherheit und Freigaben abschalten.", "The page on GitHub says what has changed and holds the packages. Nothing has been downloaded. You can turn this notice off under Settings › Security and sharing.")
+                    } else {
+                        t!("Für den Mac liegt in dieser Fassung kein Paket in der Update-Zentrale. Die Seite zeigt, was es dort gibt.", "There is no Mac package in the update center for this version. The page shows what is available there.")
+                    });
                     ui.add_space(4.0);
-                    ui.label(RichText::new(t!("Ein im Browser geladenes Paket ist nicht von Apple notarisiert: Meldet macOS beim Start, es könne die App nicht überprüfen, unter Systemeinstellungen › Datenschutz & Sicherheit auf „Dennoch öffnen“ klicken.", "A package downloaded in the browser isn't notarized by Apple: if macOS says at launch that it can't check the app, click “Open Anyway” under System Settings › Privacy & Security.")).small().weak());
+                    if cfg!(target_os = "macos") { ui.label(RichText::new(t!("Ein im Browser geladenes Paket ist nicht von Apple notarisiert: Meldet macOS beim Start, es könne die App nicht überprüfen, unter Systemeinstellungen › Datenschutz & Sicherheit auf „Dennoch öffnen“ klicken.", "A package downloaded in the browser isn't notarized by Apple: if macOS says at launch that it can't check the app, click “Open Anyway” under System Settings › Privacy & Security.")).small().weak()); }
                     ui.add_space(10.0);
                     ui.horizontal(|ui| {
                         if ui.add(crate::widgets::accent_btn(t!("Seite öffnen", "Open page"))).clicked() {
@@ -1058,6 +1067,7 @@ impl App {
         static SINCE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
         let done = match &tab.status {
             crate::rustdesk_tab::Status::Password { .. } => Some("PASSWORT GEFRAGT".to_string()),
+            crate::rustdesk_tab::Status::Unproven => Some("UNGEPRÜFT, NACHGEFRAGT".to_string()),
             crate::rustdesk_tab::Status::TwoFactor { .. } => Some("2FA GEFRAGT".to_string()),
             crate::rustdesk_tab::Status::Connected => Some("VERBUNDEN".to_string()),
             crate::rustdesk_tab::Status::Failed(m) => Some(format!("FEHLER: {m}")),

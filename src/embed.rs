@@ -147,7 +147,11 @@ fn masked(args: &[String]) -> Vec<String> {
 pub fn log_line(line: &str) {
     use std::io::Write;
     let path = std::env::temp_dir().join("remotes-commander-embed.log");
-    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+    // Starts afresh above 64 KiB, like start.log.
+    let big = std::fs::metadata(&path).is_ok_and(|m| m.len() > 64 * 1024);
+    let mut how = std::fs::OpenOptions::new();
+    how.create(true).write(true).truncate(big).append(!big);
+    if let Ok(mut f) = how.open(path) {
         let _ = writeln!(f, "{:?} {line}", std::time::SystemTime::now());
     }
 }

@@ -210,6 +210,9 @@ struct HostsView: View {
     @State private var routeNote: String?
     @State private var checking: Host?
     /// "Alle prüfen": the hosts the list showed when it was chosen (nil = not open).
+    #if targetEnvironment(simulator)
+    @State private var importPreview: ImportItem?
+    #endif
     @State private var checkingAll: CheckAllTarget?
     @State private var rustdesk: RustDeskTarget?
     @State private var rdp: RdpTarget?
@@ -432,6 +435,19 @@ struct HostsView: View {
                     try? await Task.sleep(for: .milliseconds(800))
                     editing = app.vault.host(id)
                 }
+                // "--vorschau-fingerabdruck": the question about a server that is new (its key was
+                // made for this picture and thrown away); with "andere-art" one with a new kind of key.
+                if let i = args.firstIndex(of: "--vorschau-fingerabdruck") {
+                    try? await Task.sleep(for: .milliseconds(800))
+                    let other = args.indices.contains(i + 1) && args[i + 1] == "andere-art"
+                    let q = HostKeyQuestion(pattern: "192.0.2.23", key: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMSK0+B4PXfp/xKYl+enhKGjdSllcD4TmypNHXZui8w7", otherKind: other, name: app.vault.host(1)?.displayName ?? "")
+                    _ = await HostKeyDesk.shared.ask(q)
+                }
+                // "--vorschau-einlesen": what a backup brings in, before it is taken.
+                if args.contains("--vorschau-einlesen") {
+                    try? await Task.sleep(for: .milliseconds(800))
+                    importPreview = ImportItem(data: Data())
+                }
                 // "--pruefung-alle": "Alle prüfen" for the hosts of the list.
                 if ProcessInfo.processInfo.arguments.contains("--pruefung-alle") {
                     try? await Task.sleep(for: .milliseconds(800))
@@ -444,6 +460,9 @@ struct HostsView: View {
                 }
                 #endif
             }
+            #if targetEnvironment(simulator)
+            .sheet(item: $importPreview) { _ in ReadBackupSheet(data: Data(), ready: AppState.importPreview) { notice = $0 } }
+            #endif
             .wakeFlow($wakeTarget, then: wokeUp)
             .onChange(of: app.wanted, initial: true) { _, id in if let id { connect(id) } }
             .alert(tr("Hinweis", "Note"), isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) {
@@ -536,6 +555,7 @@ struct HostsView: View {
         var h = Host()
         h.color = Int(app.vault.nextId + 1) % Theme.hostColors.count
         if case .group(let g) = filter { h.group = g }
+        h.rdpShare = app.vault.safety.rdpShareNew
         editing = h
     }
 
@@ -656,7 +676,7 @@ struct HostsView: View {
             }
             app.noteConnection(h, target: addr, kind: "VNC")
             vncTarget = VNCTarget(title: "\(h.displayName) · VNC", host: addr, port: h.vncPort == 0 ? 5900 : h.vncPort,
-                                  user: h.vncUser, password: h.vncPassword, viewOnly: h.vncViewOnly)
+                                  user: h.vncUser, password: h.vncPassword, viewOnly: h.vncViewOnly, clipboard: app.vault.safety.vncClipboard(for: h.vncClipboard))
         case .rustdesk:
             // Built in: the peer's screen inside the app, no RustDesk app needed.
             let made = RustDeskTarget.make(for: h, server: app.vault.rustdeskServer, sshConfig: app.sshConfig)
@@ -744,7 +764,7 @@ struct HostsView: View {
         guard !rest.isEmpty else { return nil }
         h.address = rest
         h.label = text
-        return h
+        return h.trouble == nil ? h : nil
     }
 
     private func quickConnect() {
@@ -1147,6 +1167,7 @@ struct HostEditor: View {
     @EnvironmentObject var app: AppState
     @Environment(\.dismiss) private var dismiss
     @State var host: Host
+    @State private var trouble: String?
 
     private static let kinds: [(String, String)] = [
         ("", "Server"), ("linux", "Linux"), ("windows", "Windows"), ("mac", "Mac"),
@@ -1241,6 +1262,8 @@ struct HostEditor: View {
                     Toggle(isOn: $host.rdp) { VerbindungsTitel(tr("Remotedesktop", "Remote Desktop"), symbol: Way.rdp.symbol, color: Way.rdp.color) }
                         .onChange(of: host.rdp) { _, on in
                             if on && host.rdpPort == 0 { host.rdpPort = 3389 }
+                            // Remote Desktop is new for this host: it starts like a new one.
+                            if on && host.rdpShare == nil && app.vault.host(host.id)?.rdp != true { host.rdpShare = app.vault.safety.rdpShareNew }
                         }
                     if host.rdp {
                         portRow("Port", $host.rdpPort, 3389)
@@ -1248,6 +1271,10 @@ struct HostEditor: View {
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
                         SecureField(tr("Windows-Kennwort", "Windows password"), text: $host.windowsPassword, prompt: Text(tr("optional", "optional"))).beschriftet(tr("Windows-Kennwort", "Windows password"))
+                        DisclosureGroup(tr("Freigaben", "Sharing")) {
+                            RdpShareToggles(share: Binding(get: { host.rdpShare ?? .all }, set: { host.rdpShare = $0 }))
+                            Text(tr("Was der entfernte Rechner benutzen darf. Auf iPhone und iPad gibt es nur die Zwischenablage; das Übrige gilt am Rechner.", "What the remote computer may use. On iPhone and iPad there is only the clipboard; the rest applies on the computer.")).font(.footnote).foregroundStyle(Haus.leise)
+                        }
                     }
                 } footer: {
                     if host.rdp { HausFuss(tr("Öffnet den Rechner in dieser App. Ohne Kennwort fragt die App beim Verbinden; ein Benutzer aus einer Domäne als DOMÄNE\\benutzer.", "Opens the computer inside this app. Without a password the app asks when connecting; enter a domain user as DOMAIN\\user.")) }
@@ -1281,6 +1308,11 @@ struct HostEditor: View {
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
                         SecureField(tr("Kennwort", "Password"), text: $host.vncPassword, prompt: Text(verbatim: "")).beschriftet(tr("Kennwort", "Password"))
+                        Picker(tr("Zwischenablage", "Clipboard"), selection: $host.vncClipboard) {
+                            Text(tr("Wie eingestellt", "As in settings")).tag("")
+                            ForEach(VncClipboard.allCases, id: \.self) { Text($0.label).tag($0.rawValue) }
+                        }
+                        Text(tr("VNC überträgt Bild und Eingaben unverschlüsselt. Außerhalb des eigenen Netzes hilft ein SSH-Tunnel oder ein VPN.", "VNC transmits the picture and input unencrypted. Outside your own network, an SSH tunnel or a VPN helps.")).font(.footnote).foregroundStyle(Haus.leise)
                     }
                 } footer: {
                     if host.vnc { HausFuss(tr("Öffnet den Bildschirm in dieser App. Am Mac mit Benutzer und Kennwort des Macs (Bildschirmfreigabe), sonst genügt das VNC-Kennwort.", "Opens the screen inside this app. On a Mac with the Mac's user and password (Screen Sharing), otherwise the VNC password is enough.")) }
@@ -1396,12 +1428,21 @@ struct HostEditor: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(tr("Speichern", "Save")) {
+                        if let t = host.trouble {
+                            trouble = t
+                            return
+                        }
                         host.web.removeAll { $0.url.trimmingCharacters(in: .whitespaces).isEmpty }
                         app.upsert(host)
                         dismiss()
                     }
                     .disabled(!canSave)
                 }
+            }
+            .alert(tr("So lässt sich der Host nicht speichern", "The host cannot be saved like this"), isPresented: Binding(get: { trouble != nil }, set: { if !$0 { trouble = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(trouble ?? "")
             }
         }
     }

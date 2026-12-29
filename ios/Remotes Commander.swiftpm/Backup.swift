@@ -301,6 +301,15 @@ enum KnownHosts {
         return sawSameType ? .mismatch : .unknown
     }
 
+    /// Whether any key is remembered for the host, of whatever kind.
+    static func knows(_ text: String, host: String) -> Bool {
+        text.components(separatedBy: "\n").contains { raw in
+            let fields = raw.split(whereSeparator: { $0 == " " || $0 == "\t" })
+            guard fields.count >= 3, !fields[0].hasPrefix("#"), !fields[0].hasPrefix("@") else { return false }
+            return fields[0].split(separator: ",").contains { matches(String($0), host) }
+        }
+    }
+
     private static func matches(_ entry: String, _ host: String) -> Bool {
         if entry.hasPrefix("|1|") {
             let parts = entry.dropFirst(3).split(separator: "|")

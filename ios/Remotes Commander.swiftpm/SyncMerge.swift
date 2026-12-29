@@ -146,7 +146,9 @@ struct SyncConflict: Codable, Equatable, Identifiable {
         "password": tr("Kennwort", "Password"), "windows_password": tr("Windows-Kennwort", "Windows password"), "rustdesk_password": tr("RustDesk-Kennwort", "RustDesk password"),
         "teamviewer": "TeamViewer", "teamviewer_id": tr("TeamViewer-ID", "TeamViewer ID"), "teamviewer_password": tr("TeamViewer-Kennwort", "TeamViewer password"),
         "teamviewer_link": tr("TeamViewer-Sitzungslink", "TeamViewer session link"),
-        "sleep_command": tr("Befehl zum Schlafenlegen", "Sleep command"), "vault_item": tr("Vaultwarden-Eintrag", "Vaultwarden entry"), "vnc": "VNC", "vnc_port": tr("VNC-Port", "VNC port"), "vnc_user": tr("VNC-Benutzer", "VNC user"),
+        "sleep_command": tr("Befehl zum Schlafenlegen", "Sleep command"), "vault_item": tr("Vaultwarden-Eintrag", "Vaultwarden entry"),
+        "rdp_share": tr("Freigaben für Remotedesktop", "What Remote Desktop may use"), "vnc_clipboard": tr("VNC-Zwischenablage", "VNC clipboard"),
+        "vnc": "VNC", "vnc_port": tr("VNC-Port", "VNC port"), "vnc_user": tr("VNC-Benutzer", "VNC user"),
         "vnc_password": tr("VNC-Kennwort", "VNC password"), "vnc_view_only": tr("VNC nur ansehen", "VNC view only"), "vnc_scaling": tr("VNC-Skalierung", "VNC scaling"),
         "web": tr("Webseiten", "Web pages"), "notes": tr("Notizen", "Notes"), "favorite": tr("Favorit", "Favorite"), "kind": tr("Art", "Type"), "mac": tr("MAC-Adresse", "MAC address"),
         "smb": tr("Dateifreigabe", "File share"), "smb_share": tr("Freigabe", "Share"), "command": tr("Befehl", "Command"), "host_id": "Host",
@@ -214,6 +216,14 @@ extension Snapshot {
             }
         }
         workspaces = ws
+    }
+
+    /// An app before schema 11 drops what a Remote Desktop session may use and the way of
+    /// the VNC clipboard: both stay as they are here, or a host would share everything again.
+    mutating func keepV11Fields(from local: Snapshot) {
+        for i in hosts.indices where !hosts[i].hasV11Fields {
+            if let mine = local.hosts.first(where: { $0.id == hosts[i].id }) { hosts[i].takeV11Fields(from: mine) }
+        }
     }
 }
 

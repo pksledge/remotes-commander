@@ -62,7 +62,7 @@ enum SSHRun {
             let finish: @Sendable (SSHOutcome) -> Void = { o in if once.first() { done.resume(returning: o) } }
             let work = Task {
                 do {
-                    let check = HostKeyCheck(pattern: pattern, known: known, refuseNew: true, onNew: { _ in })
+                    let check = HostKeyCheck(pattern: pattern, known: known)
                     let auth = try TerminalSession.authMethod(user: user, key: key, password: password)
                     let client = try await SSHClient.connect(host: host, port: port, authenticationMethod: auth, hostKeyValidator: .custom(check), reconnect: .never)
                     kept.start()

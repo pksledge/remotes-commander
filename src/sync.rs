@@ -436,6 +436,18 @@ pub fn keep_v10_fields(remote: &mut Snapshot, local: &Snapshot) {
     }
 }
 
+/// The same for the fields of schema 11 (Remote Desktop's sharing, VNC's clipboard).
+pub fn keep_v11_fields(remote: &mut Snapshot, local: &Snapshot) {
+    for h in &mut remote.hosts {
+        if h.has_v11_fields() {
+            continue;
+        }
+        if let Some(mine) = local.hosts.iter().find(|l| l.id == h.id) {
+            h.take_v11_fields(mine);
+        }
+    }
+}
+
 /// The same for the numbers of schema 9: an older app drops the number of each web
 /// page and the number a workspace names its page by. Both are taken from this
 /// device's copy – a page is the one here with the same address and label; of the
@@ -1015,6 +1027,9 @@ fn run(mut job: Job) -> JobResult {
                 }
                 if r.vault.schema < 10 {
                     keep_v10_fields(&mut snap, &job.local);
+                }
+                if r.vault.schema < 11 {
+                    keep_v11_fields(&mut snap, &job.local);
                 }
                 // Older writers don't carry the RustDesk server: it isn't gone.
                 if r.vault.schema < 4 {
@@ -2357,6 +2372,22 @@ mod tests {
         cleared.hosts[0].vault_item.clear();
         let m = merge(Some(&base), &base, &cleared);
         assert!(!m.hosts[0].has_v10_fields());
+    }
+
+    #[test]
+    fn an_app_of_schema_10_cannot_drop_what_remote_desktop_shares() {
+        let careful = crate::safety::RdpShare::default();
+        let mine = Host { id: 7, address: "10.0.0.1".into(), rdp: true, rdp_share: Some(careful), vnc_clipboard: "off".into(), notes: "alt".into(), ..Default::default() };
+        let base = Snapshot { hosts: vec![mine.clone()], ..Default::default() };
+        let theirs = Host { id: 7, address: "10.0.0.1".into(), rdp: true, notes: "neu".into(), ..Default::default() };
+        let mut remote = Snapshot { hosts: vec![theirs], ..Default::default() };
+        keep_v11_fields(&mut remote, &base);
+        let m = merge(Some(&base), &base, &remote);
+        assert_eq!((m.hosts[0].notes.as_str(), m.hosts[0].rdp_shares(), m.hosts[0].vnc_clipboard.as_str()), ("neu", careful, "off"));
+        // A host nobody has decided about keeps everything, also over the file format.
+        let old: Host = serde_json::from_str(r#"{"id":8,"rdp":true}"#).unwrap();
+        assert_eq!(old.rdp_shares(), crate::safety::RdpShare::ALL);
+        assert!(!serde_json::to_string(&old).unwrap().contains("rdp_share"));
     }
 
     #[test]

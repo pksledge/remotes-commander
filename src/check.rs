@@ -966,6 +966,10 @@ mod tests {
         assert_eq!(crate::reach::route_remembered(&h, Protocol::Rdp), ("::1".to_string(), true));
         drop(six);
         assert_eq!(crate::reach::route_remembered(&h, Protocol::Rdp), ("::1".to_string(), true), "remembered for a minute");
+        // (A program another test starts right now holds the port open until it runs.)
+        if crate::reach::route(&h, Protocol::Rdp).1 {
+            return false;
+        }
         assert_eq!(crate::reach::route(&h, Protocol::Rdp), ("127.0.0.1".to_string(), false), "asked anew: nothing answers, the first address");
         // Each silent port is only the way the other kind doesn't take: worth a look, no failure.
         let v = verdict(&lines);

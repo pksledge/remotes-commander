@@ -1,7 +1,7 @@
 //! Saved data: hosts, snippets, port-forwarding rules and the connection history.
 
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -120,6 +120,14 @@ pub struct Host {
     /// connecting; the password itself is not stored here. New in schema 10.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub vault_item: String,
+    /// What a Remote Desktop session to this host may use of this computer. None: the host
+    /// is from before there was a choice and keeps all of it. New in schema 11.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rdp_share: Option<crate::safety::RdpShare>,
+    /// The clipboard with this host's VNC screen: "" = as in the settings, "off", "in"
+    /// (only from there to here), "both". New in schema 11.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub vnc_clipboard: String,
 }
 
 /// One web page of a host and how to sign in there.
@@ -226,6 +234,26 @@ impl Host {
         self.vault_item = from.vault_item.clone();
     }
 
+    /// The fields that came with schema 11 (what Remote Desktop shares, VNC's clipboard).
+    pub fn has_v11_fields(&self) -> bool {
+        self.rdp_share.is_some() || !self.vnc_clipboard.is_empty()
+    }
+
+    pub fn take_v11_fields(&mut self, from: &Host) {
+        self.rdp_share = from.rdp_share;
+        self.vnc_clipboard = from.vnc_clipboard.clone();
+    }
+
+    /// What Remote Desktop may use of this computer.
+    pub fn rdp_shares(&self) -> crate::safety::RdpShare {
+        self.rdp_share.unwrap_or(crate::safety::RdpShare::ALL)
+    }
+
+    /// The host with the address it is reached at.
+    pub fn at(&self, address: &str) -> Host {
+        Host { address: address.to_string(), ..self.clone() }
+    }
+
     /// What "TeamViewer" does for this host, decided before anything is started.
     /// `installed`: TeamViewer is on this computer.
     pub fn teamviewer_way(&self, installed: bool) -> TeamViewerWay {
@@ -305,6 +333,8 @@ impl Default for Host {
             teamviewer_link: String::new(),
             sleep_command: String::new(),
             vault_item: String::new(),
+            rdp_share: None,
+            vnc_clipboard: String::new(),
         }
     }
 }
@@ -431,6 +461,7 @@ impl Host {
             view_only: self.vnc_view_only,
             scaling: if self.vnc_scaling.is_empty() { "FitAutoAspect".into() } else { self.vnc_scaling.clone() },
             launcher: crate::vnc::settings::Launcher::BuiltIn,
+            clipboard: crate::safety::now().vnc_clipboard(&self.vnc_clipboard),
             ..Default::default()
         }
     }
@@ -442,17 +473,22 @@ impl Host {
         let port = if self.rdp_port == 0 { 3389 } else { self.rdp_port };
         let addr = self.address.trim();
         let full = if port == 3389 { addr.to_string() } else { format!("{addr}:{port}") };
+        let share = self.rdp_shares();
+        let all = |on: bool| if on { "*" } else { "" };
+        // One field, one line: a line break in it would add a setting of its own.
+        let line = |s: &str| s.chars().filter(|c| !c.is_control()).collect::<String>();
+        let full = line(&full);
         let mut lines = vec![
             format!("full address:s:{full}"),
             format!("screen mode id:i:{}", if fullscreen { 2 } else { 1 }),
             "use multimon:i:0".into(),
             "dynamic resolution:i:1".into(),
             "smart sizing:i:1".into(),
-            "redirectclipboard:i:1".into(),
-            "redirectsmartcards:i:1".into(),
-            "drivestoredirect:s:*".into(),
-            "devicestoredirect:s:*".into(),
-            "usbdevicestoredirect:s:*".into(),
+            format!("redirectclipboard:i:{}", share.clipboard as u8),
+            format!("redirectsmartcards:i:{}", share.smartcards as u8),
+            format!("drivestoredirect:s:{}", all(share.drives)),
+            format!("devicestoredirect:s:{}", all(share.devices)),
+            format!("usbdevicestoredirect:s:{}", all(share.usb)),
             "redirectprinters:i:0".into(),
             "audiomode:i:0".into(),
             "authentication level:i:2".into(),
@@ -465,13 +501,9 @@ impl Host {
         }
         let user = self.windows_login();
         if !user.is_empty() {
-            lines.push(format!("username:s:{user}"));
+            lines.push(format!("username:s:{}", line(user)));
         }
-        lines.join("
-
-") + "
-
-"
+        lines.join("\r\n") + "\r\n"
     }
 
     /// The port a kind of connection reaches on the host's own address. None: that
@@ -522,17 +554,11 @@ impl Host {
     }
 
     /// Arguments for RustDesk: `--connect <ID>`, as RustDesk's own desktop shortcuts
-    /// use it; `--file-transfer <ID>` for its file window; a stored password as
-    /// `--password` (RustDesk 1.5.3: src/core_main.rs, src/platform/windows.rs).
-    /// Without one RustDesk asks.
+    /// use it; `--file-transfer <ID>` for its file window. A stored password is not among
+    /// them, for the same reason as with TeamViewer: it goes through the clipboard.
     pub fn rustdesk_args(&self, file_transfer: bool) -> Vec<String> {
         let mode = if file_transfer { "--file-transfer" } else { "--connect" };
-        let mut a = vec![mode.to_string(), self.rustdesk_target()];
-        if !self.rustdesk_password.is_empty() {
-            a.push("--password".into());
-            a.push(self.rustdesk_password.clone());
-        }
-        a
+        vec![mode.to_string(), self.rustdesk_target()]
     }
 
     pub fn windows_login(&self) -> &str {
@@ -655,6 +681,10 @@ pub const POWERSHELL_SECRET_ENV: &str = "RC_SECRET";
 /// A value in single quotes for PowerShell.
 fn sh_ps(s: &str) -> String {
     format!("'{}'", s.replace('\'', "''"))
+}
+
+fn is_untouched(s: &crate::safety::Safety) -> bool {
+    *s == crate::safety::Safety::default()
 }
 
 fn is_false(b: &bool) -> bool {
@@ -849,6 +879,7 @@ impl QuickTarget {
             a.push("-l".into());
             a.push(u.clone());
         }
+        a.push("--".into());
         a.push(self.address.clone());
         a
     }
@@ -942,11 +973,18 @@ impl Host {
             a.push("-l".into());
             a.push(self.username.trim().to_string());
         }
-        a.push(self.address.trim().to_string());
-        if !self.startup_command.trim().is_empty() {
+        self.ssh_end(a, Some(self.startup_command.trim()).filter(|c| !c.is_empty()))
+    }
+
+    /// The end of ssh's arguments: the machine and what runs there. "--" says that no more
+    /// options follow, whatever the address looks like.
+    fn ssh_end(&self, mut a: Vec<String>, command: Option<&str>) -> Vec<String> {
+        if command.is_some() {
             a.push("-t".into());
-            a.push(self.startup_command.trim().to_string());
         }
+        a.push("--".into());
+        a.push(self.address.trim().to_string());
+        a.extend(command.map(str::to_string));
         a
     }
 
@@ -954,11 +992,8 @@ impl Host {
     /// interactive shell open – the session stays until it is closed by hand.
     pub fn ssh_args_running(&self, command: &str) -> Vec<String> {
         let mut h = self.clone();
-        h.startup_command.clear();
-        let mut a = h.ssh_args();
-        a.push("-t".into());
-        a.push(run_then_stay(command));
-        a
+        h.startup_command = run_then_stay(command);
+        h.ssh_args()
     }
 }
 
@@ -1053,11 +1088,48 @@ pub fn run_then_stay(command: &str) -> String {
     let command = command.trim();
     let first = command.lines().next().unwrap_or("");
     let shown = if command.lines().count() > 1 { format!("{first} …") } else { first.to_string() };
+    let done = t!("fertig (Code %s) – die Sitzung bleibt offen", "done (code %s) – the session stays open");
     format!(
-        "printf '\\033[36m$ %s\\033[0m\\n' {}; {}\nprintf '\\n\\033[90m── fertig (Code %s) – die Sitzung bleibt offen ──\\033[0m\\n' \"$?\"; exec \"${{SHELL:-/bin/sh}}\" -l",
+        "printf '\\033[36m$ %s\\033[0m\\n' {}; {}\nprintf '\\n\\033[90m── {done} ──\\033[0m\\n' \"$?\"; exec \"${{SHELL:-/bin/sh}}\" -l",
         sh_quote(&shown),
         command
     )
+}
+
+/// The remote command for the batch list: shows the command, runs it, says how it ended
+/// and waits. A line end sent to it then opens a login shell – that is how a tab goes on
+/// with it. (Not at once: whatever the login shell prints would mix with the answer.)
+///
+/// All of it is one word in single quotes without a quote or a line break inside, so any
+/// shell passes it to `sh` unread, and where there is no `sh` (Windows) nothing of it runs.
+/// The command itself runs as sshd would run it. The terminal counts as a dumb one: no
+/// pager that waits for a key, no dialogs drawn in colour, questions as plain lines.
+pub fn run_then_wait(command: &str) -> String {
+    let coded = |s: &str| s.bytes().map(|b| if b.is_ascii_alphanumeric() { char::from(b).to_string() } else { format!("\\0{b:03o}") }).collect::<String>();
+    let (before, after) = FINISHED[usize::from(crate::i18n::en())];
+    let (shown, command, before, after) = (coded(&shown_command(command)), coded(command.trim()), coded(before), coded(after));
+    let sh = [
+        format!(r#"trap : INT QUIT; printf "\033[36m%b\033[0m\n" "{shown}""#),
+        format!(r#"TERM=dumb PAGER=cat SYSTEMD_PAGER=cat GIT_PAGER=cat "${{SHELL:-/bin/sh}}" -c "$(printf %b "{command}")""#),
+        format!(r#"printf "\n\033[90m%b%s%b\033[0m\n" "{before}" "$?" "{after}""#),
+        r#"stty -echo 2>/dev/null; read -r rc_next; stty echo 2>/dev/null; exec "${SHELL:-/bin/sh}" -l"#.to_string(),
+    ];
+    format!("exec sh -c '{}'", sh.join("; "))
+}
+
+/// The first line `run_then_wait` prints.
+pub fn shown_command(command: &str) -> String {
+    let mut lines = command.trim().lines();
+    let first = lines.next().unwrap_or("").replace('\t', " ");
+    format!("$ {}{}", first.trim_end(), if lines.next().is_some() { " …" } else { "" })
+}
+
+/// Before and after the exit code in the line that says the command is through.
+const FINISHED: [(&str, &str); 2] = [("── fertig (Code ", ") ──"), ("── done (code ", ") ──")];
+
+/// The exit code, if this is that line.
+pub fn finished_code(line: &str) -> Option<i32> {
+    FINISHED.iter().find_map(|(a, b)| line.trim().strip_prefix(a)?.strip_suffix(b)?.parse().ok())
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
@@ -1392,11 +1464,17 @@ pub struct Vault {
     /// Turns off "Markieren kopiert, Rechtsklick fügt ein" in the terminal.
     #[serde(skip_serializing_if = "is_false")]
     pub no_copy_on_select: bool,
+    /// The permissions of the SSH keys were put right once (Mac and Linux, per device).
+    #[serde(skip_serializing_if = "is_false")]
+    pub ssh_rights_closed: bool,
     /// Don't pick up new entries of .ssh/config automatically (per device).
     pub no_auto_import: bool,
     /// Aliases from .ssh/config already taken over on this device; one the
     /// person deleted is not brought back automatically.
     pub imported_aliases: Vec<String>,
+    /// "Sicherheit und Freigaben" (per device, not synced).
+    #[serde(skip_serializing_if = "is_untouched")]
+    pub safety: crate::safety::Safety,
     /// 2 = written by version 2, which knows the hosts' web pages, notes and favourites;
     /// 3 = also Wake-on-LAN and file shares.
     /// Older apps drop the field, which is how version 2 notices and keeps those fields.
@@ -1419,7 +1497,7 @@ pub(crate) fn is_zero_u64(n: &u64) -> bool {
 }
 
 /// The schema number version 2 writes.
-pub const SCHEMA: u32 = 10;
+pub const SCHEMA: u32 = 11;
 
 /// Where this version keeps its data. On the first start the data of the earlier
 /// version (SSH Commander / Remotes! Commander 1) is copied over; the old folder stays.
@@ -1571,15 +1649,21 @@ impl Vault {
 
     /// Hosts from an ssh config file of another device or program (e.g. an export):
     /// the aliases mean nothing here, so the real address and key go into the host itself.
+    #[cfg(test)]
     pub fn import_hosts_file(&mut self, text: &str) -> usize {
-        let entries = parse_ssh_entries(text);
-        let mut added = 0;
-        for e in entries {
+        let hosts = self.hosts_in_file(text);
+        self.add_hosts(hosts)
+    }
+
+    /// The hosts in such a file that are not here yet (without a number so far).
+    pub fn hosts_in_file(&self, text: &str) -> Vec<Host> {
+        let mut found: Vec<Host> = Vec::new();
+        for e in parse_ssh_entries(text) {
             if self.has_host(&e) {
                 continue;
             }
             let address = if e.hostname.is_empty() { e.names[0].clone() } else { e.hostname.clone() };
-            let mut h = Host {
+            let h = Host {
                 label: e.names[0].clone(),
                 address,
                 port: e.port,
@@ -1589,12 +1673,21 @@ impl Vault {
                 startup_command: e.startup,
                 ..Default::default()
             };
+            if !found.iter().any(|f| f.address.eq_ignore_ascii_case(&h.address) && f.username == h.username) {
+                found.push(h);
+            }
+        }
+        found
+    }
+
+    pub fn add_hosts(&mut self, hosts: Vec<Host>) -> usize {
+        let n = hosts.len();
+        for mut h in hosts {
             h.id = self.new_id();
             h.color = (h.id as usize) % crate::theme::HOST_COLORS().len();
             self.hosts.push(h);
-            added += 1;
         }
-        added
+        n
     }
 
     /// Whether a host for this entry is already there – under one of its aliases or,
@@ -1735,7 +1828,7 @@ impl Vault {
             label: "Router".into(),
             address: "192.0.2.1".into(),
             group: t!("Zuhause", "Home").into(),
-            tags: "netz".into(),
+            tags: t!("netz", "network").into(),
             kind: "router".into(),
             ssh: false,
             web: vec![web(t!("Oberfläche", "Web interface"), "http://192.0.2.1", "")],
@@ -1853,6 +1946,50 @@ pub fn ssh_dir() -> Option<PathBuf> {
         return Some(PathBuf::from(d));
     }
     dirs::home_dir().map(|h| h.join(".ssh"))
+}
+
+/// The folder .ssh, open to nobody else when it is made here.
+pub fn make_ssh_dir(dir: &Path) {
+    let mut b = std::fs::DirBuilder::new();
+    b.recursive(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        b.mode(0o700);
+    }
+    let _ = b.create(dir);
+}
+
+/// Writes a file that isn't there yet, readable by this person only from the first byte
+/// (on Windows the person's folder sees to that).
+pub fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut o = std::fs::OpenOptions::new();
+    o.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        o.mode(0o600);
+    }
+    let mut f = o.open(path)?;
+    let done = f.write_all(text.as_bytes()).and_then(|_| f.sync_all());
+    if done.is_err() {
+        // Half a key helps nobody.
+        let _ = std::fs::remove_file(path);
+    }
+    done
+}
+
+/// Puts right what earlier versions wrote with open permissions: the private keys in the
+/// folder .ssh for this person only, the folder too. Returns how many keys were open.
+#[cfg(unix)]
+pub fn close_ssh_rights(dir: &Path, keys: &[PathBuf]) -> usize {
+    use std::os::unix::fs::PermissionsExt;
+    let open = |p: &Path| std::fs::metadata(p).map(|m| m.permissions().mode() & 0o077 != 0).unwrap_or(false);
+    if open(dir) {
+        let _ = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700));
+    }
+    keys.iter().filter(|p| p.starts_with(dir) && open(p) && std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o600)).is_ok()).count()
 }
 
 pub fn expand_home(p: &str) -> String {
@@ -2152,6 +2289,20 @@ pub fn duplicates_text(hosts: &[Host], real: &dyn Fn(&str) -> String) -> String 
 
 #[cfg(test)]
 mod tests {
+    /// One quoted word for any shell, whatever the command holds.
+    #[test]
+    fn the_batch_command_is_one_quoted_word() {
+        let c = super::run_then_wait("echo 'a; b' \"$HOME\" | tr a b\nexit 3 # AFTER ä");
+        let inner = c.strip_prefix("exec sh -c '").unwrap().strip_suffix('\'').unwrap();
+        assert!(!inner.contains(['\'', '\n']) && inner.is_ascii(), "{c}");
+        assert!(!inner.contains("tr a b") && !inner.contains("exit 3"));
+        assert_eq!(super::shown_command("  a\tb \n c"), "$ a b …");
+        assert_eq!(super::shown_command("a"), "$ a");
+        assert_eq!(super::finished_code("── fertig (Code 127) ──"), Some(127));
+        assert_eq!(super::finished_code("── done (code 0) ──  "), Some(0));
+        assert_eq!(super::finished_code("── fertig (Code 0) – die Sitzung bleibt offen ──"), None);
+    }
+
     #[test]
     fn hosts_for_the_same_machine_are_found() {
         use super::{duplicate_hosts, duplicates_text, Host};
@@ -2274,7 +2425,7 @@ mod tests {
         h.rustdesk_id = "123 456 789".into();
         assert_eq!(h.rustdesk_args(false), vec!["--connect", "123456789"]);
         h.rustdesk_password = "pw".into();
-        assert_eq!(h.rustdesk_args(false), vec!["--connect", "123456789", "--password", "pw"]);
+        assert_eq!(h.rustdesk_args(false), vec!["--connect", "123456789"], "a password is never on the command line");
     }
 
     #[test]
@@ -2286,6 +2437,40 @@ mod tests {
             assert!(f.contains(line), "{line}");
         }
         assert!(h.rdp_file(true, 0, 0).contains("screen mode id:i:2"));
+        // Only what the person shares.
+        let mut h = super::Host { rdp_share: Some(crate::safety::RdpShare { clipboard: false, ..Default::default() }), ..h };
+        let f = h.rdp_file(false, 1600, 900);
+        for line in ["redirectclipboard:i:0", "redirectsmartcards:i:1", "drivestoredirect:s:\r\n", "devicestoredirect:s:\r\n", "usbdevicestoredirect:s:\r\n"] {
+            assert!(f.contains(line), "{line}");
+        }
+        // A line break in a field adds no line of its own.
+        h.address = "10.0.0.9\r\ndrivestoredirect:s:*".into();
+        h.windows_user = "x\nremoteapplicationmode:i:1".into();
+        let f = h.rdp_file(false, 1600, 900);
+        assert!(!f.lines().any(|l| l == "drivestoredirect:s:*" || l.starts_with("remoteapplicationmode")), "{f}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn keys_are_for_this_person_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("rc-rechte-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        super::make_ssh_dir(&dir);
+        let mode = |p: &std::path::Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(&dir), 0o700);
+        let key = dir.join("id_neu");
+        super::write_private(&key, "geheim").unwrap();
+        assert_eq!(mode(&key), 0o600);
+        assert!(super::write_private(&key, "anderes").is_err(), "never over one that is there");
+        // What earlier versions left open is closed; a key elsewhere stays as it is.
+        let old = dir.join("id_alt");
+        std::fs::write(&old, "x").unwrap();
+        std::fs::set_permissions(&old, std::fs::Permissions::from_mode(0o644)).unwrap();
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(super::close_ssh_rights(&dir, &[old.clone(), key]), 1);
+        assert_eq!((mode(&dir), mode(&old)), (0o700, 0o600));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
@@ -2624,7 +2809,7 @@ Host docker
         };
         let a = h.ssh_args().join(" ");
         assert!(a.contains("-o IdentitiesOnly=yes -i C:/keys/id_ed25519_alt"));
-        assert!(a.contains("-A -J root@sprung -l root ziel"));
+        assert!(a.contains("-A -J root@sprung -l root -- ziel"));
         // Hosts without the new options are stored exactly as before.
         let plain = serde_json::to_string(&super::Host::default()).unwrap();
         assert!(!plain.contains("jump_host") && !plain.contains("agent_forwarding"));

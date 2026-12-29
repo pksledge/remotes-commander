@@ -17,6 +17,8 @@ struct RdpTarget: Identifiable {
     var user: String
     var password: String
     var domain: String
+    /// The computer may use this device's clipboard (the host's "Freigaben"). Off: neither way.
+    var clipboard = true
 
     /// The target for a host, or nil with the reason when something is missing.
     static func make(for h: Host, sshConfig: String) -> (target: RdpTarget?, missing: String?) {
@@ -26,7 +28,7 @@ struct RdpTarget: Identifiable {
         let signIn = h.shareSignIn
         let (domain, user) = split(signIn.user)
         return (RdpTarget(title: tr("\(h.displayName) · Remotedesktop", "\(h.displayName) · Remote Desktop"), host: addr, port: h.rdpPort == 0 ? 3389 : h.rdpPort,
-                          user: user, password: signIn.password, domain: domain), nil)
+                          user: user, password: signIn.password, domain: domain, clipboard: h.rdpClipboard), nil)
     }
 
     /// "DOMÄNE\benutzer" → the two parts; anything else is the user alone (also
@@ -176,7 +178,7 @@ final class RdpModel: ObservableObject {
     /// Sends this device's clipboard over: read only when the person asks, so iOS does
     /// not ask about pasting at every connection.
     func sendClipboard() {
-        guard let link, let text = UIPasteboard.general.string, !text.isEmpty else { return }
+        guard target.clipboard, let link, let text = UIPasteboard.general.string, !text.isEmpty else { return }
         link.sendClipboard(text)
         showClipNote(tr("Zwischenablage hinübergeschickt – drüben mit Strg+V einfügen", "Clipboard sent – paste it on the other side with Ctrl+V"))
     }
@@ -299,7 +301,7 @@ final class RdpModel: ObservableObject {
             #endif
         }
         // Copied over there: here at once, for pasting into any app.
-        if let clip = link.takeClipboard() {
+        if let clip = link.takeClipboard(), target.clipboard {
             UIPasteboard.general.string = clip
             showClipNote(tr("Text von drüben ist in der Zwischenablage", "Text from the remote side is on the clipboard"))
         }
@@ -441,9 +443,11 @@ struct RdpScreen: View {
                             Button(tr("Windows-Taste", "Windows key")) { model.link?.press(.windows) }
                             Button(tr("Strg+Alt+Entf", "Ctrl+Alt+Del")) { model.link?.ctrlAltDel() }
                             Button("Alt+F4") { model.link?.press(.f4, modifiers: .alt) }
-                            Button(tr("Zwischenablage senden", "Send clipboard")) { model.sendClipboard() }
-                            Button(tr("Zwischenablage eintippen", "Type clipboard")) {
-                                if let t = UIPasteboard.general.string { model.link?.type(t) }
+                            if target.clipboard {
+                                Button(tr("Zwischenablage senden", "Send clipboard")) { model.sendClipboard() }
+                                Button(tr("Zwischenablage eintippen", "Type clipboard")) {
+                                    if let t = UIPasteboard.general.string { model.link?.type(t) }
+                                }
                             }
                             Divider()
                             Button(tr("Ganzes Bild zeigen", "Show whole picture"), systemImage: "arrow.down.right.and.arrow.up.left") { model.zoom.reset() }

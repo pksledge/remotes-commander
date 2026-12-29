@@ -161,3 +161,19 @@ Two optional texts of a host, left out while they are empty:
 A file with a lower `schema` was written by an app that knows neither: they are missing
 there because the app dropped them, not because someone cleared them. A newer device
 keeps its own values then.
+
+### Sharing and VNC clipboard (schema 11)
+
+Two optional fields of a host:
+
+- `rdp_share`: what a Remote Desktop computer may use of this device, five booleans:
+  `clipboard`, `drives`, `devices`, `usb`, `smartcards`. Missing means the host comes from
+  an earlier version and keeps what that one shared (everything). New hosts always get it.
+- `vnc_clipboard`: `off`, `in` (from there to here) or `both`. Missing means: as in the
+  settings of the device.
+
+The rule for a lower `schema` is the same as above: a newer device keeps its own values.
+
+The settings behind them (`safety` in the vault: how new SSH servers, imports, RustDesk
+without a verified key and so on are handled) belong to the device. They are in a backup,
+but never in the shared file, and importing a backup does not change those of the device.

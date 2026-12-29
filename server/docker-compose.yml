@@ -14,7 +14,7 @@ services:
   sync:
     build: .
     # Die Nummer ist die Fassung aus Cargo.toml – bei jedem neuen Stand mitziehen.
-    image: remotes-commander-sync:1.5.2
+    image: remotes-commander-sync:1.5.3
     container_name: remotes-commander-sync
     ports:
       # SSHC_LAUSCHT: Adresse des Hosts, an der der Port offen ist. Ohne Angabe alle;

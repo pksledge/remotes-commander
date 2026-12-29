@@ -37,6 +37,7 @@
 use serde::{Deserialize, Serialize};
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tiny_http::{Header, Method, Request, Response, Server};
@@ -249,6 +250,32 @@ fn error(status: u16, text: &str) -> Response<std::io::Cursor<Vec<u8>>> {
     json(status, serde_json::json!({ "error": text }))
 }
 
+/// How long the answer to a wrong key takes, and how many of them wait at once.
+const WRONG_WAIT: Duration = Duration::from_millis(1500);
+const WRONG_AT_ONCE: usize = 8;
+/// Requests served at once; every device waiting for a change holds one open.
+const AT_ONCE: usize = 128;
+static WRONG: AtomicUsize = AtomicUsize::new(0);
+static OPEN: AtomicUsize = AtomicUsize::new(0);
+
+/// One more of something, until it goes out of scope.
+struct Counted {
+    of: &'static AtomicUsize,
+    number: usize,
+}
+
+impl Counted {
+    fn new(of: &'static AtomicUsize) -> Counted {
+        Counted { of, number: of.fetch_add(1, Ordering::SeqCst) + 1 }
+    }
+}
+
+impl Drop for Counted {
+    fn drop(&mut self) {
+        self.of.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
 fn authorized(state: &State, req: &Request) -> bool {
     req.headers().iter().any(|h| {
         let field = h.field.as_str().as_str();
@@ -289,6 +316,14 @@ fn handle(state: &State, mut req: Request) {
         return;
     }
     if !authorized(state, &req) {
+        // Trying keys out is slow: each wrong one waits, and only a few wait at a time.
+        // Devices with the right key are not held up by it.
+        let waiting = Counted::new(&WRONG);
+        if waiting.number > WRONG_AT_ONCE {
+            let _ = req.respond(error(429, "Zu viele Anfragen mit falschem Zugangsschlüssel"));
+            return;
+        }
+        std::thread::sleep(WRONG_WAIT);
         let _ = req.respond(error(401, "Zugangsschlüssel fehlt oder ist falsch"));
         return;
     }
@@ -462,8 +497,16 @@ fn main() {
     }
     for req in server.incoming_requests() {
         let st = state.clone();
+        let open = Counted::new(&OPEN);
+        if open.number > AT_ONCE {
+            let _ = req.respond(error(503, "Zu viele Anfragen auf einmal – bitte gleich noch einmal versuchen"));
+            continue;
+        }
         // Waiting devices hold their request open, so each one gets its own thread.
-        std::thread::spawn(move || handle(&st, req));
+        std::thread::spawn(move || {
+            let _open = open;
+            handle(&st, req);
+        });
     }
 }
 
@@ -610,6 +653,18 @@ mod tests {
         // The copy for older server versions follows.
         assert_eq!(std::fs::read_to_string(st.dir.join("vault.sshc")).unwrap(), file(6));
         let _ = std::fs::remove_dir_all(&st.dir);
+    }
+
+    #[test]
+    fn what_is_counted_is_given_back() {
+        static N: AtomicUsize = AtomicUsize::new(0);
+        let a = Counted::new(&N);
+        let b = Counted::new(&N);
+        assert_eq!((a.number, b.number), (1, 2));
+        drop(a);
+        assert_eq!(Counted::new(&N).number, 2);
+        drop(b);
+        assert_eq!(N.load(Ordering::SeqCst), 0);
     }
 
     #[test]

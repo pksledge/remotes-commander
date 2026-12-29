@@ -40,7 +40,8 @@ impl Outcome {
 
 /// The arguments for ssh: the host's own, without its start command, and nothing that
 /// could wait for somebody. `asks`: a password is stored and handed over by askpass.
-pub fn args(h: &Host, address: &str, command: &str, asks: bool) -> Vec<String> {
+/// `terminal`: the command gets one on the other side.
+pub fn args(h: &Host, address: &str, command: &str, asks: bool, terminal: bool) -> Vec<String> {
     let mut h = h.clone();
     h.address = address.to_string();
     h.startup_command.clear();
@@ -51,7 +52,7 @@ pub fn args(h: &Host, address: &str, command: &str, asks: bool) -> Vec<String> {
         a.push("-o".into());
         a.push(o.into());
     }
-    a.push("-T".into());
+    a.push(if terminal { "-tt" } else { "-T" }.into());
     a.extend(h.ssh_args());
     a.push(command.to_string());
     a
@@ -62,9 +63,26 @@ pub fn run(h: &Host, command: &str, limit: Duration, stop: &Arc<AtomicBool>) -> 
     let (address, _) = crate::reach::route_remembered(h, Protocol::Ssh);
     let asks = !h.password.is_empty();
     let mut cmd = Command::new(crate::model::ssh_program("ssh"));
-    cmd.args(args(h, &address, command, asks));
-    cmd.envs(crate::remote::askpass_env(&h.password));
-    wait(cmd, limit, stop)
+    cmd.args(args(h, &address, command, asks, false));
+    let env = crate::askpass::env(&h.at(&address), false);
+    cmd.envs(env.clone());
+    let done = wait(cmd, limit, stop);
+    crate::askpass::end(&env);
+    done
+}
+
+/// A program with its arguments and its extra environment.
+pub type Launch = (String, Vec<String>, Vec<(String, String)>);
+
+/// ssh to run `command` in a terminal that a tab can go on with (`model::run_then_wait`).
+/// None for a Windows computer: there the command runs without one.
+pub fn in_terminal(h: &Host, command: &str) -> Option<Launch> {
+    if h.kind == "windows" {
+        return None;
+    }
+    let (address, _) = crate::reach::route_remembered(h, Protocol::Ssh);
+    let args = args(h, &address, &crate::model::run_then_wait(command), !h.password.is_empty(), true);
+    Some((crate::model::ssh_program("ssh"), args, crate::askpass::env(&h.at(&address), false)))
 }
 
 fn wait(mut cmd: Command, limit: Duration, stop: &Arc<AtomicBool>) -> Outcome {
@@ -174,11 +192,14 @@ pub fn trouble(h: &Host, o: &Outcome) -> Option<String> {
                 t!("Die Anmeldung wird abgelehnt (Schlüssel und gespeichertes Kennwort)", "The login is rejected (key and saved password)").into()
             }
         }),
-        Some(n) => {
-            let last = o.err.lines().rev().map(str::trim).find(|l| !l.is_empty()).unwrap_or("");
-            Some(if last.is_empty() { tf!("mit Fehler {n} beendet", "ended with error {n}") } else { tf!("mit Fehler {n} beendet: {last}", "ended with error {n}: {last}") })
-        }
+        Some(n) => Some(failed(n, &o.err)),
     }
+}
+
+/// The command ended with an error; the last line of what it said tells why.
+pub fn failed(code: i32, said: &str) -> String {
+    let last = said.lines().rev().map(str::trim).find(|l| !l.is_empty()).unwrap_or("");
+    if last.is_empty() { tf!("mit Fehler {code} beendet", "ended with error {code}") } else { tf!("mit Fehler {code} beendet: {last}", "ended with error {code}: {last}") }
 }
 
 #[cfg(test)]
@@ -196,12 +217,12 @@ mod tests {
     #[test]
     fn nothing_in_the_background_waits_for_somebody() {
         let h = Host { address: "pve".into(), username: "root".into(), startup_command: "htop".into(), agent_forwarding: true, ..Default::default() };
-        let a = args(&h, "10.0.0.1", "uptime", false);
+        let a = args(&h, "10.0.0.1", "uptime", false, false);
         assert!(a.contains(&"BatchMode=yes".to_string()) && a.contains(&"StrictHostKeyChecking=yes".to_string()));
         assert!(!a.contains(&"htop".to_string()) && !a.contains(&"-A".to_string()) && !a.contains(&"-t".to_string()));
         assert_eq!(a[a.len() - 2..], ["10.0.0.1".to_string(), "uptime".to_string()]);
         // With a stored password BatchMode would forbid askpass.
-        let a = args(&h, "10.0.0.1", "uptime", true);
+        let a = args(&h, "10.0.0.1", "uptime", true, false);
         assert!(!a.contains(&"BatchMode=yes".to_string()) && a.contains(&"NumberOfPasswordPrompts=1".to_string()));
     }
 

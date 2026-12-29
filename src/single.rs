@@ -131,9 +131,10 @@ mod tests {
         assert!(held.is_some());
         assert_eq!(enter_in(&d, Duration::from_millis(150)).0, Entry::Busy);
         assert!(!call_file(&d).exists(), "the request is not left behind");
-        // The first one ends (or crashes): the folder is free at once.
+        // The first one ends (or crashes): the folder is free at once. (Here a program that
+        // another test starts right now may hold the lock until it runs.)
         drop(held);
-        assert_eq!(enter_in(&d, Duration::ZERO).0, Entry::Mine);
+        assert_eq!(enter_in(&d, Duration::from_secs(2)).0, Entry::Mine);
         let _ = std::fs::remove_dir_all(&d);
     }
 

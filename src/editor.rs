@@ -130,6 +130,7 @@ impl App {
         let demo = self.demo;
         let Some((h, is_new)) = &mut self.editor else { return };
         let is_new = *is_new;
+        let had_rdp = self.vault.hosts.iter().any(|e| e.id == h.id && e.rdp);
         egui::Window::new("host_editor")
             .title_bar(false)
             .resizable(false)
@@ -192,7 +193,7 @@ impl App {
                     match page {
                         Page::General => general_page(ui, h, &groups, demo),
                         Page::Proto(Protocol::Ssh) => ssh_page(ui, h, &keys),
-                        Page::Proto(Protocol::Rdp) => rdp_page(ui, h),
+                        Page::Proto(Protocol::Rdp) => rdp_page(ui, h, had_rdp),
                         Page::Proto(Protocol::Vnc) => vnc_page(ui, h),
                         Page::Proto(Protocol::RustDesk) => rustdesk_page(ui, h),
                         Page::Proto(Protocol::TeamViewer) => teamviewer_page(ui, h),
@@ -366,7 +367,7 @@ fn general_page(ui: &mut egui::Ui, h: &mut Host, groups: &[String], demo: bool) 
     field(ui, t!("Adresse", "Address"), t!("IP, Hostname oder SSH-Alias – gilt für alle Verbindungen dieses Hosts", "IP, hostname or SSH alias – applies to all connections of this host"));
     text(ui, &mut h.address, "192.168.1.10");
     field(ui, t!("Zweite Adresse", "Second address"), t!("optional – z. B. der Tailscale-Name; wird genommen, wenn die erste nicht antwortet", "optional – e.g. the Tailscale name; used if the first one does not respond"));
-    text(ui, &mut h.address2, "rechner.tailnet.example.net");
+    text(ui, &mut h.address2, t!("rechner.tailnet.example.net", "computer.tailnet.example.net"));
     field(ui, t!("Art", "Type"), t!("bestimmt das Bild in der Liste", "determines the icon in the list"));
     ui.horizontal_wrapped(|ui| {
         for (key, name) in kit::KINDS {
@@ -494,8 +495,8 @@ fn ssh_page(ui: &mut egui::Ui, h: &mut Host, keys: &[String]) {
         });
         field(ui, t!("Schlüssel", "Key"), t!("leer = Ihre Standardschlüssel", "empty = your default keys"));
         ui.horizontal(|ui| {
-            ui.add(egui::TextEdit::singleline(&mut h.identity_file).hint_text("~/.ssh/id_ed25519").desired_width(ui.available_width() - 120.0));
-            egui::ComboBox::from_id_salt("keypick").selected_text(t!("Schlüsselbund", "Keychain")).width(100.0).show_ui(ui, |ui| {
+            ui.add(egui::TextEdit::singleline(&mut h.identity_file).hint_text("~/.ssh/id_ed25519").desired_width(ui.available_width() - 150.0));
+            egui::ComboBox::from_id_salt("keypick").selected_text(t!("Schlüsselbund", "Keychain")).width(130.0).show_ui(ui, |ui| {
                 if ui.selectable_label(h.identity_file.is_empty(), t!("Standard", "Default")).clicked() {
                     h.identity_file.clear();
                 }
@@ -526,13 +527,26 @@ fn windows_account(ui: &mut egui::Ui, h: &mut Host) {
     note(ui, t!("Benutzer und Kennwort gelten für Remotedesktop und PowerShell gemeinsam.", "User and password apply to Remote Desktop and PowerShell together."));
 }
 
-fn rdp_page(ui: &mut egui::Ui, h: &mut Host) {
+fn rdp_page(ui: &mut egui::Ui, h: &mut Host, had_rdp: bool) {
     page_head(ui, Protocol::Rdp, t!("Der Bildschirm eines Windows-Rechners, im Tab oder im Vollbild", "The screen of a Windows computer, in a tab or full screen"), Some(&mut h.rdp));
+    // Switched on just now: it starts with what the settings give new hosts.
+    if h.rdp && !had_rdp && h.rdp_share.is_none() {
+        h.rdp_share = Some(crate::safety::now().rdp_share_new);
+    }
     ui.add_enabled_ui(h.rdp, |ui| {
         field(ui, "Port", t!("Standard 3389", "Default 3389"));
         port_field(ui, &mut h.rdp_port, 3389);
         windows_account(ui, h);
-        note(ui, t!("Im Tab passt sich die Auflösung dem Fenster an; Zwischenablage, Laufwerke und Smartcards (YubiKey) kommen mit. Rechtsklick auf das Zeichen öffnet die Sitzung im Vollbild.", "In the tab the resolution adapts to the window; clipboard, drives and smart cards (YubiKey) come along. Right-clicking the icon opens the session full screen."));
+        field(ui, t!("Freigaben", "Sharing"), t!("Was der entfernte Rechner von diesem Gerät benutzen darf", "What the remote computer may use of this device"));
+        let mut share = h.rdp_shares();
+        crate::safety::share_switches(ui, &mut share);
+        if share != h.rdp_shares() {
+            h.rdp_share = Some(share);
+        }
+        if cfg!(not(windows)) {
+            note(ui, t!("Im Tab wird hier nur die Zwischenablage geteilt; der Rest gilt für die Windows-App und auf Windows-Rechnern.", "In the tab only the clipboard is shared here; the rest applies to the Windows App and on Windows computers."));
+        }
+        note(ui, t!("Im Tab passt sich die Auflösung dem Fenster an. Rechtsklick auf das Zeichen öffnet die Sitzung im Vollbild.", "In the tab the resolution adapts to the window. Right-clicking the icon opens the session full screen."));
     });
 }
 
@@ -555,8 +569,19 @@ fn vnc_page(ui: &mut egui::Ui, h: &mut Host) {
                 }
             }
         });
+        field(ui, t!("Zwischenablage", "Clipboard"), "");
+        let s = crate::safety::now();
+        let standard = tf!("Wie in den Einstellungen ({})", "As in the settings ({})", s.vnc_clipboard("").label());
+        let shown = if h.vnc_clipboard.is_empty() { standard.clone() } else { s.vnc_clipboard(&h.vnc_clipboard).label().to_string() };
+        egui::ComboBox::from_id_salt("vncclip").selected_text(shown).width(320.0).show_ui(ui, |ui| {
+            ui.selectable_value(&mut h.vnc_clipboard, String::new(), standard);
+            for (v, key) in crate::safety::VncClipboard::ALL {
+                ui.selectable_value(&mut h.vnc_clipboard, key.to_string(), v.label());
+            }
+        });
         ui.add_space(6.0);
         crate::kit::check(ui, &mut h.vnc_view_only, t!("Nur ansehen (keine Maus- und Tastatureingaben senden)", "View only (do not send mouse and keyboard input)"));
+        note(ui, t!("VNC überträgt unverschlüsselt. Außerhalb des eigenen Netzes hilft ein Tunnel über SSH (links unter „Tunnel“).", "VNC is not encrypted. Outside your own network, a tunnel over SSH helps (“Tunnel” on the left)."));
         note(ui, t!("Rechtsklick auf das Zeichen öffnet die Verbindung im UltraVNC Viewer, wenn er installiert ist (kostenlos).", "Right-clicking the icon opens the connection in UltraVNC Viewer if it is installed (free)."));
     });
 }

@@ -187,15 +187,10 @@ impl App {
                 else {
                     return;
                 };
-                let msg = match std::fs::read(&path) {
-                    Ok(bytes) => {
-                        let n = self.vault.import_hosts_file(&String::from_utf8_lossy(&bytes));
-                        self.dirty |= n > 0;
-                        if n == 0 { t!("Keine neuen Hosts in der Datei", "No new hosts in the file").to_string() } else { tf!("{n} Hosts übernommen", "{n} hosts imported") }
-                    }
-                    Err(e) => tf!("Datei konnte nicht gelesen werden: {e}", "File could not be read: {e}"),
-                };
-                self.toast(&ctx, msg);
+                match std::fs::read(&path) {
+                    Ok(bytes) => self.import_hosts_text(&ctx, &String::from_utf8_lossy(&bytes)),
+                    Err(e) => self.toast(&ctx, tf!("Datei konnte nicht gelesen werden: {e}", "File could not be read: {e}")),
+                }
             }
             _ => {}
         }

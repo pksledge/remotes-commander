@@ -4,11 +4,12 @@
 FROM rust:1-alpine AS build
 RUN apk add --no-cache musl-dev
 WORKDIR /src
-COPY Cargo.toml Cargo.lock* ./
+COPY Cargo.toml Cargo.lock ./
 COPY src ./src
-RUN cargo build --release --locked || cargo build --release
+# Genau die Fassungen aus Cargo.lock; passt sie nicht, bricht der Bau ab.
+RUN cargo build --release --locked
 
-FROM alpine:3.20
+FROM alpine:3.25
 RUN adduser -D -u 10001 sshc && mkdir /data && chown sshc /data
 COPY --from=build /src/target/release/sshc-sync-server /usr/local/bin/sshc-sync-server
 USER sshc

@@ -33,7 +33,7 @@ pub fn take_error() -> Option<String> {
     LAST_ERROR.lock().unwrap().take()
 }
 
-fn failed(what: String) -> std::io::Error {
+pub fn failed(what: String) -> std::io::Error {
     *LAST_ERROR.lock().unwrap() = Some(tf!("Speichern fehlgeschlagen – der letzte geschützte Stand bleibt erhalten. {what}", "Save failed – the last protected state is kept. {what}"));
     std::io::Error::other(what)
 }
@@ -89,7 +89,9 @@ pub fn read(path: &Path) -> Option<String> {
     let text = std::fs::read_to_string(path).ok()?;
     let v: serde_json::Value = serde_json::from_str(&text).ok()?;
     if v.get("format").and_then(|f| f.as_str()) != Some(FORMAT) {
-        return Some(text); // plain JSON from an earlier version
+        // Plain JSON from an earlier version: read, but not while the app is locked – then
+        // everything waits for the confirmation.
+        return (!locked()).then_some(text);
     }
     let protection = v.get("protection").and_then(|p| p.as_str()).unwrap_or("dpapi-user");
     let blob = BASE64_STANDARD.decode(v.get("data")?.as_str()?).ok()?;
@@ -333,6 +335,9 @@ fn master_unlock_in(path: &Path, password: &str) -> Result<[u8; 32], String> {
     }
     let salt = BASE64_STANDARD.decode(&file.salt).map_err(|_| t!("schutz.json ist beschädigt.", "schutz.json is damaged.").to_string())?;
     let check = BASE64_STANDARD.decode(&file.check).map_err(|_| t!("schutz.json ist beschädigt.", "schutz.json is damaged.").to_string())?;
+    if !crate::crypto::argon2_sane(file.m, file.t, file.p) {
+        return Err(t!("schutz.json ist beschädigt.", "schutz.json is damaged.").into());
+    }
     let key = crate::crypto::derive_argon2(password, &salt, file.m, file.t, file.p)?;
     match aes_open(&key, &check) {
         Some(c) if c == MASTER_CHECK => Ok(key),
@@ -589,6 +594,9 @@ fn remote_unwrap_in(path: &Path, password: &str) -> Result<[u8; 32], String> {
     }
     let salt = BASE64_STANDARD.decode(&file.salt).map_err(|_| t!("fernzugang.json ist beschädigt.", "fernzugang.json is damaged.").to_string())?;
     let wrapped = BASE64_STANDARD.decode(&file.wrapped).map_err(|_| t!("fernzugang.json ist beschädigt.", "fernzugang.json is damaged.").to_string())?;
+    if !crate::crypto::argon2_sane(file.m, file.t, file.p) {
+        return Err(t!("fernzugang.json ist beschädigt.", "fernzugang.json is damaged.").into());
+    }
     let kek = crate::crypto::derive_argon2(password, &salt, file.m, file.t, file.p)?;
     aes_open(&kek, &wrapped).and_then(|k| <[u8; 32]>::try_from(k.as_slice()).ok()).ok_or_else(|| t!("Das Master-Kennwort stimmt nicht.", "The master password is incorrect.").to_string())
 }

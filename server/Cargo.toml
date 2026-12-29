@@ -1,6 +1,6 @@
 [package]
 name = "sshc-sync-server"
-version = "1.5.2"
+version = "1.5.3"
 edition = "2024"
 description = "Sync-Server von Remotes! Commander: hält die verschlüsselten Daten aller Geräte"
 

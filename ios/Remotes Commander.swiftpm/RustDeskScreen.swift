@@ -86,6 +86,9 @@ final class RustDeskModel: ObservableObject {
     private(set) var display = (x: 0, y: 0, width: 0, height: 0)
     private var pump: Task<Void, Never>?
     private var ticks = 0
+    /// What happens when the other end can't be checked (RustDeskProof.swift).
+    private var unproven = Unproven.ask
+    private var asking = false
 
     init(target: RustDeskTarget) {
         self.target = target
@@ -100,13 +103,16 @@ final class RustDeskModel: ObservableObject {
         cursorNumber = 0
         status = .connecting
         text = tr("Verbindet …", "Connecting …")
+        let key = target.server["key"] ?? ""
+        unproven = (AppState.current?.vault.safety ?? Safety()).unproven(keySet: !key.isEmpty)
+        asking = false
         if let p = target.pattern {
             link = RustDeskLink.pattern(width: p.width, height: p.height, fps: p.fps)
         } else {
             link = RustDeskLink(
                 rendezvous: target.server["custom-rendezvous-server"] ?? "",
                 relay: target.server["relay-server"] ?? "",
-                key: target.server["key"] ?? "",
+                key: key,
                 peer: target.peer,
                 password: target.password,
                 name: UIDevice.current.name,
@@ -150,6 +156,7 @@ final class RustDeskModel: ObservableObject {
     private func tick() {
         guard let link else { return }
         let (s, t) = link.status()
+        if link.waitsUnproven, s != .failed, s != .closed { return settle(link) }
         if s != status { status = s }
         if t != text { text = t }
         guard s == .connected else { return }
@@ -172,6 +179,30 @@ final class RustDeskModel: ObservableObject {
             if peer.isEmpty { peer = link.peer() }
             if let clip = link.takeClipboard() { UIPasteboard.general.string = clip }
         }
+    }
+
+    /// The other end could not be checked, and the link waits: goes on, asks or stops, as set.
+    private func settle(_ link: RustDeskLink) {
+        guard !asking else { return }
+        switch unproven {
+        case .allow: link.goOn()
+        case .abort: refuse()
+        case .ask:
+            asking = true
+            Task { [weak self] in
+                let yes = await RustDeskProof.ask(self?.target.peer ?? "")
+                guard let self, self.link === link else { return }
+                self.asking = false
+                // Also for the link's own next tries.
+                if yes { self.unproven = .allow } else { self.refuse() }
+            }
+        }
+    }
+
+    private func refuse() {
+        stop()
+        status = .failed
+        text = RustDeskProof.refusal
     }
 
     /// This device's id towards RustDesk peers: random once, then kept, so a peer that

@@ -93,7 +93,7 @@ enum Library {
         ("Benutzer & Rechte", "Rechte ansehen", "stat DATEI"),
         ("Benutzer & Rechte", "Besitzer ändern", "sudo chown -R BENUTZER:GRUPPE PFAD"),
         ("SSH", "Autorisierte Schlüssel", "cat ~/.ssh/authorized_keys"),
-        ("SSH", "ED25519-Schlüssel von sshid.io eintragen", "mkdir -p ~/.ssh && chmod 700 ~/.ssh && curl -fs https://sshid.io/example/ED25519 >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys"),
+        ("SSH", "ED25519-Schlüssel von sshid.io eintragen", "[ -n '{{sshid-Name}}' ] && mkdir -p ~/.ssh && chmod 700 ~/.ssh && curl -fs https://sshid.io/{{sshid-Name}}/ED25519 >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys"),
         ("SSH", "SSH-Dienst neu starten", "sudo systemctl restart ssh"),
         ("SSH", "SSH-Konfiguration prüfen", "sudo sshd -t && echo OK"),
         ("SSH", "Fehlgeschlagene Anmeldungen", "sudo journalctl -u ssh --no-pager | grep -i 'failed' | tail -n 30"),

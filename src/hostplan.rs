@@ -134,6 +134,7 @@ fn new_host(v: &mut Vault, n: &Neu) -> Result<Host, String> {
         ssh: n.ssh,
         username: n.benutzer.trim().to_string(),
         rdp: n.rdp,
+        rdp_share: n.rdp.then_some(v.safety.rdp_share_new),
         web: n.webseiten.iter().map(|s| WebLogin { label: s.name.trim().to_string(), url: s.adresse.trim().to_string(), ..Default::default() }).collect(),
         ..Default::default()
     })
@@ -180,7 +181,11 @@ pub fn apply(v: &mut Vault, plan: &Plan) -> Result<Vec<String>, Vec<String>> {
             }
             Step::Aendern { host, adresse, benutzer, schluessel, tags, gruppe, zweite_adresse, webseiten_dazu, rustdesk, rustdesk_id, rdp } => {
                 let i = pick(v, host)?;
+                let share = v.safety.rdp_share_new;
                 let h = &mut v.hosts[i];
+                if *rdp == Some(true) && !h.rdp && h.rdp_share.is_none() {
+                    h.rdp_share = Some(share);
+                }
                 let mut what = Vec::new();
                 let mut set = |field: &mut String, new: &Option<String>, label: &str| {
                     if let Some(n) = new {

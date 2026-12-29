@@ -24,6 +24,8 @@ pub struct RdpTab {
     pub never_connected: bool,
     connected: bool,
     connecting: bool,
+    /// Windows asks in its own dialog whether to trust the computer (the control only).
+    question: bool,
     pub error: Option<String>,
     last_poll: std::time::Instant,
     area: (i32, i32),
@@ -54,11 +56,20 @@ pub struct Ask {
 impl RdpTab {
     pub fn new(host: &Host) -> RdpTab {
         let port = if host.rdp_port == 0 { 3389 } else { host.rdp_port };
-        let _ = port;
+        let share = host.rdp_shares();
+        let _ = (port, share);
         RdpTab {
             name: host.display_name().to_string(),
             #[cfg(windows)]
-            settings: crate::rdpax::RdpSettings::for_test(crate::rdpax::RdpSettings { server: host.address.trim().to_string(), port, ..Default::default() }),
+            settings: crate::rdpax::RdpSettings::for_test(crate::rdpax::RdpSettings {
+                server: host.address.trim().to_string(),
+                port,
+                redirect_clipboard: share.clipboard,
+                redirect_smartcards: share.smartcards,
+                redirect_drives: share.drives,
+                redirect_devices: share.devices,
+                ..Default::default()
+            }),
             #[cfg(windows)]
             cred: crate::rdpax::EffectiveCredential {
                 username: host.windows_login().to_string(),
@@ -70,6 +81,7 @@ impl RdpTab {
             never_connected: false,
             connected: false,
             connecting: true,
+            question: false,
             error: None,
             last_poll: std::time::Instant::now(),
             area: (0, 0),
@@ -89,7 +101,9 @@ impl RdpTab {
     /// on this side could ask for it.
     pub fn new_native(host: &Host) -> RdpTab {
         let mut t = RdpTab::new(host);
-        t.native = Some(crate::rdp_native::Native::new(host.address.trim(), host.rdp_port));
+        let mut n = crate::rdp_native::Native::new(host.address.trim(), host.rdp_port);
+        n.clipboard = host.rdp_shares().clipboard;
+        t.native = Some(n);
         t.pending = false;
         let user = host.windows_login().to_string();
         if user.is_empty() || host.windows_password.is_empty() {
@@ -220,6 +234,7 @@ impl RdpTab {
             }
         }
         let Some(s) = self.session.as_mut() else { return };
+        self.question = s.question_shown(parent);
         if self.last_poll.elapsed() >= POLL {
             self.last_poll = std::time::Instant::now();
             let was_up = self.connected || self.connecting;
@@ -303,6 +318,7 @@ impl App {
         let Some(tab) = self.sessions[i].rdp.as_ref() else { return };
         let (live, connected, error) = (tab.is_live(), tab.connected, tab.error.clone());
         let native = tab.native.is_some();
+        let question = live && tab.question;
         let clip_note = tab.native.as_ref().and_then(|n| n.clip_note.as_ref().map(|c| c.0.clone()));
         let cert_changed = match (&tab.native, &tab.error) {
             (Some(n), Some(_)) if !live && !n.shown_cert.is_empty() && !n.known_cert.is_empty() && !n.shown_cert.eq_ignore_ascii_case(&n.known_cert) => {
@@ -332,6 +348,9 @@ impl App {
                     use crate::kit::State;
                     let (state, txt) = if asking {
                         (Some(State::Attention), t!("Bitte anmelden", "Please log in").to_string())
+                    } else if question {
+                        // No moving ring here: it would keep Windows from showing its dialog.
+                        (Some(State::Attention), t!("Windows fragt, ob diesem Rechner vertraut wird", "Windows is asking whether to trust this computer").to_string())
                     } else if connected && !logged_in {
                         (None, t!("Verbunden – Anmeldung läuft …", "Connected – logging in …").to_string())
                     } else if connected {

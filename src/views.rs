@@ -763,9 +763,9 @@ impl App {
                 let mut tabs = self.gather_tabs.unwrap_or(self.snippet_targets.len() < 2 || crate::gather::wants_terminal(&sn.command));
                 let before = tabs;
                 kit::radio(ui, &mut tabs, false, t!("Ergebnisse in einer Liste", "Results in one list"))
-                    .on_hover_text(t!("Läuft im Hintergrund auf allen Hosts zugleich. Für Befehle, die von selbst fertig werden.", "Runs in the background on all hosts at once. For commands that finish by themselves."));
+                    .on_hover_text(t!("Läuft im Hintergrund auf allen Hosts zugleich. Jede Sitzung lässt sich aus der Liste in einen Tab holen, auch um eine Frage zu beantworten.", "Runs in the background on all hosts at once. Every session can be taken from the list into a tab, also to answer a question."));
                 kit::radio(ui, &mut tabs, true, t!("Je Host ein Tab", "One tab per host"))
-                    .on_hover_text(t!("Die Sitzung bleibt nach dem Befehl offen. Nötig für Befehle, die etwas fragen (sudo mit Kennwort) oder weiterlaufen (top).", "The session stays open after the command. Needed for commands that ask something (sudo with a password) or keep running (top)."));
+                    .on_hover_text(t!("Öffnet sofort alle Sitzungen. Nötig für Befehle, die den ganzen Bildschirm nutzen (top, nano).", "Opens all sessions at once. Needed for commands that use the whole screen (top, nano)."));
                 if tabs != before {
                     self.gather_tabs = Some(tabs);
                 }
@@ -1107,6 +1107,7 @@ impl App {
             ctx.set_zoom_factor(zoom);
         }
         model::KEEPALIVE_SECS.store(self.vault.keepalive(), std::sync::atomic::Ordering::Relaxed);
+        crate::safety::set(&self.vault.safety);
         crate::term::COPY_PASTE.store(!self.vault.no_copy_on_select, std::sync::atomic::Ordering::Relaxed);
     }
 
@@ -1309,7 +1310,16 @@ impl App {
 
             settings_group(ui, "Vaultwarden", |ui| self.tresor_settings(ui));
 
-            settings_group(ui, t!("Sicherheit", "Security"), |ui| self.security_settings(ui));
+            // For the pictures: `--view sicherheit` shows this part.
+            if self.demo && std::env::args().any(|a| a == "sicherheit") {
+                ui.scroll_to_cursor_animation(Some(egui::Align::TOP), egui::style::ScrollAnimation::none());
+            }
+            settings_group(ui, t!("Sicherheit und Freigaben", "Security and sharing"), |ui| {
+                self.safety_settings(ui);
+                ui.separator();
+                ui.add_space(6.0);
+                self.security_settings(ui);
+            });
 
             settings_group(ui, t!("Daten", "Data"), |ui| {
                 let path = Vault::path().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();

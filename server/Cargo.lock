@@ -101,7 +101,7 @@ dependencies = [
 
 [[package]]
 name = "sshc-sync-server"
-version = "1.5.2"
+version = "1.5.3"
 dependencies = [
  "serde",
  "serde_json",

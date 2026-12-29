@@ -71,6 +71,12 @@ RdkSession *rdk_start(const char *rendezvous, const char *relay, const char *key
 
 // The status and its text (the step being taken, or why it failed or ended).
 int32_t rdk_status(const RdkSession *s, char *buf, int32_t cap);
+// Whether the ID server vouched for the peer's identity and the link is encrypted with it:
+// 0 not known yet, 1 yes, 2 no: the session waits, nothing was signed in, until rdk_go_on
+// (or rdk_close), 3 no, and it goes on all the same. A peer given by its address instead of
+// its ID is never vouched for: such a session waits from the start.
+int32_t rdk_secured(const RdkSession *s);
+void rdk_go_on(const RdkSession *s);
 void rdk_password(const RdkSession *s, const char *password);
 void rdk_code(const RdkSession *s, const char *code, bool trust);
 // After a login with rdk_code(…, true): what the peer handed over so this device is let

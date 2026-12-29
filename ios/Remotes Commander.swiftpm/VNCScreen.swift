@@ -16,6 +16,9 @@ struct VNCTarget: Identifiable, Hashable {
     let user: String
     let password: String
     let viewOnly: Bool
+    /// Which way the clipboard goes. From here it only ever goes on a tap; "off" takes that
+    /// away as well.
+    var clipboard = VncClipboard.in
 }
 
 /// The newest picture, handed from the network thread to the one that shows it (FrameFeed).
@@ -381,7 +384,7 @@ final class VNCClient: @unchecked Sendable {
                 _ = try read(3)
                 let n = Int(try u32())
                 let text = String(decoding: try read(min(n, 1 << 20)), as: UTF8.self)
-                DispatchQueue.main.async { UIPasteboard.general.string = text }
+                if target.clipboard != .off { DispatchQueue.main.async { UIPasteboard.general.string = text } }
             default:
                 throw VNCError(text: tr("Unbekannte Nachricht \(msg)", "Unknown message \(msg)"))
             }
@@ -712,8 +715,10 @@ struct VNCScreen: View {
                         Menu {
                             Button("Esc") { model.client.tap(0xff1b) }
                             Button("Tab") { model.client.tap(0xff09) }
-                            Button(tr("Zwischenablage senden", "Send clipboard")) {
-                                if let t = UIPasteboard.general.string { model.client.clipboard(t) }
+                            if target.clipboard != .off {
+                                Button(tr("Zwischenablage senden", "Send clipboard")) {
+                                    if let t = UIPasteboard.general.string { model.client.clipboard(t) }
+                                }
                             }
                             Divider()
                             Button(tr("Ganzes Bild zeigen", "Show whole picture"), systemImage: "arrow.down.right.and.arrow.up.left") { model.zoom.reset() }

@@ -206,6 +206,9 @@ struct SyncSection: View {
                     .autocorrectionDisabled()
                     .keyboardType(.URL)
                     .onChange(of: server) { _, _ in probed = nil }
+                if MiniHTTP.plainOutsideATunnel(server) {
+                    Text(tr("http ohne Tailscale: unverschlüsselt. Der Zugangsschlüssel ist unterwegs lesbar.", "http without Tailscale: unencrypted. The access key can be read in transit.")).font(.footnote).foregroundStyle(Theme.warn)
+                }
                 SecureField(tr("Zugangsschlüssel des Servers", "Server access key"), text: $token, prompt: Text(verbatim: "")).beschriftet(tr("Zugangsschlüssel des Servers", "Server access key"))
                     .onChange(of: token) { _, _ in probed = nil }
                 Button(tr("Verbindung prüfen", "Check connection"), action: probe)

@@ -164,6 +164,11 @@ struct Envelope {
     data: String,
 }
 
+/// The cost a file may ask for: a changed one can't make the app hang or take all memory.
+pub fn argon2_sane(m: u32, t: u32, p: u32) -> bool {
+    m <= 1 << 21 && (1..=20).contains(&t) && (1..=16).contains(&p)
+}
+
 fn derive_pbkdf2(password: &str, salt: &[u8], rounds: u32) -> [u8; 32] {
     let mut key = [0u8; 32];
     pbkdf2::pbkdf2_hmac::<sha2::Sha256>(password.as_bytes(), salt, rounds, &mut key);
@@ -227,7 +232,7 @@ pub fn decrypt(text: &str, password: &str) -> Result<Contents, String> {
         }
         "argon2id" => {
             let (m, t, p) = (env.m_cost.ok_or_else(broken)?, env.t_cost.ok_or_else(broken)?, env.p_cost.ok_or_else(broken)?);
-            if m > 1 << 21 || t > 20 || p > 16 {
+            if !argon2_sane(m, t, p) {
                 return Err(broken());
             }
             derive_argon2(password, &salt, m, t, p)?

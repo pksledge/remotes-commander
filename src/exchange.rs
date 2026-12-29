@@ -16,6 +16,42 @@ use crate::widgets::*;
 pub enum Dialog {
     Export { pw1: String, pw2: String, with_keys: bool, with_config: bool },
     Import { path: PathBuf, text: String, pw: String, replace: bool },
+    /// What a file brings, before anything of it is taken in.
+    Overview(Box<Overview>),
+}
+
+/// The file waiting to be taken in.
+pub enum Incoming {
+    Backup(Box<Contents>, bool),
+    /// Hosts out of a file in the ssh-config format.
+    Hosts(Vec<model::Host>),
+}
+
+pub struct Overview {
+    file: Incoming,
+    /// The parts of it: what it is, which ones, whether it is taken.
+    parts: Vec<(Part, String, String, bool)>,
+    /// Blocks for .ssh/config that can start programs or apply to other hosts too: each
+    /// is agreed to on its own, whatever the settings say.
+    special: Vec<(String, bool)>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Part {
+    Data,
+    Keys,
+    Config,
+    Known,
+}
+
+impl Overview {
+    fn takes(&self, p: Part) -> bool {
+        self.parts.iter().any(|(q, _, _, on)| *q == p && *on)
+    }
+
+    fn agreed(&self) -> String {
+        self.special.iter().filter(|(_, on)| *on).map(|(b, _)| format!("{}\n", b.trim_end())).collect()
+    }
 }
 
 pub enum Done {
@@ -28,6 +64,10 @@ pub enum Done {
 pub struct Exchange {
     pub dialog: Option<Dialog>,
     pub job: Option<(String, Receiver<Done>)>,
+    /// What could not be written into the folder .ssh, to be said.
+    pub trouble: Option<String>,
+    /// The last one that was said.
+    told: String,
 }
 
 impl App {
@@ -217,8 +257,9 @@ impl App {
             .cloned()
             .collect();
         let keys = &keys[..];
-        let _ = std::fs::create_dir_all(&dir);
+        model::make_ssh_dir(&dir);
         let mut written = 0;
+        let mut trouble = None;
         // The same key under another file name is not written a second time.
         let existing: Vec<String> = std::fs::read_dir(&dir)
             .into_iter()
@@ -245,7 +286,11 @@ impl App {
                         n += 1;
                     }
                     Err(_) => {
-                        if std::fs::write(&p, &k.private).is_ok() {
+                        let done = model::write_private(&p, &k.private);
+                        if let Err(e) = &done {
+                            trouble = Some(tf!("Schlüssel „{name}“ konnte nicht gespeichert werden: {e}", "Key “{name}” could not be saved: {e}"));
+                        }
+                        if done.is_ok() {
                             let public = Some(k.public.trim().to_string())
                                 .filter(|s| !s.is_empty())
                                 .or_else(|| crate::keyguard::public_of(&p));
@@ -262,6 +307,9 @@ impl App {
         if written > 0 {
             self.reload_keys();
         }
+        if trouble.is_some() {
+            self.exchange.trouble = trouble;
+        }
         written
     }
 
@@ -270,22 +318,28 @@ impl App {
     /// known servers that are missing are added. Returns (host blocks, known servers) added.
     pub(crate) fn import_ssh_files(&mut self, config: Option<&str>, known: Option<&str>) -> (usize, usize) {
         let Some(dir) = model::ssh_dir() else { return (0, 0) };
-        let _ = std::fs::create_dir_all(&dir);
+        model::make_ssh_dir(&dir);
         let mut blocks_added = 0;
+        let mut trouble = None;
         if let Some(incoming) = config.filter(|c| !c.trim().is_empty()) {
             let path = dir.join("config");
             match std::fs::read_to_string(&path) {
-                Err(_) => {
-                    if std::fs::write(&path, incoming).is_ok() {
-                        blocks_added = config_blocks(incoming).iter().filter(|b| !b.0.is_empty()).count();
-                    }
-                }
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => match model::write_private(&path, incoming) {
+                    Ok(()) => blocks_added = config_blocks(incoming).iter().filter(|b| !b.0.is_empty()).count(),
+                    Err(e) => trouble = Some(tf!("Die SSH-Konfiguration konnte nicht geschrieben werden: {e}", "The SSH configuration could not be written: {e}")),
+                },
+                // There, but not readable as text: it is not written over.
+                Err(e) => trouble = Some(tf!("Die SSH-Konfiguration ist nicht lesbar und bleibt, wie sie ist: {e}", "The SSH configuration cannot be read and stays as it is: {e}")),
                 Ok(existing) => {
                     let (out, n) = merge_config(&existing, incoming);
                     if n > 0 {
-                        let _ = std::fs::write(dir.join("config.bak"), &existing);
-                        if std::fs::write(&path, out).is_ok() {
-                            blocks_added = n;
+                        // Without the copy of the old file the new one is not written.
+                        match std::fs::write(dir.join("config.bak"), &existing) {
+                            Err(e) => trouble = Some(tf!("Die SSH-Konfiguration bleibt unverändert, weil sich keine Sicherung (config.bak) anlegen ließ: {e}", "The SSH configuration stays unchanged because no backup (config.bak) could be created: {e}")),
+                            Ok(()) => match std::fs::write(&path, out) {
+                                Ok(()) => blocks_added = n,
+                                Err(e) => trouble = Some(tf!("Die SSH-Konfiguration konnte nicht geschrieben werden: {e}", "The SSH configuration could not be written: {e}")),
+                            },
                         }
                     }
                 }
@@ -308,12 +362,18 @@ impl App {
                 out.push('\n');
                 known_added += 1;
             }
-            if known_added > 0 && std::fs::write(&path, out).is_err() {
-                known_added = 0;
+            if known_added > 0 {
+                if let Err(e) = std::fs::write(&path, out) {
+                    trouble = Some(tf!("Die bekannten Server konnten nicht gespeichert werden: {e}", "The known servers could not be saved: {e}"));
+                    known_added = 0;
+                }
             }
         }
         if known_added > 0 {
             self.reload_known();
+        }
+        if trouble.is_some() {
+            self.exchange.trouble = trouble;
         }
         (blocks_added, known_added)
     }
@@ -334,6 +394,10 @@ impl App {
                     let id = self.vault.new_id();
                     ids.insert(h.id, id);
                     h.id = id;
+                    // New on this device: what Remote Desktop shares is as for any new host.
+                    if h.rdp && h.rdp_share.is_none() {
+                        h.rdp_share = Some(self.vault.safety.rdp_share_new);
+                    }
                     self.vault.hosts.push(h);
                     added.0 += 1;
                 }
@@ -372,15 +436,104 @@ impl App {
             }
             Done::Failed(e) => self.toast(ctx, e),
             Done::Decrypted(contents, replace) => {
-                self.exchange.dialog = None;
-                let keys = self.import_keys(&contents.keys);
-                let (cfg, known) = self.import_ssh_files(contents.ssh_config.as_deref(), contents.known_hosts.as_deref());
+                let o = self.overview_of(contents, replace);
+                self.look_or_take(ctx, o);
+            }
+        }
+    }
+
+    /// What a decrypted backup would add here.
+    fn overview_of(&self, mut c: Box<Contents>, replace: bool) -> Overview {
+        let mut parts = Vec::new();
+        let v = &c.vault;
+        let new: Vec<&model::Host> = v
+            .hosts
+            .iter()
+            .filter(|h| replace || !self.vault.hosts.iter().any(|e| e.address.eq_ignore_ascii_case(&h.address) && e.username == h.username && e.port == h.port))
+            .collect();
+        let title = if replace {
+            tf!("Alle Daten ersetzen: {} Hosts, {} Snippets, {} Regeln", "Replace all data: {} hosts, {} snippets, {} rules", v.hosts.len(), v.snippets.len(), v.forwards.len())
+        } else {
+            tf!("Neue Hosts: {}, dazu Snippets und Regeln, die hier fehlen", "New hosts: {}, plus snippets and rules missing here", new.len())
+        };
+        parts.push((Part::Data, title, names(new.iter().map(|h| h.display_name().to_string())), true));
+        if !c.keys.is_empty() {
+            parts.push((Part::Keys, tf!("SSH-Schlüssel in den Ordner .ssh: {}", "SSH keys into the .ssh folder: {}", c.keys.len()), names(c.keys.iter().map(|k| k.name.clone())), true));
+        }
+        let mut special = Vec::new();
+        if let Some(text) = c.ssh_config.take() {
+            let (plain, odd) = sort_config(read_ssh_file("config").as_deref(), &text);
+            let hosts: Vec<String> = config_blocks(&plain).into_iter().filter(|b| !b.0.is_empty()).map(|b| b.0.join(" ")).collect();
+            if !hosts.is_empty() {
+                parts.push((Part::Config, tf!("{} Einträge für die SSH-Konfiguration", "{} entries for the SSH configuration", hosts.len()), names(hosts.into_iter()), true));
+            }
+            special = odd.into_iter().map(|b| (b, false)).collect();
+            c.ssh_config = Some(plain);
+        }
+        if let Some(text) = &c.known_hosts {
+            let have = read_ssh_file("known_hosts").unwrap_or_default();
+            let have: std::collections::HashSet<&str> = have.lines().map(str::trim).collect();
+            let new: Vec<String> = text
+                .lines()
+                .map(str::trim)
+                .filter(|l| !l.is_empty() && !l.starts_with('#') && !have.contains(l))
+                .map(|l| l.split_whitespace().next().filter(|n| !n.starts_with('|')).unwrap_or(t!("(Name unkenntlich)", "(name hidden)")).to_string())
+                .collect();
+            if !new.is_empty() {
+                let mut shown = new.clone();
+                shown.dedup();
+                parts.push((Part::Known, tf!("Bekannte Server: {} – ihnen vertraut SSH danach ohne Rückfrage", "Known servers: {} – SSH then trusts them without asking", new.len()), names(shown.into_iter()), true));
+            }
+        }
+        Overview { file: Incoming::Backup(c, replace), parts, special }
+    }
+
+    /// Hosts out of a file in the ssh-config format: shown first as well.
+    pub(crate) fn import_hosts_text(&mut self, ctx: &egui::Context, text: &str) {
+        let hosts = self.vault.hosts_in_file(text);
+        if hosts.is_empty() {
+            return self.toast(ctx, t!("Keine neuen Hosts in der Datei", "No new hosts in the file"));
+        }
+        let what = names(hosts.iter().map(|h| if h.startup_command.is_empty() { h.display_name().to_string() } else { format!("{} ({})", h.display_name(), h.startup_command) }));
+        let o = Overview { parts: vec![(Part::Data, tf!("{} neue Hosts", "{} new hosts", hosts.len()), what, true)], file: Incoming::Hosts(hosts), special: Vec::new() };
+        self.look_or_take(ctx, o);
+    }
+
+    /// Shows what is coming – unless the settings say not to and nothing in it needs a yes.
+    fn look_or_take(&mut self, ctx: &egui::Context, o: Overview) {
+        if self.vault.safety.import_overview_off && o.special.is_empty() {
+            self.exchange.dialog = None;
+            self.take_in(ctx, o);
+        } else {
+            self.exchange.dialog = Some(Dialog::Overview(Box::new(o)));
+        }
+    }
+
+    fn take_in(&mut self, ctx: &egui::Context, o: Overview) {
+        let (data, keys, config, known) = (o.takes(Part::Data), o.takes(Part::Keys), o.takes(Part::Config), o.takes(Part::Known));
+        let agreed = o.agreed();
+        match o.file {
+            Incoming::Hosts(hosts) => {
+                let n = if data { self.vault.add_hosts(hosts) } else { 0 };
+                self.dirty |= n > 0;
+                self.toast(ctx, tf!("{n} Hosts übernommen", "{n} hosts imported"));
+            }
+            Incoming::Backup(contents, replace) => {
+                let contents = *contents;
+                let keys = if keys { self.import_keys(&contents.keys) } else { 0 };
+                let mut text = contents.ssh_config.filter(|_| config).unwrap_or_default();
+                text.push_str(&agreed);
+                let (cfg, known) = self.import_ssh_files(Some(&text), contents.known_hosts.as_deref().filter(|_| known));
                 let ssh_note = match (cfg, known) {
                     (0, 0) => String::new(),
                     (c, k) => tf!(", {c} Einträge in der SSH-Konfiguration, {k} bekannte Server", ", {c} entries in the SSH config, {k} known servers"),
                 };
-                let msg = if replace {
+                let msg = if !data {
+                    tf!("Backup eingelesen: {keys} Schlüssel neu{ssh_note}", "Backup imported: {keys} new keys{ssh_note}")
+                } else if replace {
                     let mut v = contents.vault;
+                    // What this device allows is decided here, not by a file.
+                    v.safety = self.vault.safety.clone();
                     let max = v.hosts.iter().map(|h| h.id)
                         .chain(v.snippets.iter().map(|s| s.id))
                         .chain(v.forwards.iter().map(|f| f.id))
@@ -398,13 +551,19 @@ impl App {
                 self.selected = None;
                 self.editor = None;
                 self.dirty = true;
-                self.toast(ctx, msg);
+                let trouble = self.exchange.trouble.take();
+                self.toast(ctx, trouble.map_or(msg.clone(), |t| format!("{msg} – {t}")));
             }
         }
     }
 
     pub(crate) fn exchange_ui(&mut self, ctx: &egui::Context) {
         self.exchange_poll(ctx);
+        // What the sync could not write is said once, not at every round.
+        if let Some(t) = self.exchange.trouble.take().filter(|t| *t != self.exchange.told) {
+            self.exchange.told = t.clone();
+            self.toast(ctx, t);
+        }
         let busy = self.exchange.job.as_ref().map(|j| j.0.clone());
         if busy.is_some() {
             ctx.request_repaint_after(std::time::Duration::from_millis(150));
@@ -413,7 +572,7 @@ impl App {
         let mut close = false;
         let mut go = false;
         crate::kit::modal(ctx, "exchange", |ui| {
-            ui.set_width(440.0);
+            ui.set_width(if matches!(dialog, Dialog::Overview(_)) { 560.0 } else { 440.0 });
             match dialog {
                 Dialog::Export { pw1, pw2, with_keys, with_config } => {
                     ui.heading(t!("Verschlüsseltes Backup erstellen", "Create encrypted backup"));
@@ -477,6 +636,7 @@ impl App {
                         }
                     });
                 }
+                Dialog::Overview(o) => (go, close) = overview_ui(ui, o),
             }
             if let Some(b) = &busy {
                 ui.horizontal(|ui| {
@@ -490,6 +650,12 @@ impl App {
             return;
         }
         if !go || busy.is_some() {
+            return;
+        }
+        if matches!(self.exchange.dialog, Some(Dialog::Overview(_))) {
+            if let Some(Dialog::Overview(o)) = self.exchange.dialog.take() {
+                self.take_in(ctx, *o);
+            }
             return;
         }
         match self.exchange.dialog.as_ref() {
@@ -534,9 +700,75 @@ impl App {
                     Err(e) => Done::Failed(e),
                 });
             }
-            None => {}
+            Some(Dialog::Overview(_)) | None => {}
         }
     }
+
+    /// For the pictures: a backup with a bit of everything.
+    pub(crate) fn overview_preview(&mut self) {
+        let part = |p, title: String, what: &str| (p, title, what.to_string(), true);
+        let o = Overview {
+            file: Incoming::Hosts(Vec::new()),
+            parts: vec![
+                part(Part::Data, tf!("Neue Hosts: {}, dazu Snippets und Regeln, die hier fehlen", "New hosts: {}, plus snippets and rules missing here", 3), "NAS, Router, Webserver"),
+                part(Part::Keys, tf!("SSH-Schlüssel in den Ordner .ssh: {}", "SSH keys into the .ssh folder: {}", 1), "id_ed25519"),
+                part(Part::Known, tf!("Bekannte Server: {} – ihnen vertraut SSH danach ohne Rückfrage", "Known servers: {} – SSH then trusts them without asking", 2), "192.168.1.20, web.example.org"),
+            ],
+            special: vec![("Host *\n  ForwardAgent yes\n".into(), false), ("Host firma\n  HostName 10.20.0.4\n  ProxyCommand connect -S proxy.example.org:1080 %h %p\n".into(), false)],
+        };
+        self.exchange.dialog = Some(Dialog::Overview(Box::new(o)));
+    }
+}
+
+/// (take, cancel)
+fn overview_ui(ui: &mut egui::Ui, o: &mut Overview) -> (bool, bool) {
+    ui.heading(t!("Das kommt dazu", "This will be added"));
+    ui.label(RichText::new(t!("Noch ist nichts übernommen. Wählen Sie ab, was Sie nicht möchten.", "Nothing has been imported yet. Clear whatever you don't want.")).color(theme::TEXT_DIM()));
+    ui.add_space(8.0);
+    for (_, title, what, on) in &mut o.parts {
+        crate::kit::check(ui, on, title.as_str());
+        if !what.is_empty() {
+            ui.horizontal(|ui| {
+                ui.add_space(29.0);
+                ui.add(egui::Label::new(RichText::new(what.as_str()).small().color(theme::TEXT_DIM())).wrap());
+            });
+        }
+        ui.add_space(4.0);
+    }
+    if !o.special.is_empty() {
+        ui.add_space(6.0);
+        ui.label(RichText::new(t!("Einzeln bestätigen", "Confirm one by one")).font(theme::heavy(16.0)));
+        ui.label(
+            RichText::new(t!("Diese Einträge der SSH-Konfiguration können Programme auf diesem Rechner starten oder gelten auch für andere Hosts. Übernehmen Sie nur, was Sie kennen.", "These SSH configuration entries can start programs on this computer or apply to other hosts too. Only import what you recognise."))
+                .small()
+                .color(theme::WARN()),
+        );
+        for (block, on) in &mut o.special {
+            ui.add_space(4.0);
+            let first = block.lines().find(|l| !l.trim().is_empty()).unwrap_or("").trim().to_string();
+            crate::kit::check(ui, on, first);
+            ui.horizontal(|ui| {
+                ui.add_space(29.0);
+                ui.add(egui::Label::new(RichText::new(block.trim_end()).monospace().small().color(theme::TEXT_DIM())).wrap());
+            });
+        }
+    }
+    ui.add_space(12.0);
+    let any = o.parts.iter().any(|p| p.3) || o.special.iter().any(|s| s.1);
+    let (mut go, mut close) = (false, false);
+    ui.horizontal(|ui| {
+        go = ui.add_enabled(any, accent_btn(t!("Übernehmen", "Import"))).clicked();
+        close = ui.button(t!("Abbrechen", "Cancel")).clicked();
+    });
+    (go, close)
+}
+
+/// Names in a row, the first ones of a long list.
+fn names(all: impl Iterator<Item = String>) -> String {
+    const MOST: usize = 15;
+    let all: Vec<String> = all.collect();
+    let shown = all.iter().take(MOST).cloned().collect::<Vec<_>>().join(", ");
+    if all.len() > MOST { tf!("{shown} und {} weitere", "{shown} and {} more", all.len() - MOST) } else { shown }
 }
 
 pub(crate) fn read_ssh_file(name: &str) -> Option<String> {
@@ -591,18 +823,65 @@ pub(crate) fn merge_config(existing: &str, incoming: &str) -> (String, usize) {
     (out, added)
 }
 
+/// The word an ssh config line starts with, and the rest. ssh takes it in quotes, too.
+fn keyword(line: &str) -> (String, &str) {
+    let s = line.trim_start_matches(|c: char| c.is_whitespace() || c == '"');
+    let end = s.find(|c: char| c.is_whitespace() || c == '=' || c == '"').unwrap_or(s.len());
+    (s[..end].to_ascii_lowercase(), s[end..].trim_start_matches(|c: char| c.is_whitespace() || c == '=' || c == '"'))
+}
+
+/// What in a block starts a program here, takes in another file or turns ssh's check of
+/// the server off.
+const FAR_REACHING: [&str; 11] = [
+    "proxycommand",
+    "localcommand",
+    "permitlocalcommand",
+    "include",
+    "knownhostscommand",
+    "pkcs11provider",
+    "securitykeyprovider",
+    "xauthlocation",
+    "stricthostkeychecking",
+    "userknownhostsfile",
+    "globalknownhostsfile",
+];
+
+/// Splits what would be new in `existing` into the ordinary blocks and those that need a
+/// yes of their own (`Host *` and other patterns, `Match`, FAR_REACHING).
+fn sort_config(existing: Option<&str>, incoming: &str) -> (String, Vec<String>) {
+    let have: std::collections::HashSet<String> = config_blocks(existing.unwrap_or("")).into_iter().flat_map(|b| b.0).collect();
+    let (mut plain, mut special) = (String::new(), Vec::new());
+    for (names, block) in config_blocks(incoming) {
+        let says = block.lines().any(|l| !l.trim().is_empty() && !l.trim_start().starts_with('#'));
+        if names.is_empty() {
+            // Before the first Host line: applies to every host. Only a new file takes it.
+            if says && existing.is_none() {
+                special.push(format!("Host *\n{}", block.trim_start_matches('\n')));
+            }
+            continue;
+        }
+        if names.iter().any(|n| have.contains(n)) {
+            continue;
+        }
+        let wide = names.iter().any(|n| n.starts_with("match ") || n.contains(['*', '?', '!']));
+        if wide || block.lines().any(|l| FAR_REACHING.contains(&keyword(l).0.as_str())) {
+            special.push(block);
+        } else {
+            plain.push_str(&block);
+        }
+    }
+    (plain, special)
+}
+
 /// Splits an ssh config into blocks: (lower-case host names, text). The part before
 /// the first Host/Match line has no names.
 fn config_blocks(text: &str) -> Vec<(Vec<String>, String)> {
     let mut out: Vec<(Vec<String>, String)> = vec![(Vec::new(), String::new())];
     for line in text.lines() {
-        let trimmed = line.trim_start();
-        let lower = trimmed.to_lowercase();
-        let keyword = lower.split(|c: char| c.is_whitespace() || c == '=').next().unwrap_or("");
+        let (keyword, rest) = keyword(line);
         if keyword == "host" || keyword == "match" {
-            let rest = trimmed[keyword.len()..].trim_start_matches(|c: char| c.is_whitespace() || c == '=');
             let names = if keyword == "host" {
-                rest.split_whitespace().map(|n| n.to_lowercase()).collect()
+                rest.split_whitespace().map(|n| n.trim_matches('"').to_lowercase()).collect()
             } else {
                 vec![format!("match {}", rest.to_lowercase())]
             };
@@ -625,6 +904,20 @@ mod tests {
         assert_eq!(b[1].0, vec!["a", "b"]);
         assert!(b[1].1.contains("User x"));
         assert_eq!(b[2].0, vec!["match host c"]);
+    }
+
+    #[test]
+    fn far_reaching_blocks_need_a_yes_of_their_own() {
+        let incoming = "# Kopf\nForwardAgent yes\nHost nas\n  HostName 10.0.0.2\nHost *\n  User x\nHost a b*\n  Port 2\nMatch exec \"rm x\"\n  User y\nHost p\n\tProxyCommand=nc %h %p\nHost q\n  \"LocalCommand\" touch x\nHost r\n  Include evil\n\"Host\" s*\n  User z\nHost docker\n  HostName 10.0.0.9\n";
+        let (plain, special) = super::sort_config(Some("Host docker\n  HostName 10.0.0.3\n"), incoming);
+        assert_eq!(plain, "Host nas\n  HostName 10.0.0.2\n");
+        assert_eq!(special.len(), 7, "{special:?}");
+        assert!(!special.iter().any(|b| b.contains("docker") || b.contains("ForwardAgent")));
+        // No config here yet: what stands before the first Host would apply to all of them.
+        let (_, special) = super::sort_config(None, incoming);
+        assert!(special[0].starts_with("Host *\n") && special[0].contains("ForwardAgent yes"), "{special:?}");
+        // Only comments at the top are nothing to ask about.
+        assert!(super::sort_config(None, "# nur Text\n\nHost nas\n  User x\n").1.is_empty());
     }
 
     #[test]

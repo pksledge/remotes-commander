@@ -328,7 +328,7 @@ fn ssh_resolve(name: &str) -> Option<(String, u16)> {
         return v.clone();
     }
     let mut cmd = std::process::Command::new(crate::model::ssh_program("ssh"));
-    cmd.args(["-G", name]);
+    cmd.args(["-G", "--", name]);
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;

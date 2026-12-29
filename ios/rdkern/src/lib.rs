@@ -76,6 +76,10 @@ struct Shared {
     text: String,
     pending: Option<(Box<RelayLink>, (String, String))>,
     pending_2fa: Option<Box<Pending2fa>>,
+    /// The peer's identity checked out and the link is encrypted; None until it answered.
+    secured: Option<bool>,
+    /// It isn't, and the password (if there is one) waits until the app says to go on.
+    unproven: Option<(Box<RelayLink>, (String, String), String)>,
     ctl: Option<Controller>,
     info: Option<PeerInfo>,
     /// Where the shown display sits among the peer's displays, and its size.
@@ -127,10 +131,19 @@ impl Session {
                 log("Gegenstelle erreicht, warte auf Antwort …".into());
                 link.await_peer(PEER_HELLO_WAIT).map(|h| (link, h))
             });
+            if let Ok((_, hello)) = &res {
+                shared.lock().unwrap().secured = Some(hello.verified && hello.encrypted);
+            }
             match res {
                 Err(f) => set(&shared, Status::Failed, f.text()),
                 Ok((link, hello)) => match hello.login_challenge {
                     None => set(&shared, Status::Failed, "Die Gegenstelle hat keine Anmeldung angeboten"),
+                    Some(ch) if !(hello.verified && hello.encrypted) => {
+                        let mut s = shared.lock().unwrap();
+                        if s.status != Some(Status::Closed) {
+                            s.unproven = Some((Box::new(link), ch, password));
+                        }
+                    }
                     Some(ch) if password.is_empty() => {
                         let mut s = shared.lock().unwrap();
                         if s.status != Some(Status::Closed) {
@@ -149,6 +162,21 @@ impl Session {
     pub fn status(&self) -> (Status, String) {
         let s = self.shared.lock().unwrap();
         (s.status.unwrap_or(Status::Connecting), s.text.clone())
+    }
+
+    /// Goes on although the peer could not be checked.
+    pub fn go_on(&self) {
+        let mut s = self.shared.lock().unwrap();
+        let Some((link, ch, password)) = s.unproven.take() else { return };
+        if password.is_empty() {
+            s.pending = Some((link, ch));
+            s.status = Some(Status::NeedPassword);
+            s.text = "Passwort der Gegenstelle".into();
+            return;
+        }
+        drop(s);
+        let (opts, name, hwid, kept, shared) = (self.opts.clone(), self.name.clone(), self.hwid.clone(), self.kept.clone(), self.shared.clone());
+        std::thread::spawn(move || login(*link, ch, password, opts, name, hwid, kept, shared));
     }
 
     /// The password the app asked the person for.
@@ -177,6 +205,7 @@ impl Session {
             let mut s = self.shared.lock().unwrap();
             s.status = Some(Status::Closed);
             s.text = "Getrennt".into();
+            s.unproven = None;
             s.pending = None;
             s.pending_2fa = None;
             s.frame = None;
@@ -423,6 +452,32 @@ pub unsafe extern "C" fn rdk_status(s: *const Session, buf: *mut c_char, cap: i3
     let (status, text) = s.status();
     unsafe { put(&text, buf, cap) };
     status as i32
+}
+
+/// See rdkern.h: 0 not known yet, 1 verified and encrypted, 2 not and waiting for
+/// `rdk_go_on`, 3 not.
+///
+/// # Safety
+/// As `rdk_status`.
+#[no_mangle]
+pub unsafe extern "C" fn rdk_secured(s: *const Session) -> i32 {
+    let Some(s) = (unsafe { session(s) }) else { return 0 };
+    let sh = s.shared.lock().unwrap();
+    match (sh.secured, sh.unproven.is_some()) {
+        (_, true) => 2,
+        (None, _) => 0,
+        (Some(true), _) => 1,
+        (Some(false), _) => 3,
+    }
+}
+
+/// # Safety
+/// As `rdk_status`.
+#[no_mangle]
+pub unsafe extern "C" fn rdk_go_on(s: *const Session) {
+    if let Some(s) = unsafe { session(s) } {
+        s.go_on();
+    }
 }
 
 /// # Safety

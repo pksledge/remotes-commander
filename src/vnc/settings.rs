@@ -67,7 +67,8 @@ pub struct VncSettings {
     /// View only: SendKeyEvents = SendPointerEvents = 0.
     pub view_only: bool,
     /// ClientCutText / ServerCutText.
-    pub clipboard: bool,
+    #[serde(skip)]
+    pub clipboard: crate::safety::VncClipboard,
     pub launcher: Launcher,
     /// RealVNC Connect's program; empty = found by itself.
     pub realvnc_path: String,
@@ -86,7 +87,7 @@ impl Default for VncSettings {
             full_screen: false,
             shared: true,
             view_only: false,
-            clipboard: true,
+            clipboard: crate::safety::VncClipboard::In,
             launcher: Launcher::RealVnc,
             realvnc_path: String::new(),
         }

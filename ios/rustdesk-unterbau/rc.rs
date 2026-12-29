@@ -21,7 +21,7 @@ use std::{
     collections::HashMap,
     ffi::{c_char, CStr},
     sync::{
-        atomic::{AtomicI32, AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicI32, AtomicUsize, Ordering},
         Arc, Condvar, Mutex, RwLock,
     },
     time::Duration,
@@ -50,6 +50,11 @@ struct State {
     quality: String,
     /// "direkt" or "Relay", once known.
     way: String,
+    /// The peer's identity was vouched for by the ID server and the link is encrypted with
+    /// it; None until the link stands. RustDesk has the one only together with the other.
+    secured: Option<bool>,
+    /// It isn't, and nothing goes to the peer until the app says so (`rdk_go_on`).
+    waits: bool,
     clipboard: Option<String>,
     was_connected: bool,
     /// The file session's side (`rdk_files_*`): the newest folder listing and the jobs.
@@ -232,8 +237,10 @@ impl InvokeUiSession for RcHandler {
         self.state.lock().unwrap().quality = parts.join(" · ");
     }
 
-    fn set_connection_type(&self, _is_secured: bool, direct: bool, _stream_type: &str) {
-        self.state.lock().unwrap().way = if direct { "direkt".into() } else { "Relay".into() };
+    fn set_connection_type(&self, is_secured: bool, direct: bool, _stream_type: &str) {
+        let mut s = self.state.lock().unwrap();
+        s.way = if direct { "direkt".into() } else { "Relay".into() };
+        s.secured = Some(is_secured);
     }
 
     fn set_fingerprint(&self, _fingerprint: String) {}
@@ -338,6 +345,8 @@ impl InvokeUiSession for RcHandler {
         match msgtype {
             // The title is what the peer answered: "2FA Required" or "Wrong 2FA Code".
             "input-2fa" => self.set(if title == LOGIN_MSG_2FA_WRONG { NEED_2FA_AGAIN } else { NEED_2FA }, "Code der Zwei-Faktor-Anmeldung"),
+            // RustDesk stops here by itself until it is told to go on; no sign-in before.
+            "insecure-connection-nocancel-hasclose" => self.state.lock().unwrap().waits = true,
             "input-password" => self.set(NEED_PASSWORD, "Passwort der Gegenstelle"),
             "re-input-password" => self.set(NEED_PASSWORD, "Falsches Passwort"),
             // Only the plain error ends the session; "custom-error" and the like are
@@ -401,6 +410,8 @@ impl InvokeUiSession for RcHandler {
 pub struct RcSession {
     session: Session<RcHandler>,
     handler: RcHandler,
+    /// Not even started yet (a peer given by its address, see `start`).
+    held: AtomicBool,
 }
 
 unsafe fn text(p: *const c_char) -> String {
@@ -517,13 +528,27 @@ unsafe fn start(
         ui_handler: handler.clone(),
         ..Default::default()
     };
-    session.lc.write().unwrap().initialize(unsafe { text(peer) }.trim().to_owned(), conn, None, false, None, None, None, "");
+    let peer = unsafe { text(peer) }.trim().to_owned();
+    let direct = crate::common::is_direct_ip_access(&peer);
+    session.lc.write().unwrap().initialize(peer, conn, None, false, None, None, None, "");
+    // A peer reached by its address is never vouched for, and RustDesk doesn't ask then:
+    // such a session doesn't even start before the app says so.
+    if direct {
+        let mut s = handler.state.lock().unwrap();
+        s.secured = Some(false);
+        s.waits = true;
+    } else {
+        run(&session);
+    }
+    Box::into_raw(Box::new(RcSession { session, handler, held: AtomicBool::new(direct) }))
+}
+
+fn run(session: &Session<RcHandler>) {
     let run = session.clone();
     std::thread::spawn(move || {
         let round = run.connection_round_state.lock().unwrap().new_round();
         io_loop(run, round);
     });
-    Box::into_raw(Box::new(RcSession { session, handler }))
 }
 
 /// No test pattern in this build.
@@ -540,6 +565,40 @@ pub unsafe extern "C" fn rdk_status(s: *const RcSession, buf: *mut c_char, cap: 
     let st = s.handler.state.lock().unwrap();
     unsafe { put(&st.text, buf, cap) };
     st.status
+}
+
+/// See rdkern.h: 0 not known yet, 1 verified and encrypted, 2 not and waiting for
+/// `rdk_go_on`, 3 not.
+///
+/// # Safety
+/// As `rdk_status`.
+#[no_mangle]
+pub unsafe extern "C" fn rdk_secured(s: *const RcSession) -> i32 {
+    let Some(s) = (unsafe { rc(s) }) else { return 0 };
+    let st = s.handler.state.lock().unwrap();
+    match (st.secured, st.waits) {
+        (_, true) => 2,
+        (None, _) => 0,
+        (Some(true), _) => 1,
+        (Some(false), _) => 3,
+    }
+}
+
+/// Goes on although the peer could not be checked.
+///
+/// # Safety
+/// As `rdk_status`.
+#[no_mangle]
+pub unsafe extern "C" fn rdk_go_on(s: *const RcSession) {
+    let Some(s) = (unsafe { rc(s) }) else { return };
+    if !std::mem::take(&mut s.handler.state.lock().unwrap().waits) {
+        return;
+    }
+    if s.held.swap(false, Ordering::SeqCst) {
+        run(&s.session);
+    } else {
+        s.session.continue_insecure_connection(true);
+    }
 }
 
 /// # Safety

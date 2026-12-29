@@ -176,7 +176,6 @@ final class TerminalSession: ObservableObject, Identifiable {
         note(reconnect ? tr("Verbinde neu mit \(t.user)@\(t.host):\(t.port) (Versuch \(attempts))", "Reconnecting to \(t.user)@\(t.host):\(t.port) (attempt \(attempts))")
                        : tr("Verbinde mit \(t.user)@\(t.host):\(t.port)", "Connecting to \(t.user)@\(t.host):\(t.port)"))
         let hostPattern = KnownHosts.pattern(host: t.host, port: t.port)
-        let known = app?.knownHosts ?? ""
         // What is typed first: the start command (once per tab) and, if chosen,
         // the step into the tab's tmux session.
         let first = Self.firstLine(tmux: usesTmux ? tmuxName : nil, startup: startupSent ? "" : host.startupCommand)
@@ -186,21 +185,20 @@ final class TerminalSession: ObservableObject, Identifiable {
             var wasUp = false
             do {
                 let auth = try Self.authMethod(user: t.user, key: t.key, password: password)
-                let validator = HostKeyCheck(pattern: hostPattern, known: known) { line in
-                    Task { @MainActor [weak self] in
-                        self?.app?.learnHostKey(line)
-                        self?.note(tr("Neuer Server – Fingerabdruck gespeichert", "New server – fingerprint saved"))
-                    }
+                let client = try await NewServer.connect(self.host.displayName, pattern: hostPattern, learned: { [weak self] in
+                    guard let self, self.generation == gen else { return }
+                    self.note(tr("Neuer Server – Fingerabdruck gespeichert", "New server – fingerprint saved"))
+                }) { check in
+                    // Citadel's own reconnect only replaces the transport, not the
+                    // terminal on it – the session does that itself (see `lost`).
+                    try await SSHClient.connect(
+                        host: t.host,
+                        port: t.port,
+                        authenticationMethod: auth,
+                        hostKeyValidator: .custom(check),
+                        reconnect: .never
+                    )
                 }
-                // Citadel's own reconnect only replaces the transport, not the
-                // terminal on it – the session does that itself (see `lost`).
-                let client = try await SSHClient.connect(
-                    host: t.host,
-                    port: t.port,
-                    authenticationMethod: auth,
-                    hostKeyValidator: .custom(validator),
-                    reconnect: .never
-                )
                 guard self.generation == gen else {
                     try? await client.close()
                     return
@@ -521,46 +519,53 @@ final class TerminalSession: ObservableObject, Identifiable {
     }
 }
 
-enum SessionError: Error {
+enum SessionError: LocalizedError {
     case unsupportedKey(String)
     case hostKeyChanged
     case hostKeyUnknown
+    /// Asked, and not confirmed (or nobody answered).
+    case hostKeyDeclined
+
+    var errorDescription: String? { text }
 
     var text: String {
         switch self {
         case .unsupportedKey(let k): return tr("Schlüsseltyp \(k) wird auf iOS noch nicht unterstützt (Ed25519 und RSA gehen).", "Key type \(k) is not supported on iOS yet (Ed25519 and RSA work).")
         case .hostKeyUnknown: return tr("Der Server ist noch nicht bekannt. Einmal im Terminal verbinden, dann geht es auch hier.", "The server is not known yet. Connect once in the terminal, then it works here too.")
+        case .hostKeyDeclined: return tr("Der Server wurde nicht bestätigt – es wurde nichts angemeldet.", "The server was not confirmed – nothing was signed in.")
         case .hostKeyChanged: return tr("WARNUNG: Der Server hat sich verändert (anderer Fingerabdruck). Verbindung abgebrochen.", "WARNING: The server has changed (different fingerprint). Connection aborted.")
         }
     }
 }
 
-/// Checks the server against known_hosts: known → go on, new → remember it,
-/// changed → refuse (that's what protects against someone in between).
-final class HostKeyCheck: NIOSSHClientServerAuthenticationDelegate {
+/// Checks the server against known_hosts: known → go on, changed → refuse (that's what
+/// protects against someone in between), new → refuse as well. Whoever connects sees in
+/// `question` that the server was only new, and may ask about it (`NewServer.connect`).
+final class HostKeyCheck: NIOSSHClientServerAuthenticationDelegate, @unchecked Sendable {
     let pattern: String
     let known: String
-    /// In the background nobody sees the new key: there it isn't accepted.
-    let refuseNew: Bool
-    let onNew: (String) -> Void
+    /// Someone is there to be asked; otherwise a new server is just refused.
+    let ask: Bool
+    private let lock = NSLock()
+    private var new: HostKeyQuestion?
 
-    init(pattern: String, known: String, refuseNew: Bool = false, onNew: @escaping (String) -> Void) {
-        self.refuseNew = refuseNew
+    /// The key the server showed, if that is all that kept the connection from being made.
+    var question: HostKeyQuestion? { lock.withLock { new } }
+
+    init(pattern: String, known: String, ask: Bool = false) {
         self.pattern = pattern
         self.known = known
-        self.onNew = onNew
+        self.ask = ask
     }
 
     func validateHostKey(hostKey: NIOSSHPublicKey, validationCompletePromise: EventLoopPromise<Void>) {
-        let line = String(openSSHPublicKey: hostKey)
-        switch KnownHosts.check(known, host: pattern, key: line) {
+        let key = String(openSSHPublicKey: hostKey)
+        switch KnownHosts.check(known, host: pattern, key: key) {
         case .match:
             validationCompletePromise.succeed(())
-        case .unknown where refuseNew:
-            validationCompletePromise.fail(SessionError.hostKeyUnknown)
         case .unknown:
-            onNew("\(pattern) \(line)")
-            validationCompletePromise.succeed(())
+            if ask { lock.withLock { new = HostKeyQuestion(pattern: pattern, key: key, otherKind: KnownHosts.knows(known, host: pattern)) } }
+            validationCompletePromise.fail(SessionError.hostKeyUnknown)
         case .mismatch:
             validationCompletePromise.fail(SessionError.hostKeyChanged)
         }

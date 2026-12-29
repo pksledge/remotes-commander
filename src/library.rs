@@ -104,7 +104,7 @@ pub const LIBRARY: &[(&str, &str, &str)] = &[
     ("Benutzer & Rechte", "Besitzer ändern", "sudo chown -R BENUTZER:GRUPPE PFAD"),
     // SSH
     ("SSH", "Autorisierte Schlüssel", "cat ~/.ssh/authorized_keys"),
-    ("SSH", "ED25519-Schlüssel von sshid.io eintragen", "mkdir -p ~/.ssh && chmod 700 ~/.ssh && curl -fs https://sshid.io/example/ED25519 >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys"),
+    ("SSH", "ED25519-Schlüssel von sshid.io eintragen", "[ -n '{{sshid-Name}}' ] && mkdir -p ~/.ssh && chmod 700 ~/.ssh && curl -fs https://sshid.io/{{sshid-Name}}/ED25519 >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys"),
     ("SSH", "SSH-Dienst neu starten", "sudo systemctl restart ssh"),
     ("SSH", "SSH-Konfiguration prüfen", "sudo sshd -t && echo OK"),
     ("SSH", "Fehlgeschlagene Anmeldungen", "sudo journalctl -u ssh --no-pager | grep -i 'failed' | tail -n 30"),
@@ -124,4 +124,22 @@ pub fn categories() -> Vec<&'static str> {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::LIBRARY;
+
+    /// The snippet that fetches a key by account name puts that key on servers: a build for
+    /// others must ask for the name, never bring one along, and stop when it is left empty.
+    #[test]
+    fn the_key_snippet_brings_no_foreign_account() {
+        let (_, _, cmd) = LIBRARY.iter().find(|e| e.2.contains("https://sshid.io/")).expect("key snippet");
+        let asked = crate::model::placeholders(cmd);
+        let filled = crate::model::fill_placeholders(cmd, &[("sshid-Name".into(), "mein-konto".into())]);
+        assert!(asked.len() <= 1 && !filled.contains("{{"), "{filled}");
+        assert_eq!(asked, ["sshid-Name"], "{cmd}");
+        assert!(filled.contains(".io/mein-konto/ED25519 "), "{filled}");
+        assert!(cmd.starts_with("[ -n '{{sshid-Name}}' ] && "), "{cmd}");
+    }
 }

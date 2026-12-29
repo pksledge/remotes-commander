@@ -6,6 +6,8 @@ struct RemotesCommanderApp: App {
     @StateObject private var sync: SyncEngine
     @StateObject private var lock = AppLock()
     @State private var cover = LockCover()
+    /// Asks about new servers (HostKeyQuestion.swift).
+    @State private var servers = HostKeyWindow()
     @Environment(\.scenePhase) private var phase
 
     /// A widget or a shortcut asked for a connection: only once the app is unlocked.
@@ -24,7 +26,7 @@ struct RemotesCommanderApp: App {
     var body: some Scene {
         WindowGroup {
             ZStack {
-                RootView()
+                if let trouble = app.trouble { VaultTroubleView(trouble: trouble) } else { RootView() }
                 // Locked, or hidden while in the app switcher.
                 if lock.locked || (lock.enabled && phase != .active) {
                     LockScreen()
@@ -49,6 +51,7 @@ struct RemotesCommanderApp: App {
                 .onChange(of: lock.locked, initial: true) { _, locked in
                     app.inputLocked = locked
                     cover.update(lock, hidden: phase != .active)
+                    servers.update(locked: locked)
                     takeAsked()
                 }
                 .onChange(of: app.asked) { _, _ in takeAsked() }

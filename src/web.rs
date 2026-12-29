@@ -589,7 +589,8 @@ impl WebTab {
         let dir = crate::model::data_dir().map(|d| d.join(name));
         let mut context = wry::WebContext::new(dir);
         #[cfg(windows)]
-        let args = String::from("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection");
+        // SmartScreen (Microsoft's warning about dangerous pages) stays on unless switched off.
+        let args = format!("--disable-features=msWebOOUI,msPdfOOUI{}", if crate::safety::now().web_unchecked { ",msSmartScreenProtection" } else { "" });
         let title_state = self.state.clone();
         let load_state = self.state.clone();
         let (c1, c2) = (ctx.clone(), ctx.clone());
